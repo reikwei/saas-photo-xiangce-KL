@@ -51,9 +51,6 @@ export function AdminLoginPage() {
         <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-indigo-500/25 blur-3xl" />
         <div className="absolute -bottom-24 -left-16 h-72 w-72 rounded-full bg-violet-500/20 blur-3xl" />
         <div className="relative flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-600 text-base font-bold shadow-lg shadow-indigo-900/40">
-            控
-          </div>
           <p className="text-base font-semibold">樱花相册</p>
         </div>
         <div className="relative max-w-md">
@@ -75,9 +72,6 @@ export function AdminLoginPage() {
       <div className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-600 text-base font-bold text-white shadow-lg shadow-indigo-600/20">
-              控
-            </div>
             <p className="text-base font-semibold text-zinc-900">樱花相册</p>
           </div>
 
