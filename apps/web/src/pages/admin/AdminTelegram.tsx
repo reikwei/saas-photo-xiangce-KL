@@ -50,8 +50,8 @@ function UsageCard() {
       </div>
       <ol className="list-decimal space-y-2.5 px-4 py-4 pl-8 text-sm leading-6 text-zinc-600 sm:px-5 sm:pl-9">
         <li>
-          在 Telegram 里给机器人发送 <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800">/start</code>{' '}
-          即可订阅通知（新店铺注册、新举报等会推送到已订阅的 chat）。
+          在 Telegram 里给机器人发送 <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800">/subscribe</code>{' '}
+          即可订阅平台通知（新店铺注册、官网新线索等会推送到已订阅的 chat）。
         </li>
         <li>
           发送 <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-xs text-zinc-800">/status</code>{' '}
@@ -137,7 +137,7 @@ export function AdminTelegramPage() {
     const label = chat.username ? `@${chat.username}` : chat.first_name || String(chat.chat_id);
     const ok = await confirm({
       title: `删除订阅 ${label}？`,
-      message: '删除后该 chat 将不再收到平台通知；对方重新发送 /start 可再次订阅。',
+      message: '删除后该 chat 将不再收到平台通知；对方重新发送 /subscribe 可再次订阅。',
       confirmText: '确认删除',
       danger: true,
     });
@@ -303,7 +303,7 @@ export function AdminTelegramPage() {
               <div>
                 <h2 className="text-sm font-semibold text-zinc-900">平台绑定 chat</h2>
                 <p className="mt-0.5 text-xs text-zinc-500">
-                  共 {data.total} 个平台绑定（含已解绑）；在 Telegram 给机器人发送 /start 即可订阅，连续发送失败 3 次会自动解绑
+                  共 {data.total} 个平台绑定（含已解绑）；在 Telegram 给机器人发送 /subscribe 即可订阅，连续发送失败 3 次会自动解绑
                 </p>
               </div>
             </div>
@@ -312,7 +312,7 @@ export function AdminTelegramPage() {
                 <EmptyState
                   icon={<TelegramIcon className="h-10 w-10" />}
                   title="还没有订阅的 chat"
-                  description="在 Telegram 里给机器人发送 /start，订阅后会显示在这里。"
+                  description="在 Telegram 里给机器人发送 /subscribe，订阅后会显示在这里。"
                 />
               </div>
             ) : (

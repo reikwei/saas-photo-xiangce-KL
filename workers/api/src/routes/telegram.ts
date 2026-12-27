@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { runInBackground } from '../lib/http';
 import {
+  deleteBinding,
   deleteTenantBindingsForChat,
   readBindToken,
   sendTelegramMessage,
@@ -25,7 +26,10 @@ function startReply(chatId: string): string {
     '‼️ 到商家后台「设置 → Telegram 通知」手动填写 chat id 即可绑定。',
   ].join('\n');
 }
-const HELP_TEXT = '发送 /start 开启相册通知；/status 查看平台概况';
+const HELP_TEXT = '发送 /start 获取 chat id 并在商家后台绑定；/subscribe 订阅平台通知；/status 查看平台概况';
+const SUBSCRIBED_REPLY = '✅ 已订阅平台通知：新店铺注册、新线索会推送到这里。发送 /unsubscribe 可取消订阅。';
+const UNSUBSCRIBED_REPLY = '已取消平台通知订阅。';
+const NO_SUBSCRIPTION_REPLY = '当前没有订阅平台通知。';
 const BIND_EXPIRED_REPLY = '绑定链接已过期，请回到商家后台重新获取。';
 const UNBOUND_REPLY = '已解除相册通知绑定。';
 const NO_BINDING_REPLY = '当前没有绑定。';
@@ -104,12 +108,35 @@ telegramRoutes.post('/webhook', async (c) => {
       return c.json({ ok: true });
     }
 
+    // 普通 /start 只回复 chat id 与手动绑定说明，不自动订阅平台通知：
+    // 商家也会发 /start 获取 chat id，若自动订阅会把平台线索通知推给商家。
+    runInBackground(c, sendTelegramMessage(c.env, chatId, startReply(chatId), { parse_mode: 'HTML' }));
+    return c.json({ ok: true });
+  }
+
+  if (command === '/subscribe') {
     try {
       await upsertBinding(c.env, { tenantId: '', chatId, username, firstName });
     } catch (err) {
       console.error('[telegram] platform upsert failed:', err instanceof Error ? err.message : String(err));
     }
-    runInBackground(c, sendTelegramMessage(c.env, chatId, startReply(chatId), { parse_mode: 'HTML' }));
+    runInBackground(c, sendTelegramMessage(c.env, chatId, SUBSCRIBED_REPLY));
+    return c.json({ ok: true });
+  }
+
+  if (command === '/unsubscribe') {
+    runInBackground(
+      c,
+      (async () => {
+        let removed = 0;
+        try {
+          removed = await deleteBinding(c.env, '', chatId);
+        } catch (err) {
+          console.error('[telegram] unsubscribe failed:', err instanceof Error ? err.message : String(err));
+        }
+        await sendTelegramMessage(c.env, chatId, removed > 0 ? UNSUBSCRIBED_REPLY : NO_SUBSCRIPTION_REPLY);
+      })(),
+    );
     return c.json({ ok: true });
   }
 

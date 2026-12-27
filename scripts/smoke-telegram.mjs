@@ -345,8 +345,18 @@ async function main() {
       (b) => String(b.chat_id) === CHAT1 && String(b.text).includes('相册通知机器人正常运转'),
     );
     check('mock 收到 /start 回复', !!msgs, JSON.stringify(mock.requests));
-    check('回复文本为 ✅ 相册通知机器人正常运转', msgs?.[0]?.body?.text === '✅ 相册通知机器人正常运转', msgs?.[0]?.body?.text);
+    const startText = String(msgs?.[0]?.body?.text ?? '');
+    check('回复含可复制 chat id', startText.includes(`你的 chat id 是：<code>${CHAT1}</code>`), startText);
+    check('回复含手动绑定说明', startText.includes('手动填写 chat id'), startText);
     eq('sendMessage 带 disable_web_page_preview:true', msgs?.[0]?.body?.disable_web_page_preview, true);
+    eq('/start 不自动订阅平台通知', dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1), undefined);
+
+    const sub1 = await webhook(messageUpdate(CHAT1, '/subscribe', { username: 'smoke_user', first_name: '烟测' }));
+    eq('/subscribe 返回 200 {ok:true}', [sub1.status, sub1.json], [200, { ok: true }]);
+    const subMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === CHAT1 && String(b.text).includes('已订阅平台通知'),
+    );
+    check('mock 收到 /subscribe 回复', !!subMsgs, JSON.stringify(mock.requests));
     const row = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1);
     check(
       '平台绑定入库（tenant_id=\'\'/chat_id/username/first_name/status/fail_count/created_at）',
@@ -354,21 +364,21 @@ async function main() {
       JSON.stringify(row),
     );
 
-    const start2 = await webhook(messageUpdate(CHAT2, '/start@kl_album_bot', { username: 'user2', first_name: '二号' }));
-    eq('/start@botname 返回 200', [start2.status, start2.json], [200, { ok: true }]);
+    const start2 = await webhook(messageUpdate(CHAT2, '/subscribe@kl_album_bot', { username: 'user2', first_name: '二号' }));
+    eq('/subscribe@botname 返回 200', [start2.status, start2.json], [200, { ok: true }]);
     const msgs2 = await waitForMessages(
-      (b) => String(b.chat_id) === CHAT2 && String(b.text).includes('相册通知机器人正常运转'),
+      (b) => String(b.chat_id) === CHAT2 && String(b.text).includes('已订阅平台通知'),
     );
-    check('第二个 chat 收到 /start 回复', !!msgs2);
+    check('第二个 chat 收到 /subscribe 回复', !!msgs2);
     const row2 = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT2);
     check('第二个 chat 入库', row2 && row2.username === 'user2' && row2.first_name === '二号');
 
-    await webhook(messageUpdate(CHAT1, '/start', { username: 'smoke_user_new', first_name: '新名字' }));
+    await webhook(messageUpdate(CHAT1, '/subscribe', { username: 'smoke_user_new', first_name: '新名字' }));
     await sleep(300);
     const rowUpdated = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1);
     const count1 = dbGet("SELECT COUNT(*) AS c FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1).c;
     check(
-      '/start 重复发送 upsert 更新资料',
+      '/subscribe 重复发送 upsert 更新资料',
       rowUpdated && rowUpdated.username === 'smoke_user_new' && rowUpdated.first_name === '新名字' && count1 === 1,
       JSON.stringify(rowUpdated),
     );
@@ -396,10 +406,10 @@ async function main() {
     const res = await webhook(messageUpdate(CHAT1, 'hello'));
     eq('其他文本返回 200 {ok:true}', [res.status, res.json], [200, { ok: true }]);
     const msgs = await waitForMessages(
-      (b) => String(b.chat_id) === CHAT1 && String(b.text).includes('发送 /start 开启相册通知'),
+      (b) => String(b.chat_id) === CHAT1 && String(b.text).includes('发送 /start 获取 chat id'),
     );
     check('mock 收到帮助回复', !!msgs);
-    eq('帮助文本', msgs?.[0]?.body?.text, '发送 /start 开启相册通知；/status 查看平台概况');
+    eq('帮助文本', msgs?.[0]?.body?.text, '发送 /start 获取 chat id 并在商家后台绑定；/subscribe 订阅平台通知；/status 查看平台概况');
   }
 
   // ---------------------------------------------------------------- 注册通知
@@ -565,7 +575,7 @@ async function main() {
   section('无 TELEGRAM_TZ_BOT_KEY（18896 实例）');
   {
     const before = sentMessages((b) => String(b.chat_id) === CHAT_NO_TOKEN).length;
-    const res = await webhook(messageUpdate(CHAT_NO_TOKEN, '/start'), { base: BASE_NO_TOKEN });
+    const res = await webhook(messageUpdate(CHAT_NO_TOKEN, '/subscribe'), { base: BASE_NO_TOKEN });
     eq('无 token webhook 仍 200 {ok:true}', [res.status, res.json], [200, { ok: true }]);
     const row = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT_NO_TOKEN);
     check('无 token 仍写入 chat', !!row);
