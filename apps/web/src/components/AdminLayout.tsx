@@ -51,10 +51,7 @@ function Brand() {
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-600 text-sm font-bold text-white shadow-lg shadow-indigo-900/30">
         控
       </div>
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold text-white">总控后台</p>
-        <p className="truncate text-[11px] text-zinc-400">KL Album 平台管理</p>
-      </div>
+      <p className="truncate text-sm font-semibold text-white">总控后台</p>
     </div>
   );
 }

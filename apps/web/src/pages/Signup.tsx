@@ -244,13 +244,8 @@ export function SignupPage() {
       <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-10">
         <div className="w-full max-w-lg" data-testid="signup-success">
           <div className="mb-6 flex items-center justify-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-base font-bold text-white shadow-lg shadow-emerald-600/20">
-              相
-            </div>
-            <div>
-              <p className="text-base font-semibold text-zinc-900">KL Album 相册</p>
-              <p className="text-xs text-zinc-500">吉隆坡商家技师相册</p>
-            </div>
+            <img src="/app/logo.png" alt="KL Album" className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
+            <p className="text-base font-semibold text-zinc-900">KL Album 相册</p>
           </div>
 
           <Card className="p-6 sm:p-8">
@@ -387,13 +382,8 @@ export function SignupPage() {
       <header className="border-b border-zinc-200 bg-white/85 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-sm font-bold text-white shadow-lg shadow-emerald-600/20">
-              相
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-zinc-900">KL Album 相册</p>
-              <p className="text-[11px] text-zinc-500">吉隆坡商家技师相册</p>
-            </div>
+            <img src="/app/logo.png" alt="KL Album" className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
+            <p className="text-sm font-semibold text-zinc-900">KL Album 相册</p>
           </div>
           <a
             href="/app/login"
@@ -437,9 +427,6 @@ export function SignupPage() {
         <div className="lg:col-span-3">
           <Card className="p-5 sm:p-7">
             <h2 className="text-xl font-bold tracking-tight text-zinc-900">免费注册试用</h2>
-            <p className="mt-1.5 text-sm text-zinc-500">
-              填写店铺与账号信息，立即开通 14 天专业版试用
-            </p>
 
             {auth ? (
               <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs leading-5 text-sky-800">

@@ -42,7 +42,7 @@ export function PricingPage() {
                 <tr className="border-b border-zinc-200 bg-zinc-50/70 text-xs text-zinc-500">
                   <th className="px-4 py-3.5 font-medium sm:px-5">{h0}</th>
                   <th className="px-4 py-3.5 font-medium">{h1}</th>
-                  <th className="bg-emerald-50/60 px-4 py-3.5 font-semibold text-emerald-800">{h2}</th>
+                  <th className="bg-red-50/60 px-4 py-3.5 font-semibold text-red-800">{h2}</th>
                   <th className="px-4 py-3.5 font-medium">{h3}</th>
                 </tr>
               </thead>
@@ -54,11 +54,11 @@ export function PricingPage() {
                       <td
                         key={i}
                         className={`px-4 py-3 text-sm ${
-                          i === 1 ? 'bg-emerald-50/40 font-medium text-zinc-900' : 'text-zinc-700'
+                          i === 1 ? 'bg-red-50/40 font-medium text-zinc-900' : 'text-zinc-700'
                         } ${v === '—' ? 'text-zinc-300' : ''}`}
                       >
                         {v === '✓' ? (
-                          <CheckIcon className="h-4 w-4 text-emerald-500" />
+                          <CheckIcon className="h-4 w-4 text-red-500" />
                         ) : (
                           v
                         )}
@@ -77,7 +77,7 @@ export function PricingPage() {
               <ul className="mt-3 space-y-2 text-sm text-zinc-700">
                 {t.pricing.setupItems.map((item) => (
                   <li key={item} className="flex items-center gap-2">
-                    <CheckIcon className="h-4 w-4 shrink-0 text-emerald-500" />
+                    <CheckIcon className="h-4 w-4 shrink-0 text-red-500" />
                     {item}
                   </li>
                 ))}
@@ -87,7 +87,7 @@ export function PricingPage() {
             <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
               <h3 className="text-base font-bold text-zinc-900">{t.pricing.yearlyTitle}</h3>
               <p className="mt-3 text-sm leading-6 text-zinc-600">{t.pricing.yearlyDesc}</p>
-              <div className="mt-4 rounded-xl bg-emerald-50/70 px-3.5 py-2.5 text-xs leading-5 text-emerald-800">
+              <div className="mt-4 rounded-xl bg-red-50/70 px-3.5 py-2.5 text-xs leading-5 text-red-800">
                 {t.common.trialNote}
               </div>
             </div>

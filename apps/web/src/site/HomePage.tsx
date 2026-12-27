@@ -22,7 +22,7 @@ function PhoneMock() {
   ];
   return (
     <div className="relative mx-auto w-full max-w-[300px]" aria-hidden="true">
-      <div className="absolute -inset-6 rounded-[3rem] bg-emerald-500/20 blur-3xl" />
+      <div className="absolute -inset-6 rounded-[3rem] bg-red-500/20 blur-3xl" />
       <div className="relative rounded-[2.2rem] border border-white/15 bg-zinc-900 p-2.5 shadow-2xl shadow-black/50">
         <div className="rounded-[1.7rem] bg-zinc-950 p-3.5">
           <div className="flex items-center justify-between">
@@ -41,7 +41,7 @@ function PhoneMock() {
               <span
                 key={z}
                 className={`rounded-full px-2 py-0.5 text-[10px] ${
-                  i === 0 ? 'bg-emerald-500 text-white' : 'bg-white/5 text-zinc-400'
+                  i === 0 ? 'bg-red-500 text-white' : 'bg-white/5 text-zinc-400'
                 }`}
               >
                 {z}
@@ -114,18 +114,17 @@ export function HomePage() {
   return (
     <>
       <section className="relative overflow-hidden bg-zinc-950 text-white">
-        <div className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-emerald-500/25 blur-3xl" />
-        <div className="pointer-events-none absolute -right-16 bottom-0 h-80 w-80 rounded-full bg-teal-500/20 blur-3xl" />
+        <div className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-red-500/25 blur-3xl" />
+        <div className="pointer-events-none absolute -right-16 bottom-0 h-80 w-80 rounded-full bg-rose-500/20 blur-3xl" />
         <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.15fr_0.85fr]">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span className="inline-flex items-center gap-2 rounded-full border border-red-400/30 bg-red-400/10 px-3 py-1 text-xs font-medium text-red-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
               {t.home.badge}
             </span>
             <h1 className="mt-5 text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
               {t.home.heroTitle}
             </h1>
-            <p className="mt-4 text-base font-medium text-emerald-200 sm:text-lg">{t.home.heroSubtitle}</p>
             <p className="mt-3 max-w-xl text-sm leading-7 text-zinc-300 sm:text-base">{t.home.heroDesc}</p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <TrialLink />
@@ -153,9 +152,9 @@ export function HomePage() {
             {t.home.points.map((p, i) => (
               <div
                 key={p.title}
-                className="rounded-2xl border border-zinc-200 bg-zinc-50/60 p-4 transition hover:border-emerald-300 hover:bg-white hover:shadow-sm"
+                className="rounded-2xl border border-zinc-200 bg-zinc-50/60 p-4 transition hover:border-red-300 hover:bg-white hover:shadow-sm"
               >
-                <span className="text-xs font-bold tabular-nums text-emerald-600">
+                <span className="text-xs font-bold tabular-nums text-red-600">
                   {String(i + 1).padStart(2, '0')}
                 </span>
                 <h3 className="mt-2 text-sm font-semibold text-zinc-900">{p.title}</h3>
@@ -177,7 +176,7 @@ export function HomePage() {
           <div className="mt-8 grid gap-5 md:grid-cols-3">
             {t.home.features.map((f, i) => (
               <div key={f.title} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-red-50 text-red-600">
                   <FeatureIcon kind={featureIcons[i]} />
                 </span>
                 <h3 className="mt-4 text-base font-bold text-zinc-900">{f.title}</h3>
@@ -200,7 +199,7 @@ export function HomePage() {
           <div className="mt-6 text-center">
             <Link
               to="/pricing"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-red-700 hover:text-red-800 hover:underline"
             >
               {t.cta.viewPricing} →
             </Link>
@@ -214,7 +213,7 @@ export function HomePage() {
             <SectionHeading title={t.home.casesTitle} subtitle={t.home.casesSubtitle} />
             <Link
               to="/cases"
-              className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
+              className="text-sm font-semibold text-red-700 hover:text-red-800 hover:underline"
             >
               {t.cta.viewCases} →
             </Link>
@@ -249,7 +248,7 @@ export function HomePage() {
             <SectionHeading title={t.home.faqTitle} subtitle={t.home.faqSubtitle} />
             <Link
               to="/faq"
-              className="text-sm font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
+              className="text-sm font-semibold text-red-700 hover:text-red-800 hover:underline"
             >
               {t.cta.viewFaq} →
             </Link>
@@ -279,14 +278,14 @@ export function HomePage() {
                 href={WHATSAPP_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3.5 transition hover:bg-emerald-50"
+                className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50/60 px-4 py-3.5 transition hover:bg-red-50"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-sm font-bold text-white">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-sm font-bold text-white">
                   WA
                 </span>
                 <div>
-                  <p className="text-xs text-emerald-700">WhatsApp</p>
-                  <p className="text-sm font-semibold text-emerald-950">{t.common.whatsapp}</p>
+                  <p className="text-xs text-red-700">WhatsApp</p>
+                  <p className="text-sm font-semibold text-red-950">{t.common.whatsapp}</p>
                 </div>
               </a>
               <a

@@ -22,7 +22,7 @@ export function TrialLink({
       data-testid="site-trial-cta"
       className={
         className ||
-        'inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-900/20 transition hover:bg-emerald-400'
+        'inline-flex items-center justify-center gap-2 rounded-xl bg-red-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-red-900/20 transition hover:bg-red-400'
       }
     >
       {children ?? t.cta.trial}
@@ -52,10 +52,9 @@ export function LoginLink({
   );
 }
 
+// eyebrow / subtitle 仍保留在 props 类型里兼容调用处，但不再渲染（页面不显示小标题）
 export function SectionHeading({
-  eyebrow,
   title,
-  subtitle,
   center = false,
 }: {
   eyebrow?: string;
@@ -65,11 +64,7 @@ export function SectionHeading({
 }) {
   return (
     <div className={center ? 'mx-auto max-w-2xl text-center' : 'max-w-2xl'}>
-      {eyebrow ? (
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-600">{eyebrow}</p>
-      ) : null}
-      <h2 className="mt-2 text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">{title}</h2>
-      {subtitle ? <p className="mt-2.5 text-sm leading-6 text-zinc-500 sm:text-base">{subtitle}</p> : null}
+      <h2 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">{title}</h2>
     </div>
   );
 }
@@ -96,12 +91,12 @@ export function PlanCards() {
           data-testid={`site-plan-${plan.id}`}
           className={`relative flex flex-col rounded-2xl border bg-white p-5 shadow-sm sm:p-6 ${
             plan.highlight
-              ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+              ? 'border-red-500 ring-2 ring-red-500/20'
               : 'border-zinc-200'
           }`}
         >
           {plan.highlight ? (
-            <span className="absolute -top-3 left-5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+            <span className="absolute -top-3 left-5 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
               {lang === 'zh' ? '最受欢迎' : 'Most popular'}
             </span>
           ) : null}
@@ -114,7 +109,7 @@ export function PlanCards() {
           <ul className="mt-5 flex-1 space-y-2.5 border-t border-zinc-100 pt-5 text-sm text-zinc-700">
             {plan.features.map((f) => (
               <li key={f} className="flex items-start gap-2">
-                <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
                 <span>{f}</span>
               </li>
             ))}
@@ -123,7 +118,7 @@ export function PlanCards() {
             href={SIGNUP_URL}
             className={`mt-6 inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
               plan.highlight
-                ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'
+                ? 'bg-red-600 text-white shadow-sm hover:bg-red-700'
                 : 'border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50'
             }`}
           >
@@ -154,14 +149,14 @@ export function FaqList({ items }: { items: SiteFaq[] }) {
 export function SetupFeeBanner() {
   const { t } = useSite();
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div>
-        <p className="text-sm font-semibold text-emerald-900">{t.common.setupFeeTitle}</p>
-        <p className="mt-0.5 text-xs leading-5 text-emerald-800">{t.common.setupFeeDesc}</p>
+        <p className="text-sm font-semibold text-red-900">{t.common.setupFeeTitle}</p>
+        <p className="mt-0.5 text-xs leading-5 text-red-800">{t.common.setupFeeDesc}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-emerald-800">
-        <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-emerald-200">{t.common.trialNote}</span>
-        <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-emerald-200">{t.common.yearlyNote}</span>
+      <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-red-800">
+        <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-red-200">{t.common.trialNote}</span>
+        <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-red-200">{t.common.yearlyNote}</span>
       </div>
     </div>
   );

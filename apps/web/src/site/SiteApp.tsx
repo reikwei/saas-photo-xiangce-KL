@@ -33,12 +33,12 @@ function NotFoundPage() {
   const { t } = useSite();
   return (
     <section className="flex min-h-[60vh] flex-col items-center justify-center px-4 py-20 text-center">
-      <p className="text-6xl font-black tracking-tight text-emerald-500">404</p>
+      <p className="text-6xl font-black tracking-tight text-red-500">404</p>
       <h1 className="mt-4 text-2xl font-bold text-zinc-900">{t.notFound.title}</h1>
       <p className="mt-2 text-sm text-zinc-500">{t.notFound.desc}</p>
       <Link
         to="/"
-        className="mt-6 inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+        className="mt-6 inline-flex items-center justify-center rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700"
       >
         {t.notFound.cta}
       </Link>
@@ -100,7 +100,7 @@ export function SiteApp() {
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `rounded-lg px-3 py-2 text-sm font-medium transition ${
-      isActive ? 'bg-emerald-50 text-emerald-700' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
+      isActive ? 'bg-red-50 text-red-700' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
     }`;
 
   return (
@@ -117,9 +117,6 @@ export function SiteApp() {
               <span className="min-w-0">
                 <span className="block truncate text-sm font-bold leading-tight text-zinc-900">
                   {t.brand}
-                </span>
-                <span className="block truncate text-[11px] leading-tight text-zinc-500">
-                  {t.brandSub}
                 </span>
               </span>
             </Link>
@@ -144,7 +141,7 @@ export function SiteApp() {
                   onClick={() => setLang('zh')}
                   aria-pressed={lang === 'zh'}
                   className={`rounded-full px-2.5 py-1 transition ${
-                    lang === 'zh' ? 'bg-white text-emerald-700 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'
+                    lang === 'zh' ? 'bg-white text-red-700 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'
                   }`}
                 >
                   中
@@ -155,7 +152,7 @@ export function SiteApp() {
                   onClick={() => setLang('en')}
                   aria-pressed={lang === 'en'}
                   className={`rounded-full px-2.5 py-1 transition ${
-                    lang === 'en' ? 'bg-white text-emerald-700 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'
+                    lang === 'en' ? 'bg-white text-red-700 shadow-sm' : 'text-zinc-500 hover:text-zinc-800'
                   }`}
                 >
                   EN
@@ -169,7 +166,7 @@ export function SiteApp() {
               </a>
               <a
                 href={SIGNUP_URL}
-                className="hidden rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 sm:inline-flex"
+                className="hidden rounded-lg bg-red-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 sm:inline-flex"
               >
                 {t.cta.trial}
               </a>
@@ -197,7 +194,7 @@ export function SiteApp() {
                     onClick={() => setMenuOpen(false)}
                     className={({ isActive }) =>
                       `block rounded-lg px-3 py-2 text-sm font-medium ${
-                        isActive ? 'bg-emerald-50 text-emerald-700' : 'text-zinc-700 hover:bg-zinc-100'
+                        isActive ? 'bg-red-50 text-red-700' : 'text-zinc-700 hover:bg-zinc-100'
                       }`
                     }
                   >
@@ -208,7 +205,7 @@ export function SiteApp() {
               <div className="mt-3 flex flex-col gap-2 border-t border-zinc-100 pt-3">
                 <a
                   href={SIGNUP_URL}
-                  className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white"
+                  className="inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white"
                 >
                   {t.cta.trial}
                 </a>
@@ -246,7 +243,6 @@ export function SiteApp() {
                 />
                 <div>
                   <p className="text-sm font-bold text-white">{t.brand}</p>
-                  <p className="text-[11px] text-zinc-500">{t.brandSub}</p>
                 </div>
               </div>
               <p className="mt-3 max-w-xs text-xs leading-5 text-zinc-500">{t.footer.tagline}</p>

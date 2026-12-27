@@ -54,10 +54,7 @@ export function AdminLoginPage() {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-600 text-base font-bold shadow-lg shadow-indigo-900/40">
             控
           </div>
-          <div>
-            <p className="text-base font-semibold">总控后台</p>
-            <p className="text-xs text-zinc-400">KL Album 平台管理中心</p>
-          </div>
+          <p className="text-base font-semibold">总控后台</p>
         </div>
         <div className="relative max-w-md">
           <h1 className="text-3xl font-bold leading-tight tracking-tight">
@@ -81,14 +78,10 @@ export function AdminLoginPage() {
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-600 text-base font-bold text-white shadow-lg shadow-indigo-600/20">
               控
             </div>
-            <div>
-              <p className="text-base font-semibold text-zinc-900">总控后台</p>
-              <p className="text-xs text-zinc-500">KL Album 平台管理中心</p>
-            </div>
+            <p className="text-base font-semibold text-zinc-900">总控后台</p>
           </div>
 
           <h2 className="text-2xl font-bold tracking-tight text-zinc-900">登录总控后台</h2>
-          <p className="mt-1.5 text-sm text-zinc-500">使用平台管理员账号登录</p>
 
           <form onSubmit={handleSubmit} className="mt-7 space-y-4" noValidate>
             {error ? (

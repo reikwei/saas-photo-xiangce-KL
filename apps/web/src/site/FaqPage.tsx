@@ -40,7 +40,7 @@ export function FaqPage() {
               </a>
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
-                className="text-sm font-medium text-emerald-700 hover:underline"
+                className="text-sm font-medium text-red-700 hover:underline"
               >
                 {t.common.email}
               </a>

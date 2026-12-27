@@ -70,7 +70,7 @@ export function CasesPage() {
               <ul className="mt-3 space-y-2.5 text-sm text-zinc-700">
                 {t.cases.offerItems.map((item) => (
                   <li key={item} className="flex items-center gap-2">
-                    <CheckIcon className="h-4 w-4 shrink-0 text-emerald-500" />
+                    <CheckIcon className="h-4 w-4 shrink-0 text-red-500" />
                     {item}
                   </li>
                 ))}
