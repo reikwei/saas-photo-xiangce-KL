@@ -1,0 +1,62 @@
+import { Hono } from 'hono';
+import type { Context } from 'hono';
+import type { AppEnv, Env } from './env';
+import { publicRoutes } from './routes/public';
+import { authRoutes } from './routes/auth';
+import { appRoutes } from './routes/app';
+import { adminRoutes } from './routes/admin';
+import { signupRoutes } from './routes/signup';
+import { mediaRoutes } from './routes/media';
+import { securityHeaders } from './middleware/security';
+import { csrfProtection } from './middleware/csrf';
+
+const app = new Hono<AppEnv>();
+
+app.use('*', securityHeaders);
+app.use('/api/*', csrfProtection);
+
+app.route('/api/public', publicRoutes);
+app.route('/api/auth', authRoutes);
+app.route('/api/app', appRoutes);
+app.route('/api/admin', adminRoutes);
+app.route('/api/signup', signupRoutes);
+app.route('/media', mediaRoutes);
+
+app.all('/api', (c) => c.json({ error: 'not_found' }, 404));
+app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
+
+app.all('/app', (c) => serveAppShell(c));
+app.all('/app/*', (c) => serveAppShell(c));
+
+app.all('*', async (c) => {
+  const res = await c.env.ASSETS.fetch(c.req.raw);
+  if (res.status === 404 && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
+    return c.env.ASSETS.fetch(new URL('/index.html', c.req.url).toString());
+  }
+  return res;
+});
+
+async function serveAppShell(c: Context<AppEnv>): Promise<Response> {
+  const path = c.req.path;
+  const lastSegment = path.slice(path.lastIndexOf('/') + 1);
+  const isAsset = path.startsWith('/app/assets/') || lastSegment.includes('.');
+  if (isAsset) {
+    const res = await c.env.ASSETS.fetch(c.req.raw);
+    if (res.status === 404) return c.json({ error: 'not_found' }, 404);
+    return res;
+  }
+  return c.env.ASSETS.fetch(new URL('/app/index.html', c.req.url).toString());
+}
+
+app.onError((err, c) => {
+  const message = err instanceof Error ? err.message : String(err);
+  console.error('[api] unhandled error:', message);
+  return c.json({ error: 'internal_error' }, 500);
+});
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller, _env, _ctx) {
+    // M1 占位：到期检查 / 备份由 M3 实现
+  },
+} satisfies ExportedHandler<Env>;

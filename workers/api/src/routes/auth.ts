@@ -1,0 +1,121 @@
+import { Hono } from 'hono';
+import {
+  LOGIN_RATE_LIMIT,
+  LOGIN_RATE_WINDOW_SECONDS,
+  loginSchema,
+  type AuthResponse,
+  type Plan,
+  type Tenant,
+  type User,
+} from '@kl-album/shared';
+import type { AppEnv } from '../env';
+import { verifyPassword } from '../lib/password';
+import {
+  buildClearCookie,
+  buildSessionCookie,
+  createSession,
+  destroySession,
+  getSessionToken,
+  isSecureRequest,
+} from '../lib/session';
+import { loadPlan } from '../lib/plans';
+import { parseJson } from '../lib/validate';
+import { authMiddleware } from '../middleware/auth';
+import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
+
+export const authRoutes = new Hono<AppEnv>();
+
+function toLoginTenant(tenant: Tenant) {
+  return {
+    id: tenant.id,
+    slug: tenant.slug,
+    name: tenant.name,
+    plan: tenant.plan,
+    status: tenant.status,
+    trial_ends_at: tenant.trial_ends_at,
+    period_ends_at: tenant.period_ends_at,
+  };
+}
+
+authRoutes.post('/login', async (c) => {
+  const parsed = await parseJson(c, loginSchema);
+  if (!parsed.ok) return parsed.response;
+  const { email, password } = parsed.data;
+
+  const rlKey = `rl:login:${clientIp(c)}:${email}`;
+  const rl = await consumeRateLimit(
+    c.env.KV,
+    rlKey,
+    LOGIN_RATE_LIMIT,
+    LOGIN_RATE_WINDOW_SECONDS,
+  );
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const user = await c.env.DB.prepare('SELECT * FROM users WHERE lower(email) = lower(?)')
+    .bind(email)
+    .first<User>();
+  if (!user) return c.json({ error: 'invalid_credentials' }, 401);
+
+  const passwordOk = await verifyPassword(password, user.password_hash);
+  if (!passwordOk) return c.json({ error: 'invalid_credentials' }, 401);
+  if (user.active !== 1) return c.json({ error: 'account_disabled' }, 403);
+
+  let tenant: Tenant | null = null;
+  let plan: Plan | null = null;
+  if (user.role !== 'platform') {
+    if (!user.tenant_id) return c.json({ error: 'invalid_credentials' }, 401);
+    tenant = await c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?')
+      .bind(user.tenant_id)
+      .first<Tenant>();
+    if (!tenant) return c.json({ error: 'invalid_credentials' }, 401);
+    plan = await loadPlan(c.env, tenant.plan);
+  }
+
+  const token = await createSession(c.env, {
+    userId: user.id,
+    tenantId: user.tenant_id,
+    role: user.role,
+  });
+  try {
+    await c.env.KV.delete(rlKey);
+  } catch {
+    // ignore
+  }
+
+  const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
+  c.header('Set-Cookie', buildSessionCookie(token, secure));
+
+  const body: AuthResponse = {
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      tenant_id: user.tenant_id,
+      staff_id: user.staff_id,
+    },
+    tenant: tenant ? toLoginTenant(tenant) : null,
+    plan,
+  };
+  return c.json(body);
+});
+
+authRoutes.post('/logout', async (c) => {
+  const token = getSessionToken(c);
+  if (token) await destroySession(c.env, token);
+  const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
+  c.header('Set-Cookie', buildClearCookie(secure));
+  return c.json({ ok: true });
+});
+
+authRoutes.get('/me', authMiddleware, async (c) => {
+  const user = c.get('user');
+  const tenant = c.get('tenant');
+  const plan = c.get('plan');
+  const body: AuthResponse = {
+    user,
+    tenant: tenant ? toLoginTenant(tenant) : null,
+    plan,
+  };
+  return c.json(body);
+});

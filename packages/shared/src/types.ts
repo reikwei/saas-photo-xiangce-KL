@@ -1,0 +1,278 @@
+import type { InvoiceStatus, MediaType, Role, StaffStatus, TenantStatus } from './constants';
+
+export interface Tenant {
+  id: string;
+  slug: string;
+  name: string;
+  plan: string;
+  status: TenantStatus;
+  trial_ends_at: string | null;
+  period_ends_at: string | null;
+  custom_domain: string | null;
+  created_at: string;
+}
+
+export interface User {
+  id: string;
+  tenant_id: string | null;
+  email: string;
+  password_hash: string;
+  name: string | null;
+  role: Role;
+  staff_id: string | null;
+  active: number;
+  created_at: string;
+}
+
+export type PublicUser = Omit<User, 'password_hash'>;
+
+export interface Zone {
+  id: string;
+  tenant_id: string;
+  name: string;
+  sort: number;
+}
+
+export interface Staff {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string | null;
+  zone_id: string | null;
+  bio: string | null;
+  status: StaffStatus;
+  end_time: string | null;
+  outcall: number;
+  sort: number;
+  active: number;
+  created_at: string;
+}
+
+export interface Media {
+  id: string;
+  tenant_id: string;
+  staff_id: string;
+  r2_key: string;
+  type: MediaType;
+  sort: number;
+  created_at: string;
+}
+
+export interface ShopSettings {
+  tenant_id: string;
+  shop_name: string;
+  address: string | null;
+  map_url: string | null;
+  whatsapp: string | null;
+  hours: string | null;
+  theme: string;
+  watermark: number;
+  lang: string;
+  updated_at: string | null;
+}
+
+export interface Channel {
+  id: string;
+  tenant_id: string;
+  code: string;
+  label: string;
+}
+
+export interface Plan {
+  id: string;
+  name: string;
+  price_month: number;
+  price_year: number;
+  staff_max: number;
+  photo_max: number;
+  video_max: number;
+  zone_max: number;
+  custom_domain: number;
+  staff_portal: number;
+  languages: string;
+}
+
+export interface Invoice {
+  id: string;
+  tenant_id: string;
+  plan_id: string;
+  amount: number;
+  period_start: string;
+  period_end: string;
+  status: InvoiceStatus;
+  method: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface Lead {
+  id: string;
+  shop_name: string;
+  contact: string;
+  phone: string | null;
+  email: string | null;
+  message: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  tenant_id: string | null;
+  user_id: string | null;
+  action: string;
+  target: string | null;
+  detail: string | null;
+  created_at: string;
+}
+
+export interface MediaItem {
+  id: string;
+  type: MediaType;
+  url: string;
+  sort: number;
+}
+
+export interface PublicShop {
+  name: string;
+  slug: string;
+  address: string | null;
+  map_url: string | null;
+  whatsapp: string | null;
+  hours: string | null;
+  theme: string;
+  watermark: number;
+  lang: string;
+}
+
+export interface PublicZone {
+  id: string;
+  name: string;
+  sort: number;
+}
+
+export interface PublicPlan {
+  id: string;
+  languages: string;
+  photo_max: number;
+  video_max: number;
+}
+
+export interface PublicShopResponse {
+  shop: PublicShop;
+  zones: PublicZone[];
+  plan: PublicPlan;
+  status: TenantStatus;
+}
+
+export interface PublicStaffItem {
+  id: string;
+  code: string;
+  name: string | null;
+  zone_id: string | null;
+  zone_name: string | null;
+  bio: string | null;
+  status: StaffStatus;
+  end_time: string | null;
+  outcall: number;
+  sort: number;
+  media: MediaItem[];
+}
+
+export interface PublicStaffListResponse {
+  items: PublicStaffItem[];
+  page: number;
+  page_size: number;
+  total: number;
+  has_more: boolean;
+}
+
+export interface PublicStatusItem {
+  id: string;
+  status: StaffStatus;
+  end_time: string | null;
+}
+
+export interface PublicStatusResponse {
+  items: PublicStatusItem[];
+  ts: number;
+}
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  tenant_id: string | null;
+  staff_id: string | null;
+}
+
+export interface LoginTenant {
+  id: string;
+  slug: string;
+  name: string;
+  plan: string;
+  status: TenantStatus;
+  trial_ends_at: string | null;
+  period_ends_at: string | null;
+}
+
+export interface AuthResponse {
+  user: SessionUser;
+  tenant: LoginTenant | null;
+  plan: Plan | null;
+}
+
+export interface Quota {
+  staff_max: number;
+  staff_count: number;
+  photo_max: number;
+  video_max: number;
+  zone_max: number;
+  zone_count: number;
+}
+
+export interface AppStaffItem extends PublicStaffItem {
+  active: number;
+  created_at: string;
+}
+
+export interface AppStaffListResponse {
+  items: AppStaffItem[];
+  total: number;
+  quota: Quota;
+}
+
+export interface AppZoneItem extends PublicZone {
+  staff_count: number;
+}
+
+export interface AppZoneListResponse {
+  items: AppZoneItem[];
+  quota: {
+    zone_max: number;
+    zone_count: number;
+  };
+}
+
+export interface AppTeamUser {
+  id: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  active: number;
+  staff_id: string | null;
+  created_at: string;
+}
+
+export interface AppBillingResponse {
+  plan: Plan;
+  tenant: Pick<Tenant, 'plan' | 'status' | 'trial_ends_at' | 'period_ends_at'>;
+  invoices: Invoice[];
+  plans: Plan[];
+}
+
+export interface ApiError {
+  error: string;
+  resource?: string;
+}

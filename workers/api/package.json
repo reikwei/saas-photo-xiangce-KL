@@ -1,0 +1,17 @@
+{
+  "name": "@kl-album/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@kl-album/shared": "*",
+    "hono": "^4.13.28"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5.9.3"
+  }
+}

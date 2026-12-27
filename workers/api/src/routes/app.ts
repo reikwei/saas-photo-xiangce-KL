@@ -1,0 +1,767 @@
+import { Hono } from 'hono';
+import type { Context } from 'hono';
+import {
+  IMAGE_MIME_EXT,
+  MAX_IMAGE_BYTES,
+  MAX_VIDEO_BYTES,
+  VIDEO_MIME_EXT,
+  effectiveEndTime,
+  effectiveStatus,
+  parseDbTime,
+  renewSchema,
+  shopUpdateSchema,
+  staffCreateSchema,
+  staffStatusSchema,
+  staffUpdateSchema,
+  teamCreateSchema,
+  teamUpdateSchema,
+  ulid,
+  zoneCreateSchema,
+  zoneUpdateSchema,
+  type AppBillingResponse,
+  type AppStaffItem,
+  type AppStaffListResponse,
+  type AppTeamUser,
+  type AppZoneItem,
+  type AppZoneListResponse,
+  type Invoice,
+  type Media,
+  type MediaItem,
+  type Plan,
+  type Quota,
+  type ShopSettings,
+  type Staff,
+  type Tenant,
+  type User,
+  type Zone,
+} from '@kl-album/shared';
+import type { AppEnv } from '../env';
+import { hashPassword } from '../lib/password';
+import { addMonthsClamped, addYearsClamped } from '../lib/time';
+import { parseJson } from '../lib/validate';
+import { authMiddleware } from '../middleware/auth';
+import { requireRole } from '../middleware/role';
+import { tenantMiddleware, tenantWriteGuard } from '../middleware/tenant';
+
+export const appRoutes = new Hono<AppEnv>();
+
+appRoutes.use('*', authMiddleware, requireRole('owner', 'frontdesk'), tenantMiddleware, tenantWriteGuard);
+
+async function loadStaffItem(
+  c: Context<AppEnv>,
+  tenantId: string,
+  staffId: string,
+): Promise<AppStaffItem | null> {
+  const row = await c.env.DB.prepare(
+    `SELECT s.*, z.name AS zone_name FROM staff s
+     LEFT JOIN zones z ON z.id = s.zone_id AND z.tenant_id = s.tenant_id
+     WHERE s.id = ? AND s.tenant_id = ?`,
+  )
+    .bind(staffId, tenantId)
+    .first<Staff & { zone_name: string | null }>();
+  if (!row) return null;
+  const mediaRows = await c.env.DB.prepare(
+    'SELECT id, type, r2_key, sort FROM media WHERE tenant_id = ? AND staff_id = ? ORDER BY sort ASC, created_at ASC',
+  )
+    .bind(tenantId, staffId)
+    .all<Pick<Media, 'id' | 'type' | 'r2_key' | 'sort'>>();
+  const now = Date.now();
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    zone_id: row.zone_id,
+    zone_name: row.zone_name,
+    bio: row.bio,
+    status: effectiveStatus(row, now),
+    end_time: effectiveEndTime(row, now),
+    outcall: row.outcall,
+    sort: row.sort,
+    active: row.active,
+    created_at: row.created_at,
+    media: (mediaRows.results ?? []).map((m) => ({
+      id: m.id,
+      type: m.type,
+      url: `/media/${m.r2_key}`,
+      sort: m.sort,
+    })),
+  };
+}
+
+async function loadQuota(c: Context<AppEnv>, tenantId: string, plan: Plan): Promise<Quota> {
+  const staffRow = await c.env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM staff WHERE tenant_id = ? AND active = 1',
+  )
+    .bind(tenantId)
+    .first<{ cnt: number }>();
+  const zoneRow = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM zones WHERE tenant_id = ?')
+    .bind(tenantId)
+    .first<{ cnt: number }>();
+  return {
+    staff_max: plan.staff_max,
+    staff_count: Number(staffRow?.cnt ?? 0),
+    photo_max: plan.photo_max,
+    video_max: plan.video_max,
+    zone_max: plan.zone_max,
+    zone_count: Number(zoneRow?.cnt ?? 0),
+  };
+}
+
+async function loadShop(c: Context<AppEnv>, tenant: Tenant): Promise<ShopSettings> {
+  const row = await c.env.DB.prepare('SELECT * FROM shop_settings WHERE tenant_id = ?')
+    .bind(tenant.id)
+    .first<ShopSettings>();
+  if (row) return row;
+  return {
+    tenant_id: tenant.id,
+    shop_name: tenant.name,
+    address: null,
+    map_url: null,
+    whatsapp: null,
+    hours: null,
+    theme: 'dark',
+    watermark: 0,
+    lang: 'zh,en',
+    updated_at: null,
+  };
+}
+
+appRoutes.get('/staff', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const rows = await c.env.DB.prepare(
+    `SELECT s.*, z.name AS zone_name FROM staff s
+     LEFT JOIN zones z ON z.id = s.zone_id AND z.tenant_id = s.tenant_id
+     WHERE s.tenant_id = ?
+     ORDER BY s.sort ASC, s.code ASC`,
+  )
+    .bind(tenant.id)
+    .all<Staff & { zone_name: string | null }>();
+  const staffRows = rows.results ?? [];
+
+  const mediaRows = await c.env.DB.prepare(
+    'SELECT id, staff_id, r2_key, type, sort FROM media WHERE tenant_id = ? ORDER BY sort ASC, created_at ASC',
+  )
+    .bind(tenant.id)
+    .all<Pick<Media, 'id' | 'staff_id' | 'r2_key' | 'type' | 'sort'>>();
+  const mediaByStaff = new Map<string, MediaItem[]>();
+  for (const m of mediaRows.results ?? []) {
+    const list = mediaByStaff.get(m.staff_id) ?? [];
+    list.push({ id: m.id, type: m.type, url: `/media/${m.r2_key}`, sort: m.sort });
+    mediaByStaff.set(m.staff_id, list);
+  }
+
+  const now = Date.now();
+  const items: AppStaffItem[] = staffRows.map((s) => ({
+    id: s.id,
+    code: s.code,
+    name: s.name,
+    zone_id: s.zone_id,
+    zone_name: s.zone_name,
+    bio: s.bio,
+    status: effectiveStatus(s, now),
+    end_time: effectiveEndTime(s, now),
+    outcall: s.outcall,
+    sort: s.sort,
+    active: s.active,
+    created_at: s.created_at,
+    media: mediaByStaff.get(s.id) ?? [],
+  }));
+  const quota = await loadQuota(c, tenant.id, plan);
+  const body: AppStaffListResponse = { items, total: items.length, quota };
+  return c.json(body);
+});
+
+appRoutes.post('/staff', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const parsed = await parseJson(c, staffCreateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  const dup = await c.env.DB.prepare('SELECT id FROM staff WHERE tenant_id = ? AND code = ?')
+    .bind(tenant.id, input.code)
+    .first<{ id: string }>();
+  if (dup) return c.json({ error: 'code_exists' }, 409);
+
+  const countRow = await c.env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM staff WHERE tenant_id = ? AND active = 1',
+  )
+    .bind(tenant.id)
+    .first<{ cnt: number }>();
+  if (Number(countRow?.cnt ?? 0) >= plan.staff_max) {
+    return c.json({ error: 'quota_exceeded', resource: 'staff' }, 403);
+  }
+
+  if (input.zone_id) {
+    const zone = await c.env.DB.prepare('SELECT id FROM zones WHERE id = ? AND tenant_id = ?')
+      .bind(input.zone_id, tenant.id)
+      .first<{ id: string }>();
+    if (!zone) return c.json({ error: 'invalid_zone' }, 400);
+  }
+
+  let sort = input.sort;
+  if (sort === undefined) {
+    const maxRow = await c.env.DB.prepare(
+      'SELECT COALESCE(MAX(sort), -1) AS mx FROM staff WHERE tenant_id = ?',
+    )
+      .bind(tenant.id)
+      .first<{ mx: number }>();
+    sort = Number(maxRow?.mx ?? -1) + 1;
+  }
+
+  const id = `st_${ulid()}`;
+  await c.env.DB.prepare(
+    `INSERT INTO staff (id, tenant_id, code, name, zone_id, bio, status, end_time, outcall, sort, active)
+     VALUES (?, ?, ?, ?, ?, ?, 'free', NULL, ?, ?, ?)`,
+  )
+    .bind(
+      id,
+      tenant.id,
+      input.code,
+      input.name ?? null,
+      input.zone_id ?? null,
+      input.bio ?? null,
+      input.outcall ?? 0,
+      sort,
+      input.active ?? 1,
+    )
+    .run();
+
+  const staff = await loadStaffItem(c, tenant.id, id);
+  return c.json({ staff }, 201);
+});
+
+appRoutes.post('/staff/reset-free', async (c) => {
+  const tenant = c.get('tenant')!;
+  const res = await c.env.DB.prepare(
+    "UPDATE staff SET status = 'free', end_time = NULL WHERE tenant_id = ? AND active = 1 AND status IN ('busy', 'wait')",
+  )
+    .bind(tenant.id)
+    .run();
+  return c.json({ ok: true, updated: res.meta?.changes ?? 0 });
+});
+
+appRoutes.patch('/staff/:id', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM staff WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<Staff>();
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+
+  const parsed = await parseJson(c, staffUpdateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  if (input.code !== undefined && input.code !== existing.code) {
+    const dup = await c.env.DB.prepare(
+      'SELECT id FROM staff WHERE tenant_id = ? AND code = ? AND id != ?',
+    )
+      .bind(tenant.id, input.code, id)
+      .first<{ id: string }>();
+    if (dup) return c.json({ error: 'code_exists' }, 409);
+  }
+
+  if (input.zone_id) {
+    const zone = await c.env.DB.prepare('SELECT id FROM zones WHERE id = ? AND tenant_id = ?')
+      .bind(input.zone_id, tenant.id)
+      .first<{ id: string }>();
+    if (!zone) return c.json({ error: 'invalid_zone' }, 400);
+  }
+
+  if (input.active === 1 && existing.active === 0) {
+    const countRow = await c.env.DB.prepare(
+      'SELECT COUNT(*) AS cnt FROM staff WHERE tenant_id = ? AND active = 1',
+    )
+      .bind(tenant.id)
+      .first<{ cnt: number }>();
+    if (Number(countRow?.cnt ?? 0) >= plan.staff_max) {
+      return c.json({ error: 'quota_exceeded', resource: 'staff' }, 403);
+    }
+  }
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  const columns = ['code', 'name', 'zone_id', 'bio', 'outcall', 'sort', 'active'] as const;
+  for (const col of columns) {
+    if (input[col] !== undefined) {
+      sets.push(`${col} = ?`);
+      params.push(input[col]);
+    }
+  }
+  if (sets.length > 0) {
+    await c.env.DB.prepare(`UPDATE staff SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?`)
+      .bind(...params, id, tenant.id)
+      .run();
+  }
+
+  const staff = await loadStaffItem(c, tenant.id, id);
+  return c.json({ staff });
+});
+
+appRoutes.delete('/staff/:id', async (c) => {
+  const tenant = c.get('tenant')!;
+  const id = c.req.param('id');
+  const res = await c.env.DB.prepare(
+    'UPDATE staff SET active = 0 WHERE id = ? AND tenant_id = ?',
+  )
+    .bind(id, tenant.id)
+    .run();
+  if (!res.meta || res.meta.changes === 0) return c.json({ error: 'not_found' }, 404);
+  return c.json({ ok: true });
+});
+
+appRoutes.post('/staff/:id/status', async (c) => {
+  const tenant = c.get('tenant')!;
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM staff WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<Staff>();
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+
+  const parsed = await parseJson(c, staffStatusSchema);
+  if (!parsed.ok) return parsed.response;
+  const { status, minutes, add_minutes } = parsed.data;
+  const now = Date.now();
+
+  if (status === 'busy') {
+    let endMs: number;
+    if (add_minutes !== undefined) {
+      const currentEnd =
+        existing.status === 'busy' && existing.end_time ? parseDbTime(existing.end_time) : NaN;
+      const base = Number.isFinite(currentEnd) && currentEnd > now ? currentEnd : now;
+      endMs = base + add_minutes * 60_000;
+    } else if (minutes !== undefined) {
+      endMs = now + minutes * 60_000;
+    } else {
+      return c.json({ error: 'invalid_request', message: 'minutes or add_minutes is required' }, 400);
+    }
+    await c.env.DB.prepare(
+      "UPDATE staff SET status = 'busy', end_time = ? WHERE id = ? AND tenant_id = ?",
+    )
+      .bind(new Date(endMs).toISOString(), id, tenant.id)
+      .run();
+  } else {
+    await c.env.DB.prepare('UPDATE staff SET status = ?, end_time = NULL WHERE id = ? AND tenant_id = ?')
+      .bind(status, id, tenant.id)
+      .run();
+  }
+
+  const staff = await loadStaffItem(c, tenant.id, id);
+  return c.json({ staff });
+});
+
+appRoutes.post('/staff/:id/media', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const id = c.req.param('id');
+  const staff = await c.env.DB.prepare('SELECT id FROM staff WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<{ id: string }>();
+  if (!staff) return c.json({ error: 'not_found' }, 404);
+
+  let form: FormData;
+  try {
+    form = await c.req.formData();
+  } catch {
+    return c.json({ error: 'invalid_request' }, 400);
+  }
+  const file = form.get('file');
+  if (!file || typeof file === 'string') return c.json({ error: 'invalid_request' }, 400);
+  const typeField = form.get('type');
+
+  const mime = (file.type || '').toLowerCase();
+  const imageExt = IMAGE_MIME_EXT[mime];
+  const videoExt = VIDEO_MIME_EXT[mime];
+  if (!imageExt && !videoExt) return c.json({ error: 'unsupported_type' }, 415);
+  const mediaType: 'image' | 'video' = imageExt ? 'image' : 'video';
+  if (typeof typeField === 'string' && typeField && typeField !== mediaType) {
+    return c.json({ error: 'unsupported_type' }, 415);
+  }
+
+  const maxBytes = mediaType === 'image' ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+  if (file.size > maxBytes) return c.json({ error: 'file_too_large' }, 413);
+  if (file.size === 0) return c.json({ error: 'invalid_request' }, 400);
+
+  const countRow = await c.env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM media WHERE tenant_id = ? AND staff_id = ? AND type = ?',
+  )
+    .bind(tenant.id, id, mediaType)
+    .first<{ cnt: number }>();
+  const count = Number(countRow?.cnt ?? 0);
+  if (mediaType === 'image' && count >= plan.photo_max) {
+    return c.json({ error: 'quota_exceeded', resource: 'photo' }, 403);
+  }
+  if (mediaType === 'video' && count >= plan.video_max) {
+    return c.json({ error: 'quota_exceeded', resource: 'video' }, 403);
+  }
+
+  const ext = imageExt ?? videoExt;
+  const r2Key = `t/${tenant.id}/s/${id}/${ulid()}.${ext}`;
+  const bytes = await file.arrayBuffer();
+  await c.env.R2.put(r2Key, bytes, {
+    httpMetadata: {
+      contentType: mime,
+      cacheControl: 'public, max-age=31536000, immutable',
+    },
+  });
+
+  const mediaId = `md_${ulid()}`;
+  const sortRow = await c.env.DB.prepare(
+    'SELECT COALESCE(MAX(sort), -1) AS mx FROM media WHERE tenant_id = ? AND staff_id = ?',
+  )
+    .bind(tenant.id, id)
+    .first<{ mx: number }>();
+  const sort = Number(sortRow?.mx ?? -1) + 1;
+  await c.env.DB.prepare(
+    'INSERT INTO media (id, tenant_id, staff_id, r2_key, type, sort) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+    .bind(mediaId, tenant.id, id, r2Key, mediaType, sort)
+    .run();
+
+  return c.json({ media: { id: mediaId, type: mediaType, url: `/media/${r2Key}`, sort } }, 201);
+});
+
+appRoutes.delete('/media/:id', async (c) => {
+  const tenant = c.get('tenant')!;
+  const id = c.req.param('id');
+  const media = await c.env.DB.prepare('SELECT * FROM media WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<Media>();
+  if (!media) return c.json({ error: 'not_found' }, 404);
+  await c.env.R2.delete(media.r2_key);
+  await c.env.DB.prepare('DELETE FROM media WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .run();
+  return c.json({ ok: true });
+});
+
+appRoutes.get('/shop', async (c) => {
+  const tenant = c.get('tenant')!;
+  const shop = await loadShop(c, tenant);
+  return c.json({ shop, tenant });
+});
+
+appRoutes.patch('/shop', async (c) => {
+  const tenant = c.get('tenant')!;
+  const parsed = await parseJson(c, shopUpdateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+  const existing = await loadShop(c, tenant);
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  const columns = [
+    'shop_name',
+    'address',
+    'map_url',
+    'whatsapp',
+    'hours',
+    'theme',
+    'watermark',
+    'lang',
+  ] as const;
+  for (const col of columns) {
+    if (input[col] !== undefined) {
+      sets.push(`${col} = ?`);
+      params.push(input[col]);
+    }
+  }
+
+  if (sets.length > 0) {
+    const updatedAt = new Date().toISOString();
+    const exists = await c.env.DB.prepare(
+      'SELECT tenant_id FROM shop_settings WHERE tenant_id = ?',
+    )
+      .bind(tenant.id)
+      .first<{ tenant_id: string }>();
+    if (exists) {
+      await c.env.DB.prepare(
+        `UPDATE shop_settings SET ${sets.join(', ')}, updated_at = ? WHERE tenant_id = ?`,
+      )
+        .bind(...params, updatedAt, tenant.id)
+        .run();
+    } else {
+      await c.env.DB.prepare(
+        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, hours, theme, watermark, lang, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          tenant.id,
+          input.shop_name ?? existing.shop_name,
+          input.address ?? null,
+          input.map_url ?? null,
+          input.whatsapp ?? null,
+          input.hours ?? null,
+          input.theme ?? 'dark',
+          input.watermark ?? 0,
+          input.lang ?? 'zh,en',
+          updatedAt,
+        )
+        .run();
+    }
+  }
+
+  const shop = await loadShop(c, tenant);
+  return c.json({ shop });
+});
+
+appRoutes.get('/zones', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const rows = await c.env.DB.prepare(
+    `SELECT z.id, z.name, z.sort,
+       (SELECT COUNT(*) FROM staff s WHERE s.tenant_id = z.tenant_id AND s.zone_id = z.id AND s.active = 1) AS staff_count
+     FROM zones z WHERE z.tenant_id = ? ORDER BY z.sort ASC, z.name ASC`,
+  )
+    .bind(tenant.id)
+    .all<{ id: string; name: string; sort: number; staff_count: number }>();
+  const items: AppZoneItem[] = (rows.results ?? []).map((z) => ({
+    id: z.id,
+    name: z.name,
+    sort: z.sort,
+    staff_count: Number(z.staff_count),
+  }));
+  const body: AppZoneListResponse = {
+    items,
+    quota: { zone_max: plan.zone_max, zone_count: items.length },
+  };
+  return c.json(body);
+});
+
+appRoutes.post('/zones', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const parsed = await parseJson(c, zoneCreateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  const countRow = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM zones WHERE tenant_id = ?')
+    .bind(tenant.id)
+    .first<{ cnt: number }>();
+  if (Number(countRow?.cnt ?? 0) >= plan.zone_max) {
+    return c.json({ error: 'quota_exceeded', resource: 'zone' }, 403);
+  }
+
+  let sort = input.sort;
+  if (sort === undefined) {
+    const maxRow = await c.env.DB.prepare(
+      'SELECT COALESCE(MAX(sort), -1) AS mx FROM zones WHERE tenant_id = ?',
+    )
+      .bind(tenant.id)
+      .first<{ mx: number }>();
+    sort = Number(maxRow?.mx ?? -1) + 1;
+  }
+
+  const id = `zn_${ulid()}`;
+  await c.env.DB.prepare('INSERT INTO zones (id, tenant_id, name, sort) VALUES (?, ?, ?, ?)')
+    .bind(id, tenant.id, input.name, sort)
+    .run();
+  return c.json({ zone: { id, name: input.name, sort, staff_count: 0 } }, 201);
+});
+
+appRoutes.patch('/zones/:id', async (c) => {
+  const tenant = c.get('tenant')!;
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM zones WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<Zone>();
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+
+  const parsed = await parseJson(c, zoneUpdateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+  const name = input.name ?? existing.name;
+  const sort = input.sort ?? existing.sort;
+
+  await c.env.DB.prepare('UPDATE zones SET name = ?, sort = ? WHERE id = ? AND tenant_id = ?')
+    .bind(name, sort, id, tenant.id)
+    .run();
+  const countRow = await c.env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM staff WHERE tenant_id = ? AND zone_id = ? AND active = 1',
+  )
+    .bind(tenant.id, id)
+    .first<{ cnt: number }>();
+  return c.json({ zone: { id, name, sort, staff_count: Number(countRow?.cnt ?? 0) } });
+});
+
+appRoutes.delete('/zones/:id', async (c) => {
+  const tenant = c.get('tenant')!;
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT id FROM zones WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<{ id: string }>();
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+  await c.env.DB.prepare('UPDATE staff SET zone_id = NULL WHERE tenant_id = ? AND zone_id = ?')
+    .bind(tenant.id, id)
+    .run();
+  await c.env.DB.prepare('DELETE FROM zones WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .run();
+  return c.json({ ok: true });
+});
+
+appRoutes.get('/team', async (c) => {
+  const tenant = c.get('tenant')!;
+  const rows = await c.env.DB.prepare(
+    'SELECT id, email, name, role, active, staff_id, created_at FROM users WHERE tenant_id = ? ORDER BY created_at ASC, email ASC',
+  )
+    .bind(tenant.id)
+    .all<AppTeamUser>();
+  return c.json({ items: rows.results ?? [] });
+});
+
+appRoutes.post('/team', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const parsed = await parseJson(c, teamCreateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  const dup = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email) = lower(?)')
+    .bind(input.email)
+    .first<{ id: string }>();
+  if (dup) return c.json({ error: 'email_exists' }, 409);
+
+  if (input.staff_id) {
+    const staff = await c.env.DB.prepare('SELECT id FROM staff WHERE id = ? AND tenant_id = ?')
+      .bind(input.staff_id, tenant.id)
+      .first<{ id: string }>();
+    if (!staff) return c.json({ error: 'invalid_staff' }, 400);
+  }
+
+  const id = `us_${ulid()}`;
+  const passwordHash = await hashPassword(input.password);
+  await c.env.DB.prepare(
+    'INSERT INTO users (id, tenant_id, email, password_hash, name, role, staff_id, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
+  )
+    .bind(
+      id,
+      tenant.id,
+      input.email,
+      passwordHash,
+      input.name,
+      input.role,
+      input.staff_id ?? null,
+    )
+    .run();
+  const user = await c.env.DB.prepare(
+    'SELECT id, email, name, role, active, staff_id, created_at FROM users WHERE id = ?',
+  )
+    .bind(id)
+    .first<AppTeamUser>();
+  return c.json({ user }, 201);
+});
+
+appRoutes.patch('/team/:id', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const id = c.req.param('id');
+  const existing = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<User>();
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+
+  const parsed = await parseJson(c, teamUpdateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  if (input.staff_id) {
+    const staff = await c.env.DB.prepare('SELECT id FROM staff WHERE id = ? AND tenant_id = ?')
+      .bind(input.staff_id, tenant.id)
+      .first<{ id: string }>();
+    if (!staff) return c.json({ error: 'invalid_staff' }, 400);
+  }
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  if (input.name !== undefined) {
+    sets.push('name = ?');
+    params.push(input.name);
+  }
+  if (input.password !== undefined) {
+    sets.push('password_hash = ?');
+    params.push(await hashPassword(input.password));
+  }
+  if (input.active !== undefined) {
+    sets.push('active = ?');
+    params.push(input.active);
+  }
+  if (input.role !== undefined) {
+    sets.push('role = ?');
+    params.push(input.role);
+  }
+  if (input.staff_id !== undefined) {
+    sets.push('staff_id = ?');
+    params.push(input.staff_id);
+  }
+  if (sets.length > 0) {
+    await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?`)
+      .bind(...params, id, tenant.id)
+      .run();
+  }
+
+  const user = await c.env.DB.prepare(
+    'SELECT id, email, name, role, active, staff_id, created_at FROM users WHERE id = ?',
+  )
+    .bind(id)
+    .first<AppTeamUser>();
+  return c.json({ user });
+});
+
+appRoutes.get('/billing', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const invoices = await c.env.DB.prepare(
+    'SELECT * FROM invoices WHERE tenant_id = ? ORDER BY created_at DESC, id DESC',
+  )
+    .bind(tenant.id)
+    .all<Invoice>();
+  const plans = await c.env.DB.prepare('SELECT * FROM plans ORDER BY price_month ASC').all<Plan>();
+  const body: AppBillingResponse = {
+    plan,
+    tenant: {
+      plan: tenant.plan,
+      status: tenant.status,
+      trial_ends_at: tenant.trial_ends_at,
+      period_ends_at: tenant.period_ends_at,
+    },
+    invoices: invoices.results ?? [],
+    plans: plans.results ?? [],
+  };
+  return c.json(body);
+});
+
+appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const parsed = await parseJson(c, renewSchema);
+  if (!parsed.ok) return parsed.response;
+  const { cycle } = parsed.data;
+
+  const now = Date.now();
+  const currentEnd = tenant.period_ends_at ? parseDbTime(tenant.period_ends_at) : NaN;
+  const base = Number.isFinite(currentEnd) && currentEnd > now ? currentEnd : now;
+  const startDate = new Date(base);
+  const endDate = cycle === 'month' ? addMonthsClamped(startDate, 1) : addYearsClamped(startDate, 1);
+  const amount = cycle === 'month' ? plan.price_month : plan.price_year;
+
+  const id = `inv_${ulid()}`;
+  await c.env.DB.prepare(
+    'INSERT INTO invoices (id, tenant_id, plan_id, amount, period_start, period_end, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(
+      id,
+      tenant.id,
+      plan.id,
+      amount,
+      startDate.toISOString(),
+      endDate.toISOString(),
+      'unpaid',
+    )
+    .run();
+  const invoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
+    .bind(id)
+    .first<Invoice>();
+  return c.json({ invoice }, 201);
+});

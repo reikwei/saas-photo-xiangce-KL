@@ -1,0 +1,787 @@
+#!/usr/bin/env node
+// 本地 smoke 测试：需要先启动 `npm run dev:api`（127.0.0.1:8787），并已执行本地迁移。
+// 脚本会通过 node:sqlite 直接重置本地 D1 的演示数据（migrations/seed.sql），结束时再恢复一次。
+
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:8787';
+const RUN_ID = Date.now().toString(36).toUpperCase().slice(-6);
+const PNG_B64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const PNG = Buffer.from(PNG_B64, 'base64');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let passed = 0;
+const failures = [];
+
+function check(name, cond, detail = '') {
+  if (cond) {
+    passed++;
+    console.log(`  ok   ${name}`);
+  } else {
+    failures.push(`${name}${detail ? ` — ${detail}` : ''}`);
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+function eq(name, actual, expected) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  check(name, a === e, `expected ${e}, got ${a}`);
+}
+
+function section(title) {
+  console.log(`\n== ${title}`);
+}
+
+async function req(method, path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.cookie) headers.Cookie = options.cookie;
+  let body;
+  if (options.raw !== undefined) {
+    body = options.raw;
+  } else if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(options.body);
+  }
+  const res = await fetch(BASE + path, { method, headers, body, redirect: 'manual' });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
+function getCookie(res) {
+  const list =
+    typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [res.headers.get('set-cookie')].filter(Boolean);
+  for (const sc of list) {
+    const m = /kl_session=([^;]*)/.exec(sc);
+    if (m) return `kl_session=${m[1]}`;
+  }
+  return null;
+}
+
+async function login(email, password, headers = {}) {
+  const res = await req('POST', '/api/auth/login', { body: { email, password }, headers });
+  return { ...res, cookie: getCookie(res) };
+}
+
+function findLocalDb() {
+  const dir = join(root, '.wrangler/state/v3/d1/miniflare-D1DatabaseObject');
+  let files;
+  try {
+    files = readdirSync(dir)
+      .filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite')
+      .map((f) => ({ f, mtime: statSync(join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.mtime - a.mtime);
+  } catch {
+    return null;
+  }
+  for (const { f } of files) {
+    try {
+      const db = new DatabaseSync(join(dir, f));
+      const table = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tenants'")
+        .get();
+      if (!table) {
+        db.close();
+        continue;
+      }
+      const tenant = db.prepare("SELECT id FROM tenants WHERE id = 'tn_demo'").get();
+      if (!tenant) {
+        db.close();
+        continue;
+      }
+      return db;
+    } catch {
+      // try next file
+    }
+  }
+  return null;
+}
+
+const db = findLocalDb();
+if (!db) {
+  console.error('找不到本地 D1 数据库。请先运行 npm run db:migrate:local && npm run db:seed:local');
+  process.exit(1);
+}
+const seedSql = readFileSync(join(root, 'migrations/seed.sql'), 'utf8');
+
+function resetSeed() {
+  db.exec(seedSql);
+}
+
+function dbGet(sql, ...params) {
+  return db.prepare(sql).get(...params);
+}
+
+function dbRun(sql, ...params) {
+  db.prepare(sql).run(...params);
+}
+
+async function uploadMedia(staffId, blob, filename, cookie, extra = {}) {
+  const form = new FormData();
+  form.append('file', blob, filename);
+  for (const [k, v] of Object.entries(extra)) form.append(k, v);
+  return req('POST', `/api/app/staff/${staffId}/media`, { raw: form, cookie });
+}
+
+let lastStatusAt = 0;
+async function getStatus() {
+  lastStatusAt = Date.now();
+  return req('GET', '/api/public/demo/status');
+}
+
+async function main() {
+  // 确认服务可达
+  try {
+    const ping = await fetch(`${BASE}/api/public/demo`);
+    if (!ping.ok) throw new Error(`HTTP ${ping.status}`);
+  } catch (err) {
+    console.error(`无法连接 ${BASE}，请先启动 npm run dev:api（${err.message}）`);
+    process.exit(1);
+  }
+
+  resetSeed();
+  console.log(`smoke run ${RUN_ID} @ ${BASE}`);
+
+  // ---------------------------------------------------------------- 公共接口
+  section('公共接口');
+  {
+    const res = await req('GET', '/api/public/demo');
+    check('GET /api/public/demo 200', res.status === 200, `status ${res.status}`);
+    eq('shop.name', res.json?.shop?.name, '康乐养生馆');
+    eq('shop.slug', res.json?.shop?.slug, 'demo');
+    check('shop.whatsapp 60 开头', String(res.json?.shop?.whatsapp).startsWith('60'));
+    eq('shop.theme', res.json?.shop?.theme, 'dark');
+    eq('shop.watermark', res.json?.shop?.watermark, 0);
+    eq('shop.lang', res.json?.shop?.lang, 'zh,en');
+    eq('zones', res.json?.zones?.map((z) => z.name), ['A区', 'S区', 'T区']);
+    eq('plan', res.json?.plan, { id: 'pro', languages: 'zh,en', photo_max: 10, video_max: 3 });
+    eq('status', res.json?.status, 'active');
+    eq('header nosniff', res.headers.get('x-content-type-options'), 'nosniff');
+    check('header referrer-policy', !!res.headers.get('referrer-policy'));
+
+    const nf = await req('GET', '/api/public/no-such-shop');
+    eq('不存在租户 404', [nf.status, nf.json?.error], [404, 'not_found']);
+
+    const staff = await req('GET', '/api/public/demo/staff');
+    check('GET staff 200', staff.status === 200);
+    eq('staff total', staff.json?.total, 9);
+    eq('staff page', [staff.json?.page, staff.json?.page_size, staff.json?.has_more], [1, 20, false]);
+    eq('staff items length', staff.json?.items?.length, 9);
+    check('off 技师不出现', !staff.json?.items?.some((s) => s.code === 'S04'));
+    const statusCounts = {};
+    for (const s of staff.json?.items ?? []) statusCounts[s.status] = (statusCounts[s.status] ?? 0) + 1;
+    eq('状态分布', statusCounts, { free: 4, busy: 3, wait: 2 });
+    check(
+      'busy 有未来 end_time',
+      (staff.json?.items ?? [])
+        .filter((s) => s.status === 'busy')
+        .every((s) => s.end_time && Date.parse(s.end_time) > Date.now()),
+    );
+    check(
+      '非 busy end_time 为 null',
+      (staff.json?.items ?? []).filter((s) => s.status !== 'busy').every((s) => s.end_time === null),
+    );
+    check('zone_name 存在', (staff.json?.items ?? []).every((s) => typeof s.zone_name === 'string'));
+    check('media 数组存在', (staff.json?.items ?? []).every((s) => Array.isArray(s.media)));
+    const sorts = (staff.json?.items ?? []).map((s) => s.sort);
+    eq('按 sort 排序', sorts, [...sorts].sort((a, b) => a - b));
+
+    const zoneA = await req('GET', '/api/public/demo/staff?zone=zn_a');
+    eq('zone=zn_a', [zoneA.json?.total, zoneA.json?.items?.map((s) => s.code)], [3, ['A01', 'A02', 'A03']]);
+    const outcall = await req('GET', '/api/public/demo/staff?outcall=1');
+    eq('outcall=1', [outcall.json?.total, outcall.json?.items?.map((s) => s.code)], [3, ['S01', 'T01', 'T03']]);
+    const combo = await req('GET', '/api/public/demo/staff?zone=zn_a&outcall=1');
+    eq('zone+outcall 组合', [combo.json?.total, combo.json?.items?.length], [0, 0]);
+    const page2 = await req('GET', '/api/public/demo/staff?page=2');
+    eq('page=2', [page2.json?.page, page2.json?.items?.length, page2.json?.has_more], [2, 0, false]);
+
+    const st1 = await getStatus();
+    check('GET status 200', st1.status === 200);
+    check('status Cache-Control max-age=12', /max-age=12/.test(st1.headers.get('cache-control') ?? ''));
+    eq('status items length', st1.json?.items?.length, 9);
+    check('status ts 为数字', typeof st1.json?.ts === 'number');
+    const busyStatus = (st1.json?.items ?? []).find((i) => i.id === 'st_a02');
+    check('status busy 含 end_time', busyStatus?.status === 'busy' && !!busyStatus?.end_time);
+    const st2 = await getStatus();
+    check('status 缓存命中（ts 相同）', st2.json?.ts === st1.json?.ts, `ts1=${st1.json?.ts} ts2=${st2.json?.ts}`);
+
+    const rep = await req('POST', '/api/public/demo/report', {
+      body: { reason: 'smoke 举报', detail: '测试详情', staff_id: 'st_a01' },
+    });
+    eq('report 200', [rep.status, rep.json?.ok], [200, true]);
+    const lead = dbGet("SELECT * FROM leads WHERE contact = 'report:st_a01' ORDER BY created_at DESC, id DESC LIMIT 1");
+    check('report 写入 leads', !!lead && lead.shop_name === '康乐养生馆' && lead.message.includes('smoke 举报') && lead.message.includes('测试详情'));
+    const rep2 = await req('POST', '/api/public/demo/report', { body: { reason: 'smoke album' } });
+    eq('report 无 staff_id 200', [rep2.status, rep2.json?.ok], [200, true]);
+    const lead2 = dbGet("SELECT * FROM leads WHERE contact = 'report:album' ORDER BY created_at DESC, id DESC LIMIT 1");
+    check('report album 写入 leads', !!lead2 && lead2.message === 'smoke album');
+    const repBad = await req('POST', '/api/public/demo/report', { body: {} });
+    eq('report 缺 reason 400', [repBad.status, repBad.json?.error], [400, 'invalid_request']);
+
+    const trk = await req('POST', '/api/public/demo/track', { body: { event: 'view', chan: 'S' } });
+    eq('track 200', [trk.status, trk.json?.ok], [200, true]);
+    const trkBad = await req('POST', '/api/public/demo/track', { body: {} });
+    eq('track 缺 event 400', [trkBad.status, trkBad.json?.error], [400, 'invalid_request']);
+  }
+
+  // ---------------------------------------------------------------- 租户停用 / 到期
+  section('租户停用与到期宽限');
+  {
+    dbRun("UPDATE tenants SET status = 'suspended' WHERE id = 'tn_demo'");
+    const p1 = await req('GET', '/api/public/demo');
+    eq('suspended → shop 403', [p1.status, p1.json?.error], [403, 'suspended']);
+    const p2 = await req('GET', '/api/public/demo/staff');
+    eq('suspended → staff 403', [p2.status, p2.json?.error], [403, 'suspended']);
+    const p3 = await req('GET', '/api/public/demo/status');
+    eq('suspended → status 403', [p3.status, p3.json?.error], [403, 'suspended']);
+    const p4 = await req('POST', '/api/public/demo/report', { body: { reason: 'x' } });
+    eq('suspended → report 403', [p4.status, p4.json?.error], [403, 'suspended']);
+    dbRun("UPDATE tenants SET status = 'active' WHERE id = 'tn_demo'");
+
+    const fourDaysAgo = new Date(Date.now() - 4 * 86400_000).toISOString();
+    const twoDaysAgo = new Date(Date.now() - 2 * 86400_000).toISOString();
+    dbRun("UPDATE tenants SET status = 'active', period_ends_at = ? WHERE id = 'tn_demo'", fourDaysAgo);
+    const e1 = await req('GET', '/api/public/demo');
+    eq('到期超过 3 天宽限 → 403', [e1.status, e1.json?.error], [403, 'suspended']);
+    dbRun("UPDATE tenants SET period_ends_at = ? WHERE id = 'tn_demo'", twoDaysAgo);
+    const e2 = await req('GET', '/api/public/demo');
+    eq('到期 2 天（宽限内）→ 200', e2.status, 200);
+    dbRun("UPDATE tenants SET status = 'trial', trial_ends_at = ?, period_ends_at = NULL WHERE id = 'tn_demo'", fourDaysAgo);
+    const e3 = await req('GET', '/api/public/demo');
+    eq('trial 到期超过宽限 → 403', [e3.status, e3.json?.error], [403, 'suspended']);
+    dbRun("UPDATE tenants SET status = 'active', trial_ends_at = NULL, period_ends_at = '2027-12-31T23:59:59.000Z' WHERE id = 'tn_demo'");
+    const e4 = await req('GET', '/api/public/demo');
+    eq('恢复 active → 200', e4.status, 200);
+  }
+
+  // ---------------------------------------------------------------- 认证
+  section('认证');
+  let ownerCookie = null;
+  {
+    const bad = await login('owner@demo.kl', 'wrong-password');
+    eq('错密码 401', [bad.status, bad.json?.error], [401, 'invalid_credentials']);
+    const unknown = await login('nobody@demo.kl', 'whatever');
+    eq('不存在邮箱 401', [unknown.status, unknown.json?.error], [401, 'invalid_credentials']);
+    const invalid = await req('POST', '/api/auth/login', { body: { email: 'not-an-email' } });
+    eq('非法请求体 400', [invalid.status, invalid.json?.error], [400, 'invalid_request']);
+
+    const ok = await login('owner@demo.kl', 'Demo@12345');
+    ownerCookie = ok.cookie;
+    check('owner 登录 200', ok.status === 200, `status ${ok.status}`);
+    const setCookie = ok.headers.getSetCookie?.()[0] ?? ok.headers.get('set-cookie') ?? '';
+    check('Set-Cookie 含 HttpOnly', /HttpOnly/i.test(setCookie));
+    check('Set-Cookie 含 Path=/', /Path=\//i.test(setCookie));
+    check('Set-Cookie 含 SameSite=Lax', /SameSite=Lax/i.test(setCookie));
+    check('Set-Cookie 含 Max-Age=604800', /Max-Age=604800/i.test(setCookie));
+    check('http 下不带 Secure', !/;\s*Secure/i.test(setCookie));
+    eq('登录 user', [ok.json?.user?.email, ok.json?.user?.role, ok.json?.user?.tenant_id], ['owner@demo.kl', 'owner', 'tn_demo']);
+    eq('登录 tenant', [ok.json?.tenant?.slug, ok.json?.tenant?.plan, ok.json?.tenant?.status, ok.json?.tenant?.period_ends_at], ['demo', 'pro', 'active', '2027-12-31T23:59:59.000Z']);
+    eq('登录 plan', [ok.json?.plan?.id, ok.json?.plan?.staff_max, ok.json?.plan?.photo_max, ok.json?.plan?.video_max, ok.json?.plan?.zone_max], ['pro', 40, 10, 3, 8]);
+    check('登录响应不含 password_hash', !ok.text.includes('password_hash') && !ok.text.includes('pbkdf2'));
+
+    const me = await req('GET', '/api/auth/me', { cookie: ownerCookie });
+    eq('GET /me 200', [me.status, me.json?.user?.email, me.json?.tenant?.id, me.json?.plan?.id], [200, 'owner@demo.kl', 'tn_demo', 'pro']);
+    const meNo = await req('GET', '/api/auth/me');
+    eq('无 cookie /me 401', [meNo.status, meNo.json?.error], [401, 'unauthorized']);
+    const meBad = await req('GET', '/api/auth/me', { cookie: 'kl_session=bogus' });
+    eq('伪造 cookie /me 401', [meBad.status, meBad.json?.error], [401, 'unauthorized']);
+
+    const admin = await login('admin@klalbum.my', 'Admin@12345');
+    check('platform 登录 200', admin.status === 200);
+    eq('platform user', [admin.json?.user?.role, admin.json?.tenant, admin.json?.plan], ['platform', null, null]);
+    const adminApp = await req('GET', '/api/app/staff', { cookie: admin.cookie });
+    eq('platform 访问 /api/app 403', [adminApp.status, adminApp.json?.error], [403, 'forbidden']);
+    const adminMe = await req('GET', '/api/auth/me', { cookie: admin.cookie });
+    eq('platform /me', [adminMe.status, adminMe.json?.user?.role, adminMe.json?.tenant], [200, 'platform', null]);
+
+    const rlEmail = `ratelimit-${RUN_ID}@demo.kl`;
+    let lastRl = null;
+    for (let i = 0; i < 5; i++) lastRl = await login(rlEmail, 'wrong');
+    eq('限流前 5 次 401', lastRl.status, 401);
+    const rl6 = await login(rlEmail, 'wrong');
+    eq('第 6 次 429', [rl6.status, rl6.json?.error], [429, 'rate_limited']);
+  }
+
+  // ---------------------------------------------------------------- 技师管理
+  section('技师管理');
+  let testStaffId = null;
+  {
+    const list = await req('GET', '/api/app/staff', { cookie: ownerCookie });
+    check('GET /api/app/staff 200', list.status === 200);
+    eq('app staff total', list.json?.total, 10);
+    check('包含 off 技师 S04', list.json?.items?.some((s) => s.code === 'S04' && s.status === 'off'));
+    eq('quota', list.json?.quota, { staff_max: 40, staff_count: 10, photo_max: 10, video_max: 3, zone_max: 8, zone_count: 3 });
+    check('app staff 含 active/created_at/media', list.json?.items?.every((s) => typeof s.active === 'number' && typeof s.created_at === 'string' && Array.isArray(s.media)));
+
+    // 配额：临时把 staff_max 调成 10，新增应 403
+    dbRun("UPDATE plans SET staff_max = 10 WHERE id = 'pro'");
+    const over = await req('POST', '/api/app/staff', { cookie: ownerCookie, body: { code: `Q${RUN_ID}` } });
+    eq('staff 超配额 403', [over.status, over.json?.error, over.json?.resource], [403, 'quota_exceeded', 'staff']);
+    dbRun("UPDATE plans SET staff_max = 40 WHERE id = 'pro'");
+
+    const code = `Z${RUN_ID}`;
+    const created = await req('POST', '/api/app/staff', {
+      cookie: ownerCookie,
+      body: { code, name: '测试技师', zone_id: 'zn_a', bio: 'smoke 测试简介', outcall: 1 },
+    });
+    testStaffId = created.json?.staff?.id;
+    check('新增技师 201', created.status === 201, `status ${created.status}`);
+    check('新技师 id 前缀 st_', String(testStaffId).startsWith('st_'));
+    eq('新技师字段', [created.json?.staff?.code, created.json?.staff?.name, created.json?.staff?.zone_name, created.json?.staff?.status, created.json?.staff?.end_time, created.json?.staff?.outcall, created.json?.staff?.active], [code, '测试技师', 'A区', 'free', null, 1, 1]);
+    eq('新技师默认 sort 追加', created.json?.staff?.sort, 10);
+
+    const dup = await req('POST', '/api/app/staff', { cookie: ownerCookie, body: { code } });
+    eq('重复 code 409', [dup.status, dup.json?.error], [409, 'code_exists']);
+    const badZone = await req('POST', '/api/app/staff', { cookie: ownerCookie, body: { code: `Y${RUN_ID}`, zone_id: 'zn_nope' } });
+    eq('非法 zone 400', [badZone.status, badZone.json?.error], [400, 'invalid_zone']);
+
+    const patched = await req('PATCH', `/api/app/staff/${testStaffId}`, {
+      cookie: ownerCookie,
+      body: { name: '测试技师改', bio: '更新简介', sort: 99, outcall: 0 },
+    });
+    eq('PATCH 技师 200', [patched.status, patched.json?.staff?.name, patched.json?.staff?.bio, patched.json?.staff?.sort, patched.json?.staff?.outcall], [200, '测试技师改', '更新简介', 99, 0]);
+    const dupCode = await req('PATCH', `/api/app/staff/${testStaffId}`, { cookie: ownerCookie, body: { code: 'A01' } });
+    eq('PATCH 重复 code 409', [dupCode.status, dupCode.json?.error], [409, 'code_exists']);
+
+    // 状态切换
+    const t0 = Date.now();
+    const busy = await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'busy', minutes: 30 } });
+    const end1 = Date.parse(busy.json?.staff?.end_time ?? '');
+    eq('busy 状态', [busy.status, busy.json?.staff?.status], [200, 'busy']);
+    check('busy end_time ≈ now+30min', Math.abs(end1 - (t0 + 30 * 60_000)) < 5000, `diff=${end1 - (t0 + 30 * 60_000)}ms`);
+
+    // 等状态缓存过期后检查 /status
+    const waitMs = Math.max(0, 13000 - (Date.now() - lastStatusAt));
+    if (waitMs > 0) {
+      console.log(`  ... 等待状态缓存过期 ${Math.ceil(waitMs / 1000)}s`);
+      await sleep(waitMs);
+    }
+    const st = await getStatus();
+    const stItem = (st.json?.items ?? []).find((i) => i.id === testStaffId);
+    eq('status 接口返回 busy', stItem?.status, 'busy');
+    eq('status 接口 end_time 一致', stItem?.end_time, busy.json?.staff?.end_time);
+
+    const add = await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'busy', add_minutes: 15 } });
+    const end2 = Date.parse(add.json?.staff?.end_time ?? '');
+    check('add_minutes 在现有 end_time 上加 15 分钟', Math.abs(end2 - (end1 + 15 * 60_000)) < 3000, `diff=${end2 - (end1 + 15 * 60_000)}ms`);
+
+    const noMinutes = await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'busy' } });
+    eq('busy 缺 minutes 400', [noMinutes.status, noMinutes.json?.error], [400, 'invalid_request']);
+    const badStatus = await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'lunch' } });
+    eq('非法状态 400', [badStatus.status, badStatus.json?.error], [400, 'invalid_request']);
+
+    const free = await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'free' } });
+    eq('free 清空 end_time', [free.status, free.json?.staff?.status, free.json?.staff?.end_time], [200, 'free', null]);
+    const wait = await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'wait' } });
+    eq('wait 状态', [wait.status, wait.json?.staff?.status, wait.json?.staff?.end_time], [200, 'wait', null]);
+    const off = await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'off' } });
+    eq('off 状态', [off.status, off.json?.staff?.status], [200, 'off']);
+    const pubOff = await req('GET', '/api/public/demo/staff');
+    check('off 后公开列表不含该技师', !(pubOff.json?.items ?? []).some((s) => s.id === testStaffId));
+    await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'free' } });
+
+    // 到点回 free：直接改 end_time 为过去（ISO 与 SQLite 两种格式）
+    dbRun("UPDATE staff SET status = 'busy', end_time = ? WHERE id = ?", new Date(Date.now() - 60_000).toISOString(), testStaffId);
+    const expired = await req('GET', '/api/app/staff', { cookie: ownerCookie });
+    const expItem = (expired.json?.items ?? []).find((s) => s.id === testStaffId);
+    eq('end_time 已到 → 读时 free', [expItem?.status, expItem?.end_time], ['free', null]);
+    dbRun("UPDATE staff SET status = 'busy', end_time = datetime('now', '-1 minute') WHERE id = ?", testStaffId);
+    const expiredSqlite = await req('GET', '/api/public/demo/staff');
+    const expPub = (expiredSqlite.json?.items ?? []).find((s) => s.id === testStaffId);
+    eq('SQLite 时间格式也能判过期', [expPub?.status, expPub?.end_time], ['free', null]);
+    dbRun("UPDATE staff SET status = 'busy', end_time = datetime('now', '+10 minutes') WHERE id = ?", testStaffId);
+    const futureSqlite = await req('GET', '/api/public/demo/staff');
+    const futPub = (futureSqlite.json?.items ?? []).find((s) => s.id === testStaffId);
+    check('SQLite 时间格式未来 → busy', futPub?.status === 'busy' && !!futPub?.end_time);
+
+    // reset-free
+    await req('POST', `/api/app/staff/${testStaffId}/status`, { cookie: ownerCookie, body: { status: 'busy', minutes: 30 } });
+    const reset = await req('POST', '/api/app/staff/reset-free', { cookie: ownerCookie });
+    check('reset-free 200', reset.status === 200 && reset.json?.ok === true);
+    check('reset-free updated >= 2', (reset.json?.updated ?? 0) >= 2, `updated=${reset.json?.updated}`);
+    const afterReset = await req('GET', '/api/app/staff', { cookie: ownerCookie });
+    check(
+      'reset-free 后无 busy/wait',
+      (afterReset.json?.items ?? []).filter((s) => s.active === 1).every((s) => s.status === 'free' || s.status === 'off'),
+    );
+
+    // 软删除
+    const del = await req('DELETE', `/api/app/staff/${testStaffId}`, { cookie: ownerCookie });
+    eq('软删除 200', [del.status, del.json?.ok], [200, true]);
+    const afterDel = await req('GET', '/api/app/staff', { cookie: ownerCookie });
+    const delItem = (afterDel.json?.items ?? []).find((s) => s.id === testStaffId);
+    eq('软删除后 active=0', delItem?.active, 0);
+    const pubAfterDel = await req('GET', '/api/public/demo/staff');
+    check('软删除后公开列表不含', !(pubAfterDel.json?.items ?? []).some((s) => s.id === testStaffId));
+    const delNope = await req('DELETE', '/api/app/staff/st_nope', { cookie: ownerCookie });
+    eq('删除不存在技师 404', [delNope.status, delNope.json?.error], [404, 'not_found']);
+  }
+
+  // ---------------------------------------------------------------- 分区
+  section('分区管理');
+  {
+    const zones = await req('GET', '/api/app/zones', { cookie: ownerCookie });
+    check('GET zones 200', zones.status === 200);
+    eq('zones 数量与 staff_count', zones.json?.items?.map((z) => [z.name, z.staff_count]), [['A区', 3], ['S区', 4], ['T区', 3]]);
+    eq('zones quota', zones.json?.quota, { zone_max: 8, zone_count: 3 });
+
+    const created = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `测试区${RUN_ID}` } });
+    const zoneId = created.json?.zone?.id;
+    check('新增分区 201', created.status === 201 && String(zoneId).startsWith('zn_'));
+    eq('新分区 sort 追加', created.json?.zone?.sort, 3);
+    const patched = await req('PATCH', `/api/app/zones/${zoneId}`, { cookie: ownerCookie, body: { name: `测试区改${RUN_ID}`, sort: 5 } });
+    eq('PATCH 分区', [patched.status, patched.json?.zone?.name, patched.json?.zone?.sort], [200, `测试区改${RUN_ID}`, 5]);
+    const del = await req('DELETE', `/api/app/zones/${zoneId}`, { cookie: ownerCookie });
+    eq('DELETE 分区', [del.status, del.json?.ok], [200, true]);
+
+    // 删除分区时技师 zone_id 置 NULL
+    const z2 = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `测试区删${RUN_ID}` } });
+    const z2Id = z2.json?.zone?.id;
+    const s2 = await req('POST', '/api/app/staff', { cookie: ownerCookie, body: { code: `W${RUN_ID}`, name: '分区测试', zone_id: z2Id } });
+    const s2Id = s2.json?.staff?.id;
+    eq('技师挂到新分区', s2.json?.staff?.zone_name, `测试区删${RUN_ID}`);
+    await req('DELETE', `/api/app/zones/${z2Id}`, { cookie: ownerCookie });
+    const listAfter = await req('GET', '/api/app/staff', { cookie: ownerCookie });
+    const s2After = (listAfter.json?.items ?? []).find((s) => s.id === s2Id);
+    eq('删除分区后技师 zone_id 为 null', [s2After?.zone_id, s2After?.zone_name], [null, null]);
+    await req('DELETE', `/api/app/staff/${s2Id}`, { cookie: ownerCookie });
+
+    // 分区配额：补到 8 个，第 9 个 403
+    const createdIds = [];
+    for (let i = 0; i < 5; i++) {
+      const z = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `配额区${RUN_ID}-${i}` } });
+      if (z.status === 201) createdIds.push(z.json.zone.id);
+    }
+    eq('补到 8 个分区', createdIds.length, 5);
+    const over = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `超配额${RUN_ID}` } });
+    eq('分区超配额 403', [over.status, over.json?.error, over.json?.resource], [403, 'quota_exceeded', 'zone']);
+    for (const id of createdIds) await req('DELETE', `/api/app/zones/${id}`, { cookie: ownerCookie });
+    const back = await req('GET', '/api/app/zones', { cookie: ownerCookie });
+    eq('清理后分区回到 3', back.json?.quota?.zone_count, 3);
+  }
+
+  // ---------------------------------------------------------------- 店铺信息
+  section('店铺信息');
+  {
+    const shop = await req('GET', '/api/app/shop', { cookie: ownerCookie });
+    eq('GET shop', [shop.status, shop.json?.shop?.shop_name, shop.json?.tenant?.id], [200, '康乐养生馆', 'tn_demo']);
+    const patched = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { hours: '11:00 - 03:00', watermark: 1, theme: 'light', address: '测试地址 123' },
+    });
+    eq('PATCH shop', [patched.status, patched.json?.shop?.hours, patched.json?.shop?.watermark, patched.json?.shop?.theme, patched.json?.shop?.address], [200, '11:00 - 03:00', 1, 'light', '测试地址 123']);
+    check('shop updated_at 已更新', !!patched.json?.shop?.updated_at);
+    const pub = await req('GET', '/api/public/demo');
+    eq('公开接口反映修改', [pub.json?.shop?.hours, pub.json?.shop?.watermark, pub.json?.shop?.theme, pub.json?.shop?.address], ['11:00 - 03:00', 1, 'light', '测试地址 123']);
+    const bad = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { whatsapp: '12345' } });
+    eq('非法 whatsapp 400', [bad.status, bad.json?.error], [400, 'invalid_request']);
+    const restored = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { hours: '10:00 - 02:00', watermark: 0, theme: 'dark', address: 'No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur' },
+    });
+    eq('恢复店铺信息', [restored.status, restored.json?.shop?.hours, restored.json?.shop?.watermark, restored.json?.shop?.theme], [200, '10:00 - 02:00', 0, 'dark']);
+  }
+
+  // ---------------------------------------------------------------- 团队账号
+  section('团队账号');
+  {
+    const team = await req('GET', '/api/app/team', { cookie: ownerCookie });
+    check('GET team 200', team.status === 200);
+    check('team 含 owner 且无 password_hash', team.json?.items?.some((u) => u.email === 'owner@demo.kl' && u.role === 'owner') && !team.text.includes('password_hash'));
+
+    const fdEmail = `frontdesk+${RUN_ID}@demo.kl`;
+    const created = await req('POST', '/api/app/team', {
+      cookie: ownerCookie,
+      body: { email: fdEmail, name: '前台测试', password: 'Front@12345', role: 'frontdesk' },
+    });
+    const fdId = created.json?.user?.id;
+    check('新增前台 201', created.status === 201 && String(fdId).startsWith('us_'));
+    eq('新前台字段', [created.json?.user?.email, created.json?.user?.role, created.json?.user?.active], [fdEmail.toLowerCase(), 'frontdesk', 1]);
+    check('新增用户响应不含密码哈希', !created.text.includes('password_hash') && !created.text.includes('pbkdf2'));
+    const dup = await req('POST', '/api/app/team', { cookie: ownerCookie, body: { email: fdEmail, name: '重复', password: 'Front@12345', role: 'frontdesk' } });
+    eq('重复邮箱 409', [dup.status, dup.json?.error], [409, 'email_exists']);
+    const badStaff = await req('POST', '/api/app/team', { cookie: ownerCookie, body: { email: `bad+${RUN_ID}@demo.kl`, name: 'x', password: 'Front@12345', role: 'staff', staff_id: 'st_nope' } });
+    eq('非法 staff_id 400', [badStaff.status, badStaff.json?.error], [400, 'invalid_staff']);
+
+    const patched = await req('PATCH', `/api/app/team/${fdId}`, { cookie: ownerCookie, body: { name: '前台测试改' } });
+    eq('PATCH 团队用户', [patched.status, patched.json?.user?.name], [200, '前台测试改']);
+
+    const fdLogin = await login(fdEmail, 'Front@12345');
+    check('前台登录 200', fdLogin.status === 200 && fdLogin.json?.user?.role === 'frontdesk');
+    const fdStaff = await req('GET', '/api/app/staff', { cookie: fdLogin.cookie });
+    eq('前台可读 staff', fdStaff.status, 200);
+    const fdTeam = await req('POST', '/api/app/team', { cookie: fdLogin.cookie, body: { email: `x+${RUN_ID}@demo.kl`, name: 'x', password: 'Front@12345', role: 'frontdesk' } });
+    eq('前台不能建团队 403', [fdTeam.status, fdTeam.json?.error], [403, 'forbidden']);
+    const fdBilling = await req('POST', '/api/app/billing/renew', { cookie: fdLogin.cookie, body: { cycle: 'month' } });
+    eq('前台不能续费 403', [fdBilling.status, fdBilling.json?.error], [403, 'forbidden']);
+    const fdCreate = await req('POST', '/api/app/staff', { cookie: fdLogin.cookie, body: { code: `F${RUN_ID}`, name: '前台建的技师' } });
+    check('前台可新增技师 201', fdCreate.status === 201);
+    await req('DELETE', `/api/app/staff/${fdCreate.json?.staff?.id}`, { cookie: fdLogin.cookie });
+
+    // staff 角色：403
+    const stEmail = `staff+${RUN_ID}@demo.kl`;
+    const stUser = await req('POST', '/api/app/team', { cookie: ownerCookie, body: { email: stEmail, name: '技师账号', password: 'Staff@12345', role: 'staff', staff_id: 'st_a01' } });
+    const stUserId = stUser.json?.user?.id;
+    eq('新增 staff 账号', [stUser.status, stUser.json?.user?.role, stUser.json?.user?.staff_id], [201, 'staff', 'st_a01']);
+    const stLogin = await login(stEmail, 'Staff@12345');
+    check('staff 登录 200', stLogin.status === 200);
+    const stApp = await req('GET', '/api/app/staff', { cookie: stLogin.cookie });
+    eq('staff 访问 /api/app 403', [stApp.status, stApp.json?.error], [403, 'forbidden']);
+    const stMe = await req('GET', '/api/auth/me', { cookie: stLogin.cookie });
+    eq('staff /me', [stMe.status, stMe.json?.user?.role, stMe.json?.user?.staff_id], [200, 'staff', 'st_a01']);
+
+    // 禁用账号
+    const disabled = await req('PATCH', `/api/app/team/${fdId}`, { cookie: ownerCookie, body: { active: 0 } });
+    eq('禁用账号 200', [disabled.status, disabled.json?.user?.active], [200, 0]);
+    const disLogin = await login(fdEmail, 'Front@12345');
+    eq('禁用账号登录 403', [disLogin.status, disLogin.json?.error], [403, 'account_disabled']);
+    await req('PATCH', `/api/app/team/${fdId}`, { cookie: ownerCookie, body: { active: 1 } });
+
+    // 改密码
+    const pw = await req('PATCH', `/api/app/team/${fdId}`, { cookie: ownerCookie, body: { password: 'Front@67890' } });
+    eq('改密码 200', pw.status, 200);
+    const oldPw = await login(fdEmail, 'Front@12345');
+    eq('旧密码失效 401', oldPw.status, 401);
+    const newPw = await login(fdEmail, 'Front@67890');
+    eq('新密码登录 200', newPw.status, 200);
+
+    // 改角色
+    const role = await req('PATCH', `/api/app/team/${stUserId}`, { cookie: ownerCookie, body: { role: 'frontdesk' } });
+    eq('改角色 200', [role.status, role.json?.user?.role], [200, 'frontdesk']);
+    const stNow = await req('GET', '/api/app/staff', { cookie: stLogin.cookie });
+    eq('改角色后权限生效', stNow.status, 200);
+  }
+
+  // ---------------------------------------------------------------- 账单
+  section('账单');
+  {
+    const billing = await req('GET', '/api/app/billing', { cookie: ownerCookie });
+    check('GET billing 200', billing.status === 200);
+    eq('billing plan', [billing.json?.plan?.id, billing.json?.tenant?.plan, billing.json?.tenant?.status, billing.json?.tenant?.period_ends_at], ['pro', 'pro', 'active', '2027-12-31T23:59:59.000Z']);
+    eq('plans 三档', billing.json?.plans?.map((p) => [p.id, p.price_month, p.price_year, p.staff_max, p.photo_max, p.video_max, p.zone_max, p.custom_domain, p.staff_portal, p.languages]), [
+      ['basic', 99, 990, 15, 5, 0, 3, 0, 0, 'zh,en'],
+      ['pro', 199, 1990, 40, 10, 3, 8, 1, 1, 'zh,en'],
+      ['multi', 399, 3990, 100, 10, 5, 999, 1, 1, 'zh,en,ms'],
+    ]);
+    check('invoices 为数组', Array.isArray(billing.json?.invoices));
+
+    const month = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'month' } });
+    check('月付续费 201', month.status === 201 && String(month.json?.invoice?.id).startsWith('inv_'));
+    eq('月付 invoice', [month.json?.invoice?.plan_id, month.json?.invoice?.amount, month.json?.invoice?.status, month.json?.invoice?.period_start, month.json?.invoice?.period_end], ['pro', 199, 'unpaid', '2027-12-31T23:59:59.000Z', '2028-01-31T23:59:59.000Z']);
+    const year = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'year' } });
+    eq('年付 invoice', [year.status, year.json?.invoice?.amount, year.json?.invoice?.period_end], [201, 1990, '2028-12-31T23:59:59.000Z']);
+    const bad = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'week' } });
+    eq('非法 cycle 400', [bad.status, bad.json?.error], [400, 'invalid_request']);
+    const after = await req('GET', '/api/app/billing', { cookie: ownerCookie });
+    check('billing 含新 invoice', (after.json?.invoices ?? []).some((i) => i.id === month.json?.invoice?.id) && (after.json?.invoices ?? []).some((i) => i.id === year.json?.invoice?.id));
+  }
+
+  // ---------------------------------------------------------------- 媒体上传与读取
+  section('媒体上传与读取');
+  {
+    const pngBlob = new Blob([PNG], { type: 'image/png' });
+    const up = await uploadMedia('st_a01', pngBlob, 'test.png', ownerCookie);
+    const media = up.json?.media;
+    check('上传 PNG 201', up.status === 201, `status ${up.status} body ${up.text.slice(0, 120)}`);
+    check('media id 前缀 md_', String(media?.id).startsWith('md_'));
+    eq('media type', media?.type, 'image');
+    check('media url 格式', /^\/media\/t\/tn_demo\/s\/st_a01\/[0-9A-Z]{26}\.png$/.test(media?.url ?? ''), media?.url);
+
+    const get = await fetch(BASE + media.url);
+    const bytes = Buffer.from(await get.arrayBuffer());
+    eq('GET media 200', get.status, 200);
+    eq('media content-type', get.headers.get('content-type'), 'image/png');
+    eq('media cache-control', get.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    eq('media accept-ranges', get.headers.get('accept-ranges'), 'bytes');
+    check('media 内容一致', bytes.equals(PNG));
+
+    const range = await fetch(BASE + media.url, { headers: { Range: 'bytes=0-3' } });
+    const rangeBytes = Buffer.from(await range.arrayBuffer());
+    eq('Range 206', range.status, 206);
+    eq('Range content-range', range.headers.get('content-range'), `bytes 0-3/${PNG.length}`);
+    eq('Range content-length', range.headers.get('content-length'), '4');
+    check('Range 内容一致', rangeBytes.equals(PNG.subarray(0, 4)));
+
+    const openRange = await fetch(BASE + media.url, { headers: { Range: 'bytes=10-' } });
+    eq('开放 Range 206', [openRange.status, openRange.headers.get('content-range'), openRange.headers.get('content-length')], [206, `bytes 10-${PNG.length - 1}/${PNG.length}`, String(PNG.length - 10)]);
+    const badRange = await fetch(BASE + media.url, { headers: { Range: 'bytes=999-' } });
+    eq('越界 Range 416', [badRange.status, badRange.headers.get('content-range')], [416, `bytes */${PNG.length}`]);
+
+    const pub = await req('GET', '/api/public/demo/staff');
+    const a01 = (pub.json?.items ?? []).find((s) => s.id === 'st_a01');
+    check('公开 staff 含 media url', (a01?.media ?? []).some((m) => m.url === media.url && m.type === 'image'));
+
+    const nf = await req('GET', '/media/t/tn_demo/s/st_a01/NOPE.png');
+    eq('不存在媒体 404', [nf.status, nf.json?.error], [404, 'not_found']);
+
+    const badType = await uploadMedia('st_a01', new Blob(['hello'], { type: 'text/plain' }), 'a.txt', ownerCookie);
+    eq('不支持类型 415', [badType.status, badType.json?.error], [415, 'unsupported_type']);
+    const mismatch = await uploadMedia('st_a01', pngBlob, 'test.png', ownerCookie, { type: 'video' });
+    eq('type 与 MIME 不符 415', [mismatch.status, mismatch.json?.error], [415, 'unsupported_type']);
+    const tooBig = await uploadMedia('st_a01', new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: 'image/png' }), 'big.png', ownerCookie);
+    eq('图片超 5MB 413', [tooBig.status, tooBig.json?.error], [413, 'file_too_large']);
+
+    // 视频
+    const mp4 = new Blob([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109])], { type: 'video/mp4' });
+    const v1 = await uploadMedia('st_a01', mp4, 'v1.mp4', ownerCookie);
+    check('上传视频 201', v1.status === 201 && v1.json?.media?.type === 'video' && /\.mp4$/.test(v1.json?.media?.url ?? ''));
+    const vGet = await fetch(BASE + v1.json.media.url);
+    eq('视频 content-type', [vGet.status, vGet.headers.get('content-type')], [200, 'video/mp4']);
+    const v2 = await uploadMedia('st_a01', mp4, 'v2.mp4', ownerCookie);
+    const v3 = await uploadMedia('st_a01', mp4, 'v3.mp4', ownerCookie);
+    check('视频 2/3 201', v2.status === 201 && v3.status === 201);
+    const v4 = await uploadMedia('st_a01', mp4, 'v4.mp4', ownerCookie);
+    eq('视频超配额 403', [v4.status, v4.json?.error, v4.json?.resource], [403, 'quota_exceeded', 'video']);
+    for (const v of [v1, v2, v3]) {
+      const d = await req('DELETE', `/api/app/media/${v.json.media.id}`, { cookie: ownerCookie });
+      eq('删除视频 200', [d.status, d.json?.ok], [200, true]);
+    }
+
+    // 图片配额：已有 1 张，再传 9 张到 10 张，第 11 张 403
+    const imageIds = [media.id];
+    for (let i = 0; i < 9; i++) {
+      const r = await uploadMedia('st_a01', pngBlob, `p${i}.png`, ownerCookie);
+      if (r.status === 201) imageIds.push(r.json.media.id);
+      else check(`第 ${i + 2} 张图片上传 201`, false, `status ${r.status}`);
+    }
+    eq('图片达到 10 张', imageIds.length, 10);
+    const p11 = await uploadMedia('st_a01', pngBlob, 'p11.png', ownerCookie);
+    eq('图片超配额 403', [p11.status, p11.json?.error, p11.json?.resource], [403, 'quota_exceeded', 'photo']);
+    for (const id of imageIds) {
+      const d = await req('DELETE', `/api/app/media/${id}`, { cookie: ownerCookie });
+      if (d.status !== 200) check('删除图片 200', false, `id=${id} status=${d.status}`);
+    }
+    const gone = await fetch(BASE + media.url);
+    eq('删除后媒体 404', gone.status, 404);
+    const delNope = await req('DELETE', '/api/app/media/md_nope', { cookie: ownerCookie });
+    eq('删除不存在媒体 404', [delNope.status, delNope.json?.error], [404, 'not_found']);
+    const pubAfter = await req('GET', '/api/public/demo/staff');
+    const a01After = (pubAfter.json?.items ?? []).find((s) => s.id === 'st_a01');
+    eq('清理后 st_a01 无媒体', a01After?.media?.length, 0);
+  }
+
+  // ---------------------------------------------------------------- CSRF 与安全头
+  section('CSRF 与安全头');
+  {
+    const evil = await req('POST', '/api/app/zones', { cookie: ownerCookie, headers: { Origin: 'http://evil.example' }, body: { name: 'evil' } });
+    eq('跨站 Origin 写操作 403', [evil.status, evil.json?.error], [403, 'csrf_failed']);
+    const evilLogin = await req('POST', '/api/auth/login', { headers: { Origin: 'http://evil.example' }, body: { email: 'owner@demo.kl', password: 'Demo@12345' } });
+    eq('跨站 Origin 登录 403', [evilLogin.status, evilLogin.json?.error], [403, 'csrf_failed']);
+    const same = await req('POST', '/api/app/zones', { cookie: ownerCookie, headers: { Origin: 'http://127.0.0.1:8787' }, body: { name: `同源区${RUN_ID}` } });
+    eq('同源 Origin 放行', same.status, 201);
+    if (same.json?.zone?.id) await req('DELETE', `/api/app/zones/${same.json.zone.id}`, { cookie: ownerCookie });
+    const local = await req('POST', '/api/app/zones', { cookie: ownerCookie, headers: { Origin: 'http://localhost:5173' }, body: { name: `本地开发源区${RUN_ID}` } });
+    eq('开发环境 localhost Origin 放行', local.status, 201);
+    if (local.json?.zone?.id) await req('DELETE', `/api/app/zones/${local.json.zone.id}`, { cookie: ownerCookie });
+    const noOrigin = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `无Origin区${RUN_ID}` } });
+    eq('无 Origin（curl）放行', noOrigin.status, 201);
+    if (noOrigin.json?.zone?.id) await req('DELETE', `/api/app/zones/${noOrigin.json.zone.id}`, { cookie: ownerCookie });
+  }
+
+  // ---------------------------------------------------------------- 停用租户后台只读
+  section('停用租户后台只读');
+  {
+    dbRun("UPDATE tenants SET status = 'suspended' WHERE id = 'tn_demo'");
+    const loginSuspended = await login('owner@demo.kl', 'Demo@12345');
+    eq('停用租户仍可登录', loginSuspended.status, 200);
+    const cookie = loginSuspended.cookie;
+    const read = await req('GET', '/api/app/staff', { cookie });
+    eq('停用租户 GET 可读', read.status, 200);
+    const writeZone = await req('POST', '/api/app/zones', { cookie, body: { name: `停用区${RUN_ID}` } });
+    eq('停用租户写操作 403', [writeZone.status, writeZone.json?.error], [403, 'tenant_suspended']);
+    const writeShop = await req('PATCH', '/api/app/shop', { cookie, body: { hours: '00:00 - 01:00' } });
+    eq('停用租户 PATCH 403', [writeShop.status, writeShop.json?.error], [403, 'tenant_suspended']);
+    dbRun("UPDATE tenants SET status = 'active' WHERE id = 'tn_demo'");
+
+    const fourDaysAgo = new Date(Date.now() - 4 * 86400_000).toISOString();
+    dbRun("UPDATE tenants SET period_ends_at = ? WHERE id = 'tn_demo'", fourDaysAgo);
+    const expiredWrite = await req('POST', '/api/app/zones', { cookie, body: { name: `过期区${RUN_ID}` } });
+    eq('到期超宽限写操作 403', [expiredWrite.status, expiredWrite.json?.error], [403, 'tenant_suspended']);
+    const expiredRead = await req('GET', '/api/app/staff', { cookie });
+    eq('到期超宽限 GET 可读', expiredRead.status, 200);
+    dbRun("UPDATE tenants SET period_ends_at = '2027-12-31T23:59:59.000Z' WHERE id = 'tn_demo'");
+  }
+
+  // ---------------------------------------------------------------- 静态资源与未知路由
+  section('静态资源与未知路由');
+  {
+    const rootRes = await req('GET', '/');
+    eq('GET / 200 html', [rootRes.status, /text\/html/.test(rootRes.headers.get('content-type') ?? '')], [200, true]);
+    check('/ 含相册挂载点', rootRes.text.includes('id="app"'));
+    const slugRes = await req('GET', '/demo');
+    eq('GET /demo SPA 回退 200', [slugRes.status, slugRes.text.includes('id="app"')], [200, true]);
+    const appRes = await req('GET', '/app');
+    eq('GET /app 200 html', [appRes.status, /text\/html/.test(appRes.headers.get('content-type') ?? '')], [200, true]);
+    check('/app 含后台挂载点', appRes.text.includes('id="root"'));
+    const appDeep = await req('GET', '/app/staff');
+    eq('GET /app/staff SPA 回退', [appDeep.status, appDeep.text === appRes.text], [200, true]);
+    const assetMatch = /\/app\/assets\/[^"']+\.js/.exec(appRes.text);
+    if (assetMatch) {
+      const asset = await req('GET', assetMatch[0]);
+      check('GET /app/assets/*.js 200', asset.status === 200 && /javascript/.test(asset.headers.get('content-type') ?? ''), `status ${asset.status} type ${asset.headers.get('content-type')}`);
+    } else {
+      console.log('  skip /app/assets（当前为占位 dist，未构建前端）');
+    }
+    const unknownApi = await req('GET', '/api/unknown');
+    eq('未知 /api/* JSON 404', [unknownApi.status, unknownApi.json?.error], [404, 'not_found']);
+    const apiRoot = await req('GET', '/api');
+    eq('/api JSON 404', [apiRoot.status, apiRoot.json?.error], [404, 'not_found']);
+    const admin = await req('GET', '/api/admin/stats');
+    eq('admin 占位 501', [admin.status, admin.json?.error], [501, 'not_implemented']);
+    const signup = await req('POST', '/api/signup', { body: {} });
+    eq('signup 占位 501', [signup.status, signup.json?.error], [501, 'not_implemented']);
+  }
+
+  // ---------------------------------------------------------------- 登出
+  section('登出');
+  {
+    const out = await req('POST', '/api/auth/logout', { cookie: ownerCookie });
+    eq('logout 200', [out.status, out.json?.ok], [200, true]);
+    const sc = out.headers.getSetCookie?.()[0] ?? out.headers.get('set-cookie') ?? '';
+    check('logout 清 cookie（Max-Age=0）', /Max-Age=0/i.test(sc));
+    const me = await req('GET', '/api/auth/me', { cookie: ownerCookie });
+    eq('logout 后 /me 401', [me.status, me.json?.error], [401, 'unauthorized']);
+    const out2 = await req('POST', '/api/auth/logout');
+    eq('无 cookie logout 200', [out2.status, out2.json?.ok], [200, true]);
+  }
+}
+
+try {
+  await main();
+} catch (err) {
+  failures.push(`未捕获异常: ${err?.stack || err}`);
+  console.error('\n未捕获异常:', err);
+} finally {
+  try {
+    resetSeed();
+    console.log('\n已重新执行 seed.sql，恢复演示数据。');
+  } catch (err) {
+    console.error('恢复 seed 失败:', err);
+  }
+  try {
+    db.close();
+  } catch {
+    // ignore
+  }
+}
+
+console.log(`\n结果：${passed} 通过，${failures.length} 失败`);
+if (failures.length > 0) {
+  console.log('失败项：');
+  for (const f of failures) console.log(` - ${f}`);
+  process.exit(1);
+}

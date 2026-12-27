@@ -1,0 +1,28 @@
+name = "kl-album-api"
+main = "workers/api/src/index.ts"
+compatibility_date = "2026-12-01"
+account_id = "3d939a560ce8ddc37027cc40eef08fc2"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kl-album"
+database_id = "10da7a79-2b3d-4617-a6c5-c693f02b7886"
+migrations_dir = "migrations"
+migrations_pattern = "migrations/[0-9]*.sql"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "f18d38104567490fa405fa989f802fdc"
+
+[[r2_buckets]]
+binding = "R2"
+bucket_name = "kl-album-media"
+
+[triggers]
+crons = ["0 18 * * *"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api", "/api/*", "/media/*", "/app", "/app/*"]
