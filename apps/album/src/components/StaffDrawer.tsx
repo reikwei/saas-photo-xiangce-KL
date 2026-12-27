@@ -31,6 +31,7 @@ export function StaffDrawer({
   onWhatsAppClick,
 }: StaffDrawerProps) {
   const [index, setIndex] = useState(0);
+  const [ratio, setRatio] = useState<{ id: string; value: string } | null>(null);
   const touchStartX = useRef<number | null>(null);
   const media = item.media;
   const count = media.length;
@@ -80,27 +81,65 @@ export function StaffDrawer({
           <button type="button" class="drawer-close" onClick={onClose} aria-label={dict.close}>
             <IconClose size={18} />
           </button>
-          <div class="carousel-stage">
+          {count > 1 && (
+            <span class="carousel-count">
+              {safeIndex + 1} / {count}
+            </span>
+          )}
+          <div class={`carousel-stage${current?.type === 'video' ? ' is-video' : ''}`}>
+            {current && current.type === 'image' && (
+              <img class="carousel-blur" src={current.url} alt="" aria-hidden="true" />
+            )}
             {current ? (
-              current.type === 'video' ? (
-                <video
-                  key={current.id}
-                  class="carousel-media"
-                  src={current.url}
-                  controls
-                  playsInline
-                  preload="metadata"
-                />
-              ) : (
-                <div class="carousel-img-wrap">
-                  <img key={current.id} class="carousel-media" src={current.url} alt={name} />
-                  {watermark && (
-                    <span class="wm" aria-hidden="true">
-                      {watermark}
-                    </span>
-                  )}
-                </div>
-              )
+              <div
+                class="carousel-img-wrap"
+                style={
+                  ratio && ratio.id === current.id ? { aspectRatio: ratio.value } : undefined
+                }
+              >
+                {current.type === 'video' ? (
+                  <video
+                    key={current.id}
+                    class="carousel-media"
+                    src={current.url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={(event) => {
+                      const video = event.currentTarget;
+                      if (video.videoWidth > 0 && video.videoHeight > 0) {
+                        setRatio({
+                          id: current.id,
+                          value: `${video.videoWidth} / ${video.videoHeight}`,
+                        });
+                      }
+                    }}
+                  />
+                ) : (
+                  <>
+                    <img
+                      key={current.id}
+                      class="carousel-media"
+                      src={current.url}
+                      alt={name}
+                      onLoad={(event) => {
+                        const image = event.currentTarget;
+                        if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+                          setRatio({
+                            id: current.id,
+                            value: `${image.naturalWidth} / ${image.naturalHeight}`,
+                          });
+                        }
+                      }}
+                    />
+                    {watermark && (
+                      <span class="wm" aria-hidden="true">
+                        {watermark}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
             ) : (
               <div class="carousel-ph" style={{ background: gradientFor(`${item.code}${name}`) }}>
                 <span class="ph-char">{name.charAt(0)}</span>
