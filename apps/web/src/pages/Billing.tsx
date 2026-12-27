@@ -4,10 +4,7 @@ import {
   CYCLE_LABEL,
   daysUntil,
   formatDate,
-  formatDateTime,
   formatMoney,
-  INVOICE_STATUS_LABEL,
-  PAYMENT_METHOD_LABEL,
   TENANT_STATUS_LABEL,
 } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -17,7 +14,6 @@ import type { AppBillingResponse, Invoice, Plan } from '../types';
 import { CardIcon, CheckIcon } from '../components/Icons';
 import {
   MobileCard,
-  MobileEmpty,
   MobileError,
   PageSkeleton,
   ReadOnlyNotice,
@@ -29,12 +25,6 @@ const tenantStatusBadge: Record<string, string> = {
   active: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
   suspended: 'bg-red-50 text-red-700 ring-red-600/20',
   cancelled: 'bg-zinc-100 text-zinc-600 ring-zinc-500/20',
-};
-
-const invoiceStatusBadge: Record<string, string> = {
-  unpaid: 'bg-amber-50 text-amber-800 ring-amber-600/25',
-  paid: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-  void: 'bg-zinc-100 text-zinc-500 ring-zinc-500/20',
 };
 
 function langLabel(langs: string): string {
@@ -270,66 +260,6 @@ export function BillingPage() {
           </p>
         </MobileCard>
       ) : null}
-
-      <MobileCard>
-        <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3.5">
-          <h2 className="text-[15px] font-semibold text-zinc-900">发票记录</h2>
-          <span className="text-xs text-zinc-400">共 {invoices.length} 张</span>
-        </div>
-        {invoices.length === 0 ? (
-          <div className="p-4">
-            <MobileEmpty
-              icon={<CardIcon className="h-9 w-9" />}
-              title="暂无账单"
-              description="点击上方「月付续费」或「年付续费」即可生成续费账单。"
-            />
-          </div>
-        ) : (
-          <div className="space-y-2.5 p-3">
-            {invoices.map((inv) => {
-              const planName = plans.find((p) => p.id === inv.plan_id)?.name ?? inv.plan_id;
-              const highlighted = inv.id === highlightId;
-              return (
-                <div
-                  key={inv.id}
-                  data-testid={`billing-invoice-${inv.id}`}
-                  className={`rounded-xl border p-3.5 ${
-                    highlighted ? 'border-emerald-300 bg-emerald-50/60' : 'border-zinc-200 bg-white'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-base font-bold tabular-nums text-zinc-900">
-                        {formatMoney(inv.amount)}
-                      </p>
-                      <p className="mt-0.5 text-xs text-zinc-500">
-                        {planName} · {CYCLE_LABEL[inv.cycle] ?? inv.cycle ?? '月付'}
-                      </p>
-                    </div>
-                    <span
-                      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
-                        invoiceStatusBadge[inv.status] ?? invoiceStatusBadge.void
-                      }`}
-                    >
-                      {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
-                    </span>
-                  </div>
-                  <div className="mt-2 space-y-1 text-xs leading-5 text-zinc-500">
-                    <p>
-                      服务期间：{formatDate(inv.period_start)} → {formatDate(inv.period_end)}
-                    </p>
-                    <p>
-                      付款方式：{inv.method ? (PAYMENT_METHOD_LABEL[inv.method] ?? inv.method) : '—'}
-                      {inv.paid_at ? ` · 支付时间：${formatDateTime(inv.paid_at)}` : ''}
-                    </p>
-                    <p className="break-all font-mono text-[11px] text-zinc-400">账单编号：{inv.id}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </MobileCard>
 
       <div>
         <div className="mb-2.5">
