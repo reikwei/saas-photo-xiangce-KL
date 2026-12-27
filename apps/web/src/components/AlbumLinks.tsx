@@ -7,7 +7,6 @@ export function AlbumLinks({ slug }: { slug: string }) {
   const toast = useToast();
   const [copied, setCopied] = useState<string | null>(null);
   const subdomainUrl = `https://${slug}.welotg.com`;
-  const pathUrl = `${window.location.origin}/${slug}`;
 
   const handleCopy = async (key: string, text: string) => {
     const ok = await copyText(text);
@@ -20,10 +19,7 @@ export function AlbumLinks({ slug }: { slug: string }) {
     }
   };
 
-  const rows = [
-    { key: 'sub', label: '正式地址', url: subdomainUrl, link: true },
-    { key: 'path', label: '当前域名路径', url: pathUrl, link: false },
-  ];
+  const rows = [{ key: 'sub', label: '正式地址', url: subdomainUrl, link: true }];
 
   return (
     <div className="space-y-2.5">
