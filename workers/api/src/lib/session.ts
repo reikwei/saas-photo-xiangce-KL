@@ -5,6 +5,7 @@ export interface SessionData {
   userId: string;
   tenantId: string | null;
   role: string;
+  impersonatedBy?: string | null;
 }
 
 export function generateSessionToken(): string {

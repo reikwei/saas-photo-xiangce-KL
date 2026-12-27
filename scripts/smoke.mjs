@@ -130,6 +130,31 @@ function dbRun(sql, ...params) {
   db.prepare(sql).run(...params);
 }
 
+function clearKvRateLimits() {
+  const dir = join(root, '.wrangler/state/v3/kv/miniflare-KVNamespaceObject');
+  let files = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite');
+  } catch {
+    return;
+  }
+  for (const f of files) {
+    try {
+      const kv = new DatabaseSync(join(dir, f));
+      kv.prepare("DELETE FROM _mf_entries WHERE key LIKE 'rl:%'").run();
+      kv.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function mediaPath(url) {
+  const s = String(url ?? '');
+  if (s.startsWith('https://pimg.welotg.com/')) return `/media/${s.slice('https://pimg.welotg.com/'.length)}`;
+  return s;
+}
+
 async function uploadMedia(staffId, blob, filename, cookie, extra = {}) {
   const form = new FormData();
   form.append('file', blob, filename);
@@ -599,9 +624,9 @@ async function main() {
     check('上传 PNG 201', up.status === 201, `status ${up.status} body ${up.text.slice(0, 120)}`);
     check('media id 前缀 md_', String(media?.id).startsWith('md_'));
     eq('media type', media?.type, 'image');
-    check('media url 格式', /^\/media\/t\/tn_demo\/s\/st_a01\/[0-9A-Z]{26}\.png$/.test(media?.url ?? ''), media?.url);
+    check('media url 格式', /^(\/media\/|https:\/\/pimg\.welotg\.com\/)t\/tn_demo\/s\/st_a01\/[0-9A-Z]{26}\.png$/.test(media?.url ?? ''), media?.url);
 
-    const get = await fetch(BASE + media.url);
+    const get = await fetch(BASE + mediaPath(media.url));
     const bytes = Buffer.from(await get.arrayBuffer());
     eq('GET media 200', get.status, 200);
     eq('media content-type', get.headers.get('content-type'), 'image/png');
@@ -609,16 +634,16 @@ async function main() {
     eq('media accept-ranges', get.headers.get('accept-ranges'), 'bytes');
     check('media 内容一致', bytes.equals(PNG));
 
-    const range = await fetch(BASE + media.url, { headers: { Range: 'bytes=0-3' } });
+    const range = await fetch(BASE + mediaPath(media.url), { headers: { Range: 'bytes=0-3' } });
     const rangeBytes = Buffer.from(await range.arrayBuffer());
     eq('Range 206', range.status, 206);
     eq('Range content-range', range.headers.get('content-range'), `bytes 0-3/${PNG.length}`);
     eq('Range content-length', range.headers.get('content-length'), '4');
     check('Range 内容一致', rangeBytes.equals(PNG.subarray(0, 4)));
 
-    const openRange = await fetch(BASE + media.url, { headers: { Range: 'bytes=10-' } });
+    const openRange = await fetch(BASE + mediaPath(media.url), { headers: { Range: 'bytes=10-' } });
     eq('开放 Range 206', [openRange.status, openRange.headers.get('content-range'), openRange.headers.get('content-length')], [206, `bytes 10-${PNG.length - 1}/${PNG.length}`, String(PNG.length - 10)]);
-    const badRange = await fetch(BASE + media.url, { headers: { Range: 'bytes=999-' } });
+    const badRange = await fetch(BASE + mediaPath(media.url), { headers: { Range: 'bytes=999-' } });
     eq('越界 Range 416', [badRange.status, badRange.headers.get('content-range')], [416, `bytes */${PNG.length}`]);
 
     const pub = await req('GET', '/api/public/demo/staff');
@@ -639,7 +664,7 @@ async function main() {
     const mp4 = new Blob([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109])], { type: 'video/mp4' });
     const v1 = await uploadMedia('st_a01', mp4, 'v1.mp4', ownerCookie);
     check('上传视频 201', v1.status === 201 && v1.json?.media?.type === 'video' && /\.mp4$/.test(v1.json?.media?.url ?? ''));
-    const vGet = await fetch(BASE + v1.json.media.url);
+    const vGet = await fetch(BASE + mediaPath(v1.json.media.url));
     eq('视频 content-type', [vGet.status, vGet.headers.get('content-type')], [200, 'video/mp4']);
     const v2 = await uploadMedia('st_a01', mp4, 'v2.mp4', ownerCookie);
     const v3 = await uploadMedia('st_a01', mp4, 'v3.mp4', ownerCookie);
@@ -665,7 +690,7 @@ async function main() {
       const d = await req('DELETE', `/api/app/media/${id}`, { cookie: ownerCookie });
       if (d.status !== 200) check('删除图片 200', false, `id=${id} status=${d.status}`);
     }
-    const gone = await fetch(BASE + media.url);
+    const gone = await fetch(BASE + mediaPath(media.url));
     eq('删除后媒体 404', gone.status, 404);
     const delNope = await req('DELETE', '/api/app/media/md_nope', { cookie: ownerCookie });
     eq('删除不存在媒体 404', [delNope.status, delNope.json?.error], [404, 'not_found']);
@@ -740,10 +765,13 @@ async function main() {
     eq('未知 /api/* JSON 404', [unknownApi.status, unknownApi.json?.error], [404, 'not_found']);
     const apiRoot = await req('GET', '/api');
     eq('/api JSON 404', [apiRoot.status, apiRoot.json?.error], [404, 'not_found']);
+    clearKvRateLimits();
     const admin = await req('GET', '/api/admin/stats');
-    eq('admin 占位 501', [admin.status, admin.json?.error], [501, 'not_implemented']);
+    eq('admin 未登录 401', [admin.status, admin.json?.error], [401, 'unauthorized']);
     const signup = await req('POST', '/api/signup', { body: {} });
-    eq('signup 占位 501', [signup.status, signup.json?.error], [501, 'not_implemented']);
+    eq('signup 校验失败 400', [signup.status, signup.json?.error], [400, 'validation_failed']);
+    const checkSlug = await req('GET', '/api/signup/check-slug?slug=admin');
+    eq('check-slug admin reserved', [checkSlug.status, checkSlug.json], [200, { available: false, reason: 'reserved' }]);
   }
 
   // ---------------------------------------------------------------- 登出

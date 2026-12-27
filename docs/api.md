@@ -1,27 +1,30 @@
-# API 契约（M1）
+# API 契约（M1 + M2）
 
 > 实现位置：`workers/api/src`，类型与校验：`packages/shared/src`。
 > 本地地址：`http://127.0.0.1:8787`（`npm run dev:api`）；前端 Vite dev server 通过代理访问同源 `/api`、`/media`。
 > 所有接口返回 JSON（`Content-Type: application/json; charset=UTF-8`），媒体读取除外。
+> M2 新增：注册开通（`/api/signup`、`/api/signup/check-slug`）、总控后台（`/api/admin/*`）、代登录（`/api/auth/me` 的 `impersonated`）、`/admin` 与 `/signup` SPA shell。
 
 ## 通用约定
 
 - **错误格式**：`{ "error": "<code>" }`，部分错误附带 `resource` 或 `issues`：
-  - `400 { error: "invalid_request", issues?: [{ path, message }] }` 请求体/参数校验失败
-  - `401 { error: "unauthorized" }` 未登录或 session 失效（`/api/auth/me`、`/api/app/*`）
+  - `400 { error: "invalid_request", issues?: [{ path, message }] }` 请求体/参数校验失败（M1 接口与 `/api/admin/*`）
+  - `400 { error: "validation_failed", fields: { ... } }` 注册校验失败（`POST /api/signup`，字段级错误码见 §5）
+  - `401 { error: "unauthorized" }` 未登录或 session 失效（`/api/auth/me`、`/api/app/*`、`/api/admin/*`）
   - `401 { error: "invalid_credentials" }` 登录邮箱或密码错误
-  - `403 { error: "forbidden" }` 角色无权限（`/api/app/*` 仅 `owner` / `frontdesk`；团队写操作与续费仅 `owner`）
+  - `403 { error: "forbidden" }` 角色无权限（`/api/app/*` 仅 `owner` / `frontdesk`；团队写操作与续费仅 `owner`；`/api/admin/*` 仅 `platform`）
   - `403 { error: "account_disabled" }` 账号被禁用（`users.active = 0`）
   - `403 { error: "tenant_suspended" }` 租户停用/取消/到期超过 3 天宽限时的写操作
   - `403 { error: "csrf_failed" }` 写操作 Origin 校验失败
   - `403 { error: "quota_exceeded", resource: "staff" | "photo" | "video" | "zone" }` 超出套餐配额
   - `404 { error: "not_found" }` 资源不存在（含未知 `/api/*` 路由）
+  - `404 { error: "owner_not_found" }` 代登录时该租户没有可用的 `owner` 账号
   - `409 { error: "code_exists" }` 技师编号重复；`409 { error: "email_exists" }` 邮箱已存在
+  - `409 { error: "email_taken" }` 注册邮箱已被占用；`409 { error: "slug_taken" }` 注册 slug 已被占用；`409 { error: "domain_taken" }` 自定义域名已被其他租户占用
   - `413 { error: "file_too_large" }` 图片 > 5MB 或视频 > 20MB
   - `415 { error: "unsupported_type" }` 不支持的 MIME 类型
   - `429 { error: "rate_limited" }` 触发限流
   - `500 { error: "internal_error" }` 未捕获异常
-  - `501 { error: "not_implemented" }` `/api/admin/*`、`/api/signup` 占位（M2）
 - **认证**：登录成功写 Cookie `kl_session=<token>; HttpOnly; Path=/; SameSite=Lax; Max-Age=604800`（仅 https 请求追加 `Secure`）。session 存 KV `sess:<token>`（TTL 7 天）。前端同源请求需带 `credentials: "include"`（同源 fetch 默认 `same-origin` 即可）。
 - **CSRF**：所有非 GET/HEAD/OPTIONS 的 `/api/*` 请求，若带 `Origin` 头，则 `Origin` 的 host 必须等于请求 `Host`；非生产环境（`ENVIRONMENT !== "production"`，本地按 hostname 为 `localhost` / `127.0.0.1` 判定）额外允许 `Origin` 为 `localhost` / `127.0.0.1`（任意端口）。无 `Origin` 的请求（curl / 服务端调用）放行。失败返回 `403 csrf_failed`。
 - **安全响应头**：Worker 处理的响应带 `X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`。
@@ -211,6 +214,7 @@
 ```
 
 - 平台管理员（`role = "platform"`）登录时 `tenant` 与 `plan` 均为 `null`。
+- 登录响应额外包含 `"impersonated": false`（普通登录）。
 - 停用/到期租户仍可登录（后台只读）。
 - 限流：同 IP + 邮箱 5 次/分钟（KV 计数，成功登录后清除该计数）→ 第 6 次 `429 rate_limited`。
 - 错误：`400 invalid_request`；`401 invalid_credentials`；`403 account_disabled`；`403 csrf_failed`；`429 rate_limited`。
@@ -223,8 +227,10 @@
 
 ### GET `/api/auth/me`
 
-需 Cookie。返回结构同登录响应 `{ user, tenant, plan }`。
+需 Cookie。返回结构同登录响应 `{ user, tenant, plan, impersonated, impersonated_by? }`。
 
+- 普通 session：`"impersonated": false`（不返回 `impersonated_by`）。
+- 代登录 session（总控 `POST /api/admin/tenants/:id/impersonate` 创建）：`"impersonated": true`，并带 `"impersonated_by": "<平台管理员名称>"`（名称缺失时为邮箱或 `null`）。`user` 为被代登录租户的 owner，`tenant` / `plan` 为该租户；写操作照常可用（`tenant_id` 取自 session）。
 - 错误：`401 unauthorized`（无 Cookie / session 不存在 / 用户被禁用）。
 
 ---
@@ -572,16 +578,361 @@
 
 ---
 
-## 5. 静态资源与占位路由
+## 5. 注册开通（M2，公开接口）
 
-- `/app` 与 `/app/*`：由 Worker 处理。`/app/assets/*` 或最后一段带文件扩展名 → 直接取静态文件（不存在返回 JSON 404）；其余路径返回 `/app/index.html`（商家后台 SPA 回退）。
-- 其余非 `/api`、`/media` 路径：由 Workers Static Assets 托管 `dist/`（相册 SPA 回退到 `dist/index.html`）；Worker 兜底同样回退到 `/index.html`。
-- 未知 `/api` 与 `/api/*` → `404 { "error": "not_found" }`。
-- `/api/admin/*`、`/api/signup` → `501 { "error": "not_implemented" }`（M2 实现）。
+### GET `/api/signup/check-slug?slug=<slug>`
+
+实时检查 slug 是否可用。公开，无需登录；限流 60 次/分钟/IP（KV）→ 超限 `429 rate_limited`。
+
+- slug 会先 `trim` 并转小写（如 `MyShop` → `myshop`）。
+- 校验顺序：保留词（`reserved`）→ 格式（`invalid`）→ 已占用（`taken`）。
+- 规则：5–20 位小写字母/数字，可含连字符 `-`，但不能以 `-` 开头/结尾或连续 `--`；保留词见 `packages/shared` 的 `RESERVED_SLUGS`（`www`、`p`、`photo`、`pimg`、`api`、`admin`、`app`、`mail`、`so`、`tgdoc`、`shop`、`xinxi`、`adkill`、`a`、`qunguan`、`sxbot`、`tzbark`、`tzntfy`、`ftp`、`smtp`、`imap`、`pop`、`ns`、`cdn`、`static`、`assets`、`media`、`status`、`blog`、`help`、`support`、`docs`、`billing`、`pay`、`login`、`signup`、`register`、`dashboard`、`test`、`demo`、`www2`、`m`、`wap` 等）。
+
+**200 示例**
+
+```json
+{ "available": true }
+```
+
+```json
+{ "available": false, "reason": "reserved" }
+```
+
+`reason`：`"invalid"`（格式/长度不合法或缺少参数）| `"reserved"`（保留词）| `"taken"`（已有租户使用）。
+
+### POST `/api/signup`
+
+公开，无需登录；限流 5 次/小时/IP（KV，含校验失败的请求）→ 超限 `429 rate_limited`。
+
+**请求**
+
+```json
+{
+  "shop_name": "康乐养生馆",
+  "contact_name": "陈店长",
+  "whatsapp": "+60 12-345 6789",
+  "email": "owner@example.com",
+  "password": "Secret123",
+  "slug": "kangle-kl"
+}
+```
+
+- `shop_name`：必填，trim 后 1–60 字。
+- `contact_name`：必填，trim 后 1–40 字。
+- `whatsapp`：必填，允许 `+` / 空格 / 横线；去掉这些字符后必须为 `60` 开头、共 9–12 位数字（`^60\d{7,10}$`），归一化为 `60xxxxxxxxx` 存储。
+- `email`：必填，合法邮箱，trim + 小写；全局唯一（不区分大小写）。
+- `password`：必填，8–200 位，至少包含一个字母和一个数字。
+- `slug`：可选；不传/空字符串则自动生成 6 位小写字母数字（冲突自动重试）。传了则按 §5 check-slug 的规则校验（先 trim + 小写）。
+
+**校验失败 400**
+
+```json
+{
+  "error": "validation_failed",
+  "fields": {
+    "shop_name": "too_long",
+    "whatsapp": "invalid_whatsapp",
+    "email": "invalid_email",
+    "password": "weak_password",
+    "slug": "reserved_slug"
+  }
+}
+```
+
+`fields` 只包含出错的字段，值为错误码：
+
+| 字段 | 错误码 |
+| --- | --- |
+| `shop_name` | `required` / `too_long` |
+| `contact_name` | `required` / `too_long` |
+| `whatsapp` | `required` / `invalid_whatsapp` |
+| `email` | `required` / `invalid_email` |
+| `password` | `required` / `too_short`（< 8）/ `too_long`（> 200）/ `weak_password`（缺字母或数字） |
+| `slug` | `invalid_slug` / `reserved_slug` |
+
+- 邮箱已占用 → `409 { "error": "email_taken" }`（先于 slug 检查）。
+- slug 已占用 → `409 { "error": "slug_taken" }`。
+- 请求体不是合法 JSON → `400 { "error": "invalid_request" }`。
+
+**创建内容（D1 单事务 batch）**
+
+- `tenants`：`id = tn_<ULID>`，`slug`，`name = shop_name`，`plan = "pro"`，`status = "trial"`，`trial_ends_at = now + 14 天`（ISO），`period_ends_at = NULL`，`route_status = "pending"`，`route_error = NULL`。
+- `users`：`id = us_<ULID>`，`tenant_id`，`email`（小写），`name = contact_name`，`role = "owner"`，`active = 1`，密码 PBKDF2。
+- `zones`：默认分区「A区」（`sort = 0`）。
+- `shop_settings`：`shop_name`、`whatsapp`（归一化）、`theme = "dark"`、`watermark = 0`、`lang = "zh,en"`、`updated_at`。
+- `channels`：`S` = `WhatsApp 群`、`X` = `小红书`。
+- `audit_logs`：`action = "tenant.signup"`，`tenant_id`，`user_id = owner id`，`detail = {"slug","email","shop_name"}`。
+
+**子域名路由自动开通**
+
+- 配置了 `CF_API_TOKEN` 时：`POST {CF_API_BASE}/zones/{CF_ZONE_ID}/workers/routes`，`Authorization: Bearer <token>`，body `{ "pattern": "{slug}.welotg.com/*", "script": "kl-album-api" }`（`ALBUM_BASE_DOMAIN` / `CF_WORKER_NAME` 可覆盖）。
+  - 成功，或路由已存在（错误码 `10020` / 消息含 already exists / duplicate）→ `route_status = "active"`、`route_error = NULL`。
+  - 其他失败（HTTP 错误、网络超时等）→ `route_status = "failed"`、`route_error` 记录错误摘要；**注册仍成功**。
+- 未配置 `CF_API_TOKEN`（本地/测试）→ 保持 `route_status = "pending"`、`route_error = NULL`。
+- 只加精确路由 `{slug}.welotg.com/*`，绝不加 `*.welotg.com/*` 泛路由。
+
+**欢迎邮件（Resend，可选）**
+
+- 配置了 `RESEND_API_KEY` 时：`POST https://api.resend.com/emails`，`from = MAIL_FROM`，`to = 用户邮箱`，主题「欢迎使用 KL Album 相册」，正文含后台地址 `{APP_BASE_URL}/app/`、相册地址 `https://{slug}.{ALBUM_BASE_DOMAIN}` 与 3 步引导。
+- 未配置或发送失败只记日志，不影响注册（通过 `waitUntil` 异步发送，不阻塞响应）。
+
+**自动登录**
+
+- 创建 session（KV `sess:<token>`，TTL 7 天）并 `Set-Cookie: kl_session=<token>; HttpOnly; Path=/; SameSite=Lax; Max-Age=604800`（https 追加 `Secure`），与登录一致。
+
+**201 响应**
+
+```json
+{
+  "tenant": {
+    "id": "tn_01MAVX...",
+    "slug": "kangle-kl",
+    "name": "康乐养生馆",
+    "plan": "pro",
+    "status": "trial",
+    "trial_ends_at": "2027-01-10T14:00:00.000Z"
+  },
+  "album_url": "https://kangle-kl.welotg.com",
+  "admin_url": "https://p.welotg.com/app/",
+  "route_status": "active"
+}
+```
+
+- 错误：`400 validation_failed`；`400 invalid_request`；`409 email_taken`；`409 slug_taken`；`429 rate_limited`。
 
 ---
 
-## 6. 给前端线程的注意事项
+## 6. 总控后台接口（M2，`/api/admin/*`）
+
+所有 `/api/admin/*` 接口：
+
+- 需要有效 session Cookie，且 `role = "platform"`；未登录 `401 unauthorized`，非 platform（含 owner/frontdesk/staff 与代登录 session）`403 forbidden`。
+- 所有写操作写 `audit_logs`：`user_id` 为平台管理员 id，`tenant_id` 为被操作租户或 `NULL`（套餐/线索），`detail` 为 JSON 字符串（通常为 `{ "changes": { "<字段>": { "from": ..., "to": ... } } }`）。
+- 校验错误统一 `400 { error: "invalid_request", issues: [{ path, message }] }`（与 M1 一致）。
+- 分页：`page` 非法（< 1 或非数字）按 1 处理。
+
+### GET `/api/admin/stats`
+
+**200 示例**
+
+```json
+{
+  "tenants_total": 4,
+  "trial": 3,
+  "active": 1,
+  "suspended": 0,
+  "cancelled": 0,
+  "expiring_30d": 3,
+  "mrr": 199,
+  "leads_new": 2,
+  "recent_signups": [
+    { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "created_at": "2026-12-27 14:00:00" }
+  ]
+}
+```
+
+- `expiring_30d`：`status IN ('trial','active')` 且到期时间（trial 取 `trial_ends_at ?? period_ends_at`，active 取 `period_ends_at`）`<= now + 30 天` 的租户数（含已过期未处理）。
+- `mrr`：`status = 'active'` 租户按当前套餐 `price_month` 求和（RM；trial 不计）。
+- `leads_new`：`leads.status = 'new'` 数量。
+- `recent_signups`：最近 5 个租户（`created_at DESC, id DESC`）。
+
+### GET `/api/admin/tenants?search=&status=&plan=&page=`
+
+- `search`：模糊匹配 `slug` / `name` / owner 邮箱（`%`、`_` 已转义）。
+- `status`：`trial | active | suspended | cancelled`（非法值忽略）。
+- `plan`：套餐 id（精确匹配）。
+- `page`：默认 1，每页 20。
+
+**200 示例**
+
+```json
+{
+  "items": [
+    {
+      "id": "tn_01...",
+      "slug": "kangle-kl",
+      "name": "康乐养生馆",
+      "plan": "pro",
+      "status": "trial",
+      "trial_ends_at": "2027-01-10T14:00:00.000Z",
+      "period_ends_at": null,
+      "created_at": "2026-12-27 14:00:00",
+      "staff_count": 0,
+      "owner_email": "owner@example.com",
+      "route_status": "active",
+      "route_error": null
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total": 4
+}
+```
+
+- `staff_count` 只统计 `active = 1` 的技师；`owner_email` 取该租户最早的 `owner` 账号。
+- 排序：`created_at DESC, id DESC`。
+
+### GET `/api/admin/tenants/:id`
+
+**200 示例**
+
+```json
+{
+  "tenant": { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "plan": "pro", "status": "trial", "trial_ends_at": "...", "period_ends_at": null, "custom_domain": null, "route_status": "active", "route_error": null, "created_at": "..." },
+  "plan": { "id": "pro", "name": "专业版", "price_month": 199, "price_year": 1990, "staff_max": 40, "photo_max": 10, "video_max": 3, "zone_max": 8, "custom_domain": 1, "staff_portal": 1, "languages": "zh,en" },
+  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "hours": null, "theme": "dark", "watermark": 0, "lang": "zh,en", "updated_at": "..." },
+  "owner": { "id": "us_01...", "email": "owner@example.com", "name": "陈店长" },
+  "users": [
+    { "id": "us_01...", "email": "owner@example.com", "name": "陈店长", "role": "owner", "active": 1, "staff_id": null, "created_at": "..." }
+  ],
+  "counts": { "staff": 0, "media": 0, "zones": 1 },
+  "invoices": [],
+  "audit": [
+    { "id": "au_01...", "tenant_id": "tn_01...", "tenant_name": "康乐养生馆", "user_id": "us_01...", "user_email": "owner@example.com", "action": "tenant.signup", "target": "tenant:tn_01...", "detail": "{\"slug\":\"kangle-kl\",...}", "created_at": "..." }
+  ]
+}
+```
+
+- `users` 不含 `password_hash`；`owner` 为最早的 `owner` 账号（无则 `null`）。
+- `counts.staff` 只统计 `active = 1`；`counts.media` / `counts.zones` 统计全部。
+- `invoices` 按 `created_at DESC, id DESC`；`audit` 最近 20 条（含 `tenant_name` / `user_email`）。
+- 错误：`404 not_found`。
+
+### PATCH `/api/admin/tenants/:id`
+
+**请求**（字段均可选，只更新传入字段）
+
+```json
+{
+  "plan": "multi",
+  "status": "active",
+  "trial_ends_at": "2027-01-31T23:59:59.000Z",
+  "period_ends_at": "2027-12-31T23:59:59.000Z",
+  "name": "康乐养生馆（新）",
+  "custom_domain": "album.example.com"
+}
+```
+
+- `plan`：必须是 `plans` 表中存在的 id，否则 `400 invalid_request`（`issues[].path = "plan"`）。
+- `status`：`trial | active | suspended | cancelled`。
+- `trial_ends_at` / `period_ends_at`：ISO 8601 字符串（`YYYY-MM-DDTHH:mm:ss(.sss)?(Z|±HH:mm)`）或 `null`（清空）；存储为 UTC ISO。
+- `name`：1–60 字。
+- `custom_domain`：合法域名（小写）或 `null`；与其他租户重复 → `409 domain_taken`。
+- **200**：`{ "tenant": { ...tenants 行 } }`
+- 审计：`action = "tenant.update"`，`detail = { "changes": { "plan": { "from": "pro", "to": "multi" }, ... } }`（只含实际变化的字段）。
+- 错误：`404 not_found`；`400 invalid_request`；`409 domain_taken`。
+
+### POST `/api/admin/tenants/:id/suspend`
+
+- 置 `status = "suspended"`；公开接口立即 `403 suspended`，商家后台 GET 可读、写操作 `403 tenant_suspended`。
+- 审计：`tenant.suspend`。
+- **200**：`{ "tenant": { ... } }`；`404 not_found`。
+
+### POST `/api/admin/tenants/:id/resume`
+
+- 置 `status = "active"`；若 `period_ends_at` 为空或已过期，则设为 `now + 30 天`（ISO）；若仍在未来则保留。
+- 审计：`tenant.resume`（`detail.changes` 含 `status`，若改了 `period_ends_at` 也记录）。
+- **200**：`{ "tenant": { ... } }`；`404 not_found`。
+
+### POST `/api/admin/tenants/:id/extend-trial`
+
+**请求**：`{ "days": 10 }`（整数 1–90，否则 `400 invalid_request`）
+
+- `trial_ends_at = max(now, 原 trial_ends_at) + days 天`（ISO）。
+- 若原 `status = "suspended"` 且 `period_ends_at` 为空（试用租户），恢复为 `status = "trial"`；其他状态不变。
+- 审计：`tenant.extend_trial`（`detail = { days, changes }`）。
+- **200**：`{ "tenant": { ... } }`；`404 not_found`。
+
+### POST `/api/admin/tenants/:id/impersonate`
+
+- 为该租户最早的可用 `owner`（`active = 1`）创建 session：KV 值额外含 `impersonatedBy: <平台管理员 id>`，TTL 7 天；`Set-Cookie: kl_session=...`（同登录）。
+- 审计：`tenant.impersonate`（`tenant_id`、`user_id = 平台管理员`、`target = "user:<owner id>"`、`detail = { owner_id, owner_email }`）。
+- **200**：`{ "ok": true, "redirect": "/app/" }`
+- 之后用该 Cookie 调 `GET /api/auth/me` 返回 `impersonated: true` 与 `impersonated_by`；`/api/app/*` 读写照常（`tenant_id` 取 session）；`/api/admin/*` 返回 `403 forbidden`；`POST /api/auth/logout` 清 KV + Cookie。
+- 错误：`404 not_found`（租户不存在）；`404 owner_not_found`（无可用 owner）。
+
+### POST `/api/admin/tenants/:id/provision-route`
+
+- 重新调用 Cloudflare API 添加 `{slug}.{ALBUM_BASE_DOMAIN}/*` → `CF_WORKER_NAME` 路由，并更新 `route_status` / `route_error`（逻辑同 §5）。
+- 未配置 `CF_API_TOKEN`：若当前已是 `active` 则保持 `active`；否则置 `pending` 并清空 `route_error`。
+- 审计：`tenant.provision_route`（`detail = { route_status, route_error }`）。
+- **200**：`{ "route_status": "active" }` 或 `{ "route_status": "failed", "route_error": "HTTP 403: ..." }` 或 `{ "route_status": "pending" }`。
+- 错误：`404 not_found`。
+
+### POST `/api/admin/tenants/:id/domain`
+
+**请求**：`{ "custom_domain": "album.example.com" }`
+
+- M2 仅校验域名格式与唯一性，写入 `tenants.custom_domain` 并写审计 `tenant.domain`；Cloudflare for SaaS Custom Hostname 绑定与证书签发在 M3 实现。
+- **200**：`{ "tenant": { ... } }`
+- 错误：`404 not_found`；`400 invalid_request`（`issues[].path = "custom_domain"`）；`409 domain_taken`。
+
+### GET `/api/admin/plans`
+
+**200**：`{ "items": [ ...plans 行，按 price_month ASC, id ASC ] }`
+
+### PATCH `/api/admin/plans/:id`
+
+**请求**（字段均可选）：`{ name?, price_month?, price_year?, staff_max?, photo_max?, video_max?, zone_max?, custom_domain?, staff_portal?, languages? }`
+
+- 数值字段为非负整数；`custom_domain` / `staff_portal` 接受 `0 | 1` 或布尔；`languages` 为逗号分隔的 `zh` / `en` / `ms`。
+- 审计：`plan.update`（`tenant_id = NULL`，`target = "plan:<id>"`，`detail = { changes }`）。
+- **200**：`{ "plan": { ... } }`
+- 错误：`404 not_found`；`400 invalid_request`。
+
+### GET `/api/admin/leads?status=&page=`
+
+- `status`：`new | contacted | converted | lost`（非法值忽略）；每页 20，按 `created_at DESC, id DESC`。
+- **200**：`{ "items": [ ...leads 行 ], "total": 2, "page": 1, "page_size": 20 }`
+
+### PATCH `/api/admin/leads/:id`
+
+**请求**：`{ "status": "contacted" }`（`new | contacted | converted | lost`）
+
+- 审计：`lead.update`（`tenant_id = NULL`，`target = "lead:<id>"`，`detail = { changes: { status: { from, to } } }`）。
+- **200**：`{ "lead": { ... } }`
+- 错误：`404 not_found`；`400 invalid_request`。
+
+### GET `/api/admin/audit?tenant_id=&action=&page=`
+
+- `tenant_id`：精确过滤；`action`：精确匹配（如 `tenant.signup`、`tenant.update`、`plan.update`）；每页 50，按 `created_at DESC, id DESC`。
+- **200 示例**
+
+```json
+{
+  "items": [
+    {
+      "id": "au_01...",
+      "tenant_id": "tn_01...",
+      "tenant_name": "康乐养生馆",
+      "user_id": "us_admin",
+      "user_email": "admin@klalbum.my",
+      "action": "tenant.suspend",
+      "target": "tenant:tn_01...",
+      "detail": "{\"changes\":{\"status\":{\"from\":\"active\",\"to\":\"suspended\"}}}",
+      "created_at": "2026-12-27 14:05:00"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "page_size": 50
+}
+```
+
+- `tenant_name` / `user_email` 通过 LEFT JOIN 得到（租户/用户已删除时为 `null`）。
+
+---
+
+## 7. 静态资源与占位路由
+
+- `/app` 与 `/app/*`：由 Worker 处理。`/app/assets/*` 或最后一段带文件扩展名 → 直接取静态文件（不存在返回 JSON 404）；其余路径返回 `/app/index.html`（商家后台 SPA 回退）。
+- `/admin`、`/admin/*`、`/signup`：由 Worker 处理，与 `/app` 相同的 `serveAppShell` 逻辑（返回 `/app/index.html`；`/admin/assets/*` 或带扩展名路径直接取静态文件）。`wrangler.toml` 的 `run_worker_first` 已包含 `"/admin"`、`"/admin/*"`、`"/signup"`。
+- 其余非 `/api`、`/media` 路径：由 Workers Static Assets 托管 `dist/`（相册 SPA 回退到 `dist/index.html`）；Worker 兜底同样回退到 `/index.html`。
+- 未知 `/api` 与 `/api/*` → `404 { "error": "not_found" }`。
+
+---
+
+## 8. 给前端线程的注意事项
 
 1. **同源请求**：生产环境前端与 API 同源；本地 Vite 已代理 `/api`、`/media` 到 `http://127.0.0.1:8787`（`changeOrigin: false`）。Cookie 为 `SameSite=Lax`，同源 fetch 默认携带；如用 `fetch` 显式配置，请加 `credentials: "same-origin"`。
 2. **登录态**：页面加载先调 `GET /api/auth/me`；401 跳 `/app/login`。登录成功响应已含 `user/tenant/plan`，可直接写入状态。
@@ -595,10 +946,16 @@
 10. **CSRF**：浏览器写请求会自动带 `Origin`，同源/本地开发均通过；不要从其他域名直接调用写接口。
 11. **`/api/app/staff` 含软删除记录**：列表展示时按 `active === 1` 过滤，或用于「已下架」分组。
 12. **`created_at` 格式**：为 `YYYY-MM-DD HH:MM:SS`（UTC，无 `Z`），前端展示时按 UTC 解析（`new Date(s.replace(" ", "T") + "Z")`）。
+13. **注册页（`/signup`）**：`POST /api/signup` 校验失败返回 `400 { error: "validation_failed", fields: { ... } }`，按 `fields` 的键定位输入框、按错误码（`required` / `too_long` / `invalid_whatsapp` / `invalid_email` / `too_short` / `weak_password` / `invalid_slug` / `reserved_slug`）显示提示；`409 email_taken` / `slug_taken` 单独提示。slug 输入框可实时调 `GET /api/signup/check-slug?slug=`，返回 `{ available, reason? }`。注册成功 201 已自动登录（Cookie 已写入），直接跳 `admin_url` 或 `/app/`；`route_status` 为 `pending`/`failed` 时相册子域名可能尚未生效，可提示稍候或联系平台，但 `https://p.welotg.com/{slug}` 路径兜底立即可用。
+14. **总控后台（`/admin`、`/admin/*`）**：与商家后台共用同一 SPA shell 与登录接口 `POST /api/auth/login`（平台管理员 `role = "platform"`，`tenant`/`plan` 为 `null`）。所有 `/api/admin/*` 需 platform 角色，非 platform 返回 `403 forbidden`。`/admin` 与 `/signup` 由 Worker 返回 `/app/index.html`（前端路由自行按 `location.pathname` 分发）。
+15. **代登录横幅**：`GET /api/auth/me` 返回 `impersonated: true` 时显示横幅（可用 `impersonated_by` 显示「由 XX 代登录」），并提供退出按钮（`POST /api/auth/logout` 后回 `/app/login` 或 `/admin`）。代登录 session 对 `/api/app/*` 读写均可用，但访问 `/api/admin/*` 会 `403`。
+16. **总控租户详情**：`GET /api/admin/tenants/:id` 的 `tenant.route_status`（`active | pending | failed`）与 `tenant.route_error` 用于展示子域名路由状态；`failed`/`pending` 时提供「重新开通路由」按钮调 `POST /api/admin/tenants/:id/provision-route`。`audit[].detail` 是 JSON 字符串，展示前需 `JSON.parse`。
+17. **总控写操作返回**：`PATCH /api/admin/tenants/:id`、`suspend`、`resume`、`extend-trial`、`domain` 均返回 `{ tenant }`；`PATCH /api/admin/plans/:id` 返回 `{ plan }`；`PATCH /api/admin/leads/:id` 返回 `{ lead }`；`provision-route` 返回 `{ route_status, route_error? }`；`impersonate` 返回 `{ ok: true, redirect: "/app/" }`（同时 `Set-Cookie`）。
+18. **总控列表分页**：租户/线索每页 20，审计每页 50；响应含 `page`、`page_size`、`total`。`search` 同时匹配 slug、店名与 owner 邮箱。
 
 ---
 
-## 7. 与 brief 的已知偏差 / 补充
+## 9. 与 brief 的已知偏差 / 补充
 
 - `wrangler.toml` 的 `run_worker_first` 额外包含 `"/api"`（精确路径），使 `GET /api` 也返回 JSON 404 而不是落入相册 SPA。
 - `[[d1_databases]]` 增加 `migrations_dir = "migrations"` 与 `migrations_pattern = "migrations/[0-9]*.sql"`，避免 `wrangler d1 migrations apply` 把 `seed.sql` 当成迁移执行；seed 通过 `npm run db:seed:local` 单独执行。
@@ -610,3 +967,25 @@
 - `POST /api/app/billing/renew` 的 `period_start` 在当前 `period_ends_at` 未来时从该日期续接，否则从当前时间起算。
 - 平台管理员登录返回 `tenant: null, plan: null`。
 - 团队创建/更新、技师创建/更新中的 `outcall`、`active`、`watermark` 同时接受 `0/1` 与布尔值。
+
+### M2 补充 / 偏差
+
+- **slug 归一化**：`check-slug` 与注册的 `slug` 均先 `trim` 并转小写；校验顺序为「保留词 → 格式 → 已占用」（`demo`、`www` 等保留词返回 `reserved`/`reserved_slug`，即使长度不足 5 位）。
+- **注册校验错误格式**：`POST /api/signup` 用 `400 { error: "validation_failed", fields }`（brief 要求），与 M1 的 `400 invalid_request` + `issues` 不同；`/api/admin/*` 仍用 `invalid_request` + `issues`。
+- **注册限流**：`POST /api/signup` 5 次/小时/IP（含校验失败请求）；`GET /api/signup/check-slug` 60 次/分钟/IP。
+- **邮箱/slug 冲突顺序**：先查邮箱（`409 email_taken`），再查 slug（`409 slug_taken`）。
+- **自动 slug**：随机 6 位小写字母数字（`a-z0-9`），冲突重试；极端情况下退化为 8/10 位。
+- **无 `CF_API_TOKEN`**：注册保持 `route_status = "pending"`；`provision-route` 对已 `active` 租户保持 `active`，否则置 `pending` 并清空 `route_error`。
+- **路由已存在判定**：CF API 返回错误码 `10020` 或错误消息匹配 `already exists` / `duplicate` / `route exists` 视为成功（`active`）。
+- **欢迎邮件**：通过 `waitUntil` 异步发送，不阻塞注册响应；无 `RESEND_API_KEY` 或发送失败只记日志。
+- **`POST /api/admin/tenants/:id/domain`**：M2 选择「保存字段 + 审计 `tenant.domain`」，Cloudflare for SaaS Custom Hostname 绑定与证书签发留到 M3。
+- **`GET /api/admin/stats`**：`expiring_30d` 含已过期未处理租户；`mrr` 为 `active` 租户按当前套餐 `price_month` 求和；`recent_signups` 取最近 5 条。
+- **`extend-trial` 恢复 trial 条件**：`status = "suspended"` 且 `period_ends_at` 为空（试用租户）；其他状态不变。
+- **`impersonate` 无可用 owner**：返回 `404 { error: "owner_not_found" }`。
+- **`GET /api/admin/tenants` 列表项**：额外包含 `route_error`；`counts.staff` 只统计 `active = 1`。
+- **`suspend` / `resume` / `extend-trial` / `domain` 响应**：统一 `{ tenant }`；`PATCH /api/admin/tenants/:id` 即使没有字段变化也会写一条 `tenant.update` 审计（`changes` 为空对象）。
+- **`GET /api/admin/audit`**：`action` 为精确匹配；`tenant_name` / `user_email` 通过 LEFT JOIN 得到。
+- **登录响应**：额外包含 `impersonated: false`；`GET /api/auth/me` 普通 session 返回 `impersonated: false`（不省略），代登录 session 额外带 `impersonated_by`。
+- **`PATCH /api/admin/plans/:id`**：`custom_domain` / `staff_portal` 同时接受 `0/1` 与布尔值。
+- **`/admin`、`/admin/*`、`/signup` SPA shell**：返回 `/app/index.html`；`/admin/assets/*` 与带扩展名路径直接取静态文件（不存在 JSON 404）。
+- **`scripts/smoke.mjs`**：媒体 URL 断言兼容 `MEDIA_BASE_URL`（`https://pimg.welotg.com/...`）与相对 `/media/...` 两种形式；原 `/api/admin/*`、`/api/signup` 的 501 占位断言已更新为 M2 行为。

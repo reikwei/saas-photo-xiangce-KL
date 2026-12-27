@@ -1,4 +1,12 @@
-import type { InvoiceStatus, MediaType, Role, StaffStatus, TenantStatus } from './constants';
+import type {
+  InvoiceStatus,
+  LeadStatus,
+  MediaType,
+  Role,
+  StaffStatus,
+  TenantRouteStatus,
+  TenantStatus,
+} from './constants';
 
 export interface Tenant {
   id: string;
@@ -9,6 +17,8 @@ export interface Tenant {
   trial_ends_at: string | null;
   period_ends_at: string | null;
   custom_domain: string | null;
+  route_status: TenantRouteStatus;
+  route_error: string | null;
   created_at: string;
 }
 
@@ -221,6 +231,112 @@ export interface AuthResponse {
   user: SessionUser;
   tenant: LoginTenant | null;
   plan: Plan | null;
+  impersonated: boolean;
+  impersonated_by?: string | null;
+}
+
+export interface SlugCheckResponse {
+  available: boolean;
+  reason?: 'invalid' | 'reserved' | 'taken';
+}
+
+export interface SignupResponse {
+  tenant: {
+    id: string;
+    slug: string;
+    name: string;
+    plan: string;
+    status: TenantStatus;
+    trial_ends_at: string | null;
+  };
+  album_url: string;
+  admin_url: string;
+  route_status: TenantRouteStatus;
+}
+
+export interface AdminStatsResponse {
+  tenants_total: number;
+  trial: number;
+  active: number;
+  suspended: number;
+  cancelled: number;
+  expiring_30d: number;
+  mrr: number;
+  leads_new: number;
+  recent_signups: Array<{ id: string; slug: string; name: string; created_at: string }>;
+}
+
+export interface AdminTenantListItem {
+  id: string;
+  slug: string;
+  name: string;
+  plan: string;
+  status: TenantStatus;
+  trial_ends_at: string | null;
+  period_ends_at: string | null;
+  created_at: string;
+  staff_count: number;
+  owner_email: string | null;
+  route_status: TenantRouteStatus;
+  route_error: string | null;
+}
+
+export interface AdminTenantListResponse {
+  items: AdminTenantListItem[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface AdminAuditItem {
+  id: string;
+  tenant_id: string | null;
+  tenant_name?: string | null;
+  user_id: string | null;
+  user_email?: string | null;
+  action: string;
+  target: string | null;
+  detail: string | null;
+  created_at: string;
+}
+
+export interface AdminTenantDetailResponse {
+  tenant: Tenant;
+  plan: Plan;
+  shop: ShopSettings;
+  owner: { id: string; email: string; name: string | null } | null;
+  users: AppTeamUser[];
+  counts: { staff: number; media: number; zones: number };
+  invoices: Invoice[];
+  audit: AdminAuditItem[];
+}
+
+export interface AdminAuditListResponse {
+  items: AdminAuditItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminLeadListResponse {
+  items: Lead[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminPlanListResponse {
+  items: Plan[];
+}
+
+export interface ImpersonateResponse {
+  ok: true;
+  redirect: string;
+}
+
+export interface ProvisionRouteResponse {
+  route_status: TenantRouteStatus;
+  route_error?: string;
 }
 
 export interface Quota {

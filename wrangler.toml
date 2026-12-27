@@ -6,6 +6,13 @@ workers_dev = true
 
 [vars]
 MEDIA_BASE_URL = "https://pimg.welotg.com"
+CF_ZONE_ID = "d3817b2dfc1885116930e8e6a8680450"
+CF_ACCOUNT_ID = "3d939a560ce8ddc37027cc40eef08fc2"
+CF_WORKER_NAME = "kl-album-api"
+CF_API_BASE = "https://api.cloudflare.com/client/v4"
+APP_BASE_URL = "https://p.welotg.com"
+ALBUM_BASE_DOMAIN = "welotg.com"
+MAIL_FROM = "KL Album <noreply@welotg.com>"
 
 [[d1_databases]]
 binding = "DB"
@@ -29,4 +36,4 @@ crons = ["0 18 * * *"]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/", "/api", "/api/*", "/media/*", "/app", "/app/*"]
+run_worker_first = ["/", "/api", "/api/*", "/media/*", "/app", "/app/*", "/admin", "/admin/*", "/signup"]

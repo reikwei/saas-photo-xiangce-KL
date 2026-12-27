@@ -8,11 +8,12 @@ DELETE FROM shop_settings WHERE tenant_id = 'tn_demo';
 DELETE FROM channels WHERE tenant_id = 'tn_demo';
 DELETE FROM invoices WHERE tenant_id = 'tn_demo';
 DELETE FROM tenants WHERE id = 'tn_demo';
+DELETE FROM audit_logs WHERE tenant_id = 'tn_demo';
 DELETE FROM users WHERE tenant_id = 'tn_demo' OR id IN ('us_owner', 'us_admin') OR email IN ('owner@demo.kl', 'admin@klalbum.my');
 DELETE FROM plans;
 
-INSERT INTO tenants (id, slug, name, plan, status, trial_ends_at, period_ends_at, custom_domain) VALUES
-  ('tn_demo', 'demo', '康乐养生馆', 'pro', 'active', NULL, '2027-12-31T23:59:59.000Z', NULL);
+INSERT INTO tenants (id, slug, name, plan, status, trial_ends_at, period_ends_at, custom_domain, route_status) VALUES
+  ('tn_demo', 'demo', '康乐养生馆', 'pro', 'active', NULL, '2027-12-31T23:59:59.000Z', NULL, 'active');
 
 INSERT INTO plans (id, name, price_month, price_year, staff_max, photo_max, video_max, zone_max, custom_domain, staff_portal, languages) VALUES
   ('basic', '基础版', 99, 990, 15, 5, 0, 3, 0, 0, 'zh,en'),

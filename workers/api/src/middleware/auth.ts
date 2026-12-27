@@ -26,6 +26,17 @@ export const authMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set('user', sessionUser);
   c.set('sessionToken', token);
 
+  const impersonatedBy = session.impersonatedBy ?? null;
+  c.set('impersonatedBy', impersonatedBy);
+  let impersonatedByName: string | null = null;
+  if (impersonatedBy) {
+    const admin = await c.env.DB.prepare('SELECT name, email FROM users WHERE id = ?')
+      .bind(impersonatedBy)
+      .first<{ name: string | null; email: string }>();
+    impersonatedByName = admin?.name ?? admin?.email ?? null;
+  }
+  c.set('impersonatedByName', impersonatedByName);
+
   if (user.tenant_id) {
     const tenant = await c.env.DB.prepare('SELECT * FROM tenants WHERE id = ?')
       .bind(user.tenant_id)

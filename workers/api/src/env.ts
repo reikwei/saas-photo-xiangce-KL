@@ -7,6 +7,15 @@ export interface Env {
   ASSETS: Fetcher;
   ENVIRONMENT?: string;
   MEDIA_BASE_URL?: string;
+  CF_API_TOKEN?: string;
+  CF_ZONE_ID?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_WORKER_NAME?: string;
+  CF_API_BASE?: string;
+  APP_BASE_URL?: string;
+  ALBUM_BASE_DOMAIN?: string;
+  MAIL_FROM?: string;
+  RESEND_API_KEY?: string;
 }
 
 export interface AppVariables {
@@ -14,6 +23,8 @@ export interface AppVariables {
   tenant: Tenant | null;
   plan: Plan | null;
   sessionToken: string;
+  impersonatedBy: string | null;
+  impersonatedByName: string | null;
 }
 
 export type AppEnv = {

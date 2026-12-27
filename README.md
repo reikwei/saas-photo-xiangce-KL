@@ -16,18 +16,20 @@
 ├─ workers/
 │  └─ api/              # Hono API（Workers）
 │     └─ src/
-│        ├─ routes/     # public / auth / app / media / admin(占位) / signup(占位)
+│        ├─ routes/     # public / auth / app / media / admin(M2) / signup(M2)
 │        ├─ middleware/ # auth / tenant / role / rateLimit / csrf / security
-│        └─ lib/        # password / session / plans / tenant / time / validate
+│        └─ lib/        # password / session / plans / tenant / time / validate / audit / cf / email
 ├─ packages/
-│  └─ shared/           # 类型、zod 校验、套餐定义、常量、effectiveStatus、ULID
+│  └─ shared/           # 类型、zod 校验、套餐定义、常量、RESERVED_SLUGS、slug 校验、effectiveStatus、ULID
 ├─ migrations/
 │  ├─ 0001_init.sql     # D1 表结构 + 索引
+│  ├─ 0002_m2.sql       # M2：tenants.route_status / route_error
 │  └─ seed.sql          # 演示租户 tn_demo（可重复执行）
 ├─ scripts/
 │  ├─ assemble-dist.mjs # 合并前端产物到根 dist/（缺失时写占位页）
 │  ├─ hash-password.mjs # 生成 PBKDF2 密码哈希（与 Worker 校验一致）
-│  └─ smoke.mjs         # 本地接口 smoke 测试（fetch + 断言）
+│  ├─ smoke.mjs         # M1 本地接口 smoke 测试（fetch + 断言）
+│  └─ smoke-m2.mjs      # M2 注册开通 + 总控后台 + mock CF API smoke 测试
 ├─ docs/
 │  ├─ saas-dev-handbook.md
 │  └─ api.md
@@ -75,6 +77,8 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | 命令 | 说明 |
 | --- | --- |
 | `npm run dev:api` | 启动本地 Worker（127.0.0.1:8787）；`predev:api` 会先执行 `assemble-dist` |
+| `npm run dev:api:m2` | 启动本地 Worker（8787），注入 `CF_API_BASE=http://127.0.0.1:8799`、`CF_API_TOKEN=smoke-token`，配合 `smoke:m2` 的 mock CF API |
+| `npm run dev:api:notoken` | 启动本地 Worker（8788），不配置 `CF_API_TOKEN`，用于验证注册 `route_status=pending` 路径 |
 | `npm run dev:album` | 启动相册 H5 Vite dev server（5173） |
 | `npm run dev:web` | 启动商家后台 Vite dev server（5174，base `/app/`） |
 | `npm run build` | 构建 `apps/album` 与 `apps/web`，并合并到根 `dist/`（`dist/index.html` + `dist/app/`） |
@@ -83,7 +87,8 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | `npm run db:seed:local` | 对本地 D1 执行 `migrations/seed.sql`（幂等） |
 | `npm run db:migrate:remote` | 对账号 B 远程 D1 `kl-album` 应用迁移（`--profile account-b`） |
 | `npm run db:seed:remote` | 对账号 B 远程 D1 执行 `migrations/seed.sql`（幂等） |
-| `npm run smoke` | 对已启动的本地服务跑接口 smoke（会重置并恢复演示数据） |
+| `npm run smoke` | 对已启动的本地服务跑 M1 接口 smoke（会重置并恢复演示数据） |
+| `npm run smoke:m2` | 对已启动的 8787（带 mock CF 变量）与 8788（无 token）跑 M2 smoke（自动起 mock CF API 并清理测试数据） |
 | `npm run hash-password -- <密码>` | 生成 `pbkdf2$100000$<salt_b64>$<hash_b64>` |
 | `npm run deploy` | `build` + `wrangler --profile account-b deploy`（部署到账号 B） |
 
@@ -98,6 +103,69 @@ npm run smoke
 
 `scripts/smoke.mjs` 覆盖：公共接口（店铺 / 技师列表 / 分页 / 筛选 / 状态缓存 / 举报 / 统计）、停用与到期宽限、登录（错密码 / 限流 / 禁用账号 / 平台账号）、`/api/auth/me`、技师 CRUD 与状态切换（busy / add_minutes / 到点回 free / reset-free / 软删除）、分区 CRUD 与配额、店铺信息、团队账号与权限、账单与续费、媒体上传 / 读取 / Range / 配额 / 删除、CSRF、停用租户只读、静态资源与 SPA 回退、登出。脚本通过 `node:sqlite` 直接读写本地 D1 来重置 seed 与构造到期/过期场景，结束时恢复 seed。
 
+### M2 smoke（注册开通 + 总控后台）
+
+```bash
+# 终端 1：带 mock CF 变量（CF_API_BASE 指向 smoke:m2 启动的本地 mock）
+npm run dev:api:m2
+# 终端 2：不带 CF_API_TOKEN（验证 pending 路径）
+npm run dev:api:notoken
+# 终端 3
+npm run smoke:m2
+```
+
+`scripts/smoke-m2.mjs` 会在 `127.0.0.1:8799` 启动本地 mock Cloudflare API（校验 `Authorization: Bearer smoke-token`、zone id、pattern/script；pattern 含 `fail` 返回 403；重复 pattern 返回错误码 10020），覆盖：`check-slug`（合法 / 保留词 / 太短 / 太长 / 非法字符 / 连字符 / 已占用 / 限流）、注册校验失败（字段错误码）、注册成功（tenant / owner / 默认分区 A区 / shop_settings / channels / audit 落库、自动登录 Cookie、`/api/auth/me`、`/api/app/*`、公开相册、mock CF 路由）、自动生成 slug、重复 slug/email 409、注册限流（5 次/小时）、CF 路由失败不阻塞注册、平台管理员登录与权限（非 platform 403）、stats、租户列表搜索/筛选/分页、详情、PATCH 套餐/状态/日期/名称/域名、suspend → 公开 403 suspended → resume → 200、extend-trial（含 suspended 试用恢复 trial）、impersonate → Cookie → `/me impersonated:true` → `/api/app/*` 读写 → logout、provision-route（mock 成功→active / 已存在 10020→active / 失败→failed / 无 token→pending）、plans GET/PATCH、leads GET/PATCH、audit 列表与筛选、`/admin` `/admin/*` `/signup` SPA shell。结束时自动清理测试租户/线索/审计并恢复套餐配置。
+
+## 注册开通与总控后台（M2）
+
+### 注册流程
+
+1. 官网 `/signup`（SPA shell，由 Worker 返回 `/app/index.html`）填写店名、联系人、WhatsApp、邮箱、密码，可选 slug；输入 slug 时实时调 `GET /api/signup/check-slug?slug=`。
+2. `POST /api/signup` 校验（失败 `400 validation_failed` + `fields`；邮箱/slug 冲突 `409 email_taken` / `slug_taken`；同 IP 5 次/小时限流）。
+3. 单事务创建：`tenant`（`plan=pro`、`status=trial`、14 天试用、`route_status=pending`）+ `owner` 账号 + 默认分区「A区」+ `shop_settings`（店名、WhatsApp、`lang=zh,en`、`theme=dark`）+ 默认渠道（`S`=WhatsApp 群、`X`=小红书）+ 审计 `tenant.signup`。
+4. 自动登录（KV session + `kl_session` Cookie）。
+5. 子域名路由开通：有 `CF_API_TOKEN` 时调用 Cloudflare API 添加精确路由 `{slug}.welotg.com/*` → `kl-album-api`（成功或已存在 → `route_status=active`；失败 → `failed` + `route_error`，不阻塞注册）；无 token 保持 `pending`。
+6. 有 `RESEND_API_KEY` 时异步发送欢迎邮件（后台地址、相册地址、3 步引导）；失败只记日志。
+7. 响应 `201 { tenant, album_url, admin_url, route_status }`，前端跳转 `/app/`。
+
+### 总控后台入口
+
+- 页面：`https://p.welotg.com/admin`（`/admin`、`/admin/*` 与 `/signup` 由 Worker 返回后台 SPA shell；页面由 SAAS-8 前端实现）。
+- 登录：与商家后台共用 `POST /api/auth/login`（平台管理员 `admin@klalbum.my`，`role=platform`，`tenant/plan` 为 `null`）。
+- API：`/api/admin/*`（需 platform 角色，非 platform `403 forbidden`，所有写操作写 `audit_logs`）：`stats`、`tenants`（列表/详情/PATCH/suspend/resume/extend-trial/impersonate/provision-route/domain）、`plans`、`leads`、`audit`。详见 [docs/api.md](docs/api.md) §6。
+- 代登录：`POST /api/admin/tenants/:id/impersonate` 为租户 owner 创建带 `impersonatedBy` 的 session 并写 Cookie；`GET /api/auth/me` 返回 `impersonated: true` 与 `impersonated_by`；`POST /api/auth/logout` 清 KV + Cookie。
+
+## 环境变量与 Secrets
+
+`wrangler.toml` 的 `[vars]`（非敏感，已提交）：
+
+| 变量 | 值 | 说明 |
+| --- | --- | --- |
+| `MEDIA_BASE_URL` | `https://pimg.welotg.com` | 媒体 URL 基址（空则用相对 `/media/`） |
+| `CF_ZONE_ID` | `d3817b2dfc1885116930e8e6a8680450` | zone `welotg.com` |
+| `CF_ACCOUNT_ID` | `3d939a560ce8ddc37027cc40eef08fc2` | 账号 B |
+| `CF_WORKER_NAME` | `kl-album-api` | 路由指向的 Worker 脚本名 |
+| `CF_API_BASE` | `https://api.cloudflare.com/client/v4` | Cloudflare API 基址（本地 smoke 可覆盖为 mock） |
+| `APP_BASE_URL` | `https://p.welotg.com` | 商家后台/总控基址（欢迎邮件与注册响应） |
+| `ALBUM_BASE_DOMAIN` | `welotg.com` | 相册子域名根域（`{slug}.welotg.com`） |
+| `MAIL_FROM` | `KL Album <noreply@welotg.com>` | Resend 发件人 |
+
+Secrets（**不写进仓库**，用 `wrangler secret put` 写入账号 B；本地开发放 `.dev.vars`，已被 `.gitignore` 忽略）：
+
+```bash
+# 生产（账号 B）
+wrangler --profile account-b secret put CF_API_TOKEN   # 权限：Zone → Workers Routes → Edit（范围 welotg.com）
+wrangler --profile account-b secret put RESEND_API_KEY # 可选；不配则不发欢迎邮件
+
+# 本地（可选，创建 .dev.vars，不要提交）
+# CF_API_TOKEN=...
+# RESEND_API_KEY=...
+```
+
+- `CF_API_TOKEN` 缺失时：注册保持 `route_status=pending`，可在总控调用 `POST /api/admin/tenants/:id/provision-route` 重试（无 token 时仍为 `pending`）。
+- `RESEND_API_KEY` 缺失或发送失败：只记日志，不影响注册。
+- 本地 smoke 用命令行 `--var` 注入 `CF_API_BASE` / `CF_API_TOKEN`（见 `npm run dev:api:m2`），不需要真实凭据。
+
 ## Cloudflare 资源
 
 `wrangler.toml` 已绑定账号 B（`account_id = 3d939a560ce8ddc37027cc40eef08fc2`）：
@@ -106,7 +174,8 @@ npm run smoke
 - KV：`kl-album-kv` → `f18d38104567490fa405fa989f802fdc`
 - R2：`kl-album-media`（已建；自定义域 `pimg.welotg.com` 已连接，`[vars] MEDIA_BASE_URL = "https://pimg.welotg.com"`；本地 `wrangler dev` 使用本地模拟 R2，`MEDIA_BASE_URL` 为空时媒体走相对路径 `/media/<key>`）
 - Cron：`0 18 * * *`（每天 02:00 MYT，M1 为占位 `scheduled` 处理器）
-- Worker 路由（zone `welotg.com`，精确路由）：`demo.welotg.com/*`、`p.welotg.com/*` → `kl-album-api`；`[assets]` 托管根 `dist/`，`run_worker_first` 为 `/`、`/api`、`/api/*`、`/media/*`、`/app`、`/app/*`。
+- Worker 路由（zone `welotg.com`，精确路由）：`demo.welotg.com/*`、`p.welotg.com/*` → `kl-album-api`；`[assets]` 托管根 `dist/`，`run_worker_first` 为 `/`、`/api`、`/api/*`、`/media/*`、`/app`、`/app/*`、`/admin`、`/admin/*`、`/signup`。
+- M2 起注册新租户时自动调用 Cloudflare API 添加精确路由 `{slug}.welotg.com/*` → `kl-album-api`（`route_status` 记录在 `tenants` 表；失败可在总控 `provision-route` 重试）。
 
 > 本机 wrangler 当前激活 profile 为 `account-b`；如需显式指定：`wrangler --profile account-b <命令>`。不要使用账号 A 的资源。
 
@@ -135,7 +204,7 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 | Worker 直连（workers.dev） | https://kl-album-api.welotelegram.workers.dev/ |
 | API 示例 | https://kl-album-api.welotelegram.workers.dev/api/public/demo |
 
-> 新增租户时，在 zone `welotg.com` 为 `{slug}.welotg.com/*` 添加指向 `kl-album-api` 的精确 Worker 路由（`*.welotg.com` A 记录已代理泛解析）。
+> 新增租户时，Worker 在注册流程中通过 Cloudflare API 为 `{slug}.welotg.com/*` 添加指向 `kl-album-api` 的精确 Worker 路由（`*.welotg.com` A 记录已代理泛解析）；若自动开通失败，可在总控租户详情点「重新开通路由」或调用 `POST /api/admin/tenants/:id/provision-route`。**不要添加 `*.welotg.com/*` 泛路由**（会劫持现有子域名）。
 
 ### 媒体域名（pimg.welotg.com）
 
@@ -149,6 +218,8 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 - 密码：PBKDF2-SHA256 100000 次（Web Crypto），16 字节随机 salt，常量时间比较；格式 `pbkdf2$100000$<salt_b64>$<hash_b64>`。
 - Session：随机 32 字节 token，KV `sess:<token>` TTL 7 天；Cookie `kl_session` 为 `HttpOnly; Path=/; SameSite=Lax; Max-Age=604800`，仅 https 加 `Secure`。
 - 所有租户数据 SQL 强制带 `tenant_id`（取自 session）。
-- 写操作 CSRF Origin 校验；登录限流 5 次/分钟/IP+邮箱；举报/统计接口按 IP 限流。
+- 写操作 CSRF Origin 校验；登录限流 5 次/分钟/IP+邮箱；注册 5 次/小时/IP；`check-slug` 60 次/分钟/IP；举报/统计接口按 IP 限流。
+- 总控 `/api/admin/*` 仅 `platform` 角色可访问；所有写操作写 `audit_logs`（操作人、租户、动作、变更字段）；代登录 session 在 KV 中记录 `impersonatedBy`，`/api/auth/me` 返回 `impersonated: true`，退出即清 KV + Cookie。
+- 注册/总控的 `CF_API_TOKEN`、`RESEND_API_KEY` 只通过 `wrangler secret` / `.dev.vars` 注入，不写入仓库。
 - 上传校验 MIME + 大小；R2 key 使用随机 ULID，不暴露原始文件名。
 - 不记录密码 / token；响应带 `X-Content-Type-Options: nosniff`、`Referrer-Policy`。

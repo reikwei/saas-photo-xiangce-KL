@@ -96,6 +96,7 @@ authRoutes.post('/login', async (c) => {
     },
     tenant: tenant ? toLoginTenant(tenant) : null,
     plan,
+    impersonated: false,
   };
   return c.json(body);
 });
@@ -112,10 +113,13 @@ authRoutes.get('/me', authMiddleware, async (c) => {
   const user = c.get('user');
   const tenant = c.get('tenant');
   const plan = c.get('plan');
+  const impersonated = !!c.get('impersonatedBy');
   const body: AuthResponse = {
     user,
     tenant: tenant ? toLoginTenant(tenant) : null,
     plan,
+    impersonated,
+    ...(impersonated ? { impersonated_by: c.get('impersonatedByName') } : {}),
   };
   return c.json(body);
 });

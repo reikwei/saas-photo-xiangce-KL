@@ -27,6 +27,9 @@ app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
 app.all('/app', (c) => serveAppShell(c));
 app.all('/app/*', (c) => serveAppShell(c));
+app.all('/admin', (c) => serveAppShell(c));
+app.all('/admin/*', (c) => serveAppShell(c));
+app.all('/signup', (c) => serveAppShell(c));
 
 app.all('*', async (c) => {
   const host = new URL(c.req.url).hostname.toLowerCase();
@@ -43,7 +46,8 @@ app.all('*', async (c) => {
 async function serveAppShell(c: Context<AppEnv>): Promise<Response> {
   const path = c.req.path;
   const lastSegment = path.slice(path.lastIndexOf('/') + 1);
-  const isAsset = path.startsWith('/app/assets/') || lastSegment.includes('.');
+  const isAsset =
+    path.startsWith('/app/assets/') || path.startsWith('/admin/assets/') || lastSegment.includes('.');
   if (isAsset) {
     const res = await c.env.ASSETS.fetch(c.req.raw);
     if (res.status === 404) return c.json({ error: 'not_found' }, 404);

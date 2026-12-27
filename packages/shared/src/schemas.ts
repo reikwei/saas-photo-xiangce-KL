@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STAFF_STATUSES } from './constants';
+import { LEAD_STATUSES, STAFF_STATUSES, TENANT_STATUSES } from './constants';
 
 const boolInt = z
   .union([z.boolean(), z.number().int().min(0).max(1)])
@@ -90,4 +90,42 @@ export const trackSchema = z.object({
 
 export const renewSchema = z.object({
   cycle: z.enum(['month', 'year']),
+});
+
+export const adminTenantUpdateSchema = z.object({
+  plan: z.string().trim().min(1).max(40).optional(),
+  status: z.enum(TENANT_STATUSES).optional(),
+  trial_ends_at: z.string().trim().nullable().optional(),
+  period_ends_at: z.string().trim().nullable().optional(),
+  name: z.string().trim().min(1).max(60).optional(),
+  custom_domain: z.string().trim().toLowerCase().nullable().optional(),
+});
+
+export const extendTrialSchema = z.object({
+  days: z.number().int().min(1).max(90),
+});
+
+export const adminPlanUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(60).optional(),
+  price_month: z.number().int().min(0).max(1000000).optional(),
+  price_year: z.number().int().min(0).max(10000000).optional(),
+  staff_max: z.number().int().min(0).max(100000).optional(),
+  photo_max: z.number().int().min(0).max(1000).optional(),
+  video_max: z.number().int().min(0).max(1000).optional(),
+  zone_max: z.number().int().min(0).max(100000).optional(),
+  custom_domain: boolInt.optional(),
+  staff_portal: boolInt.optional(),
+  languages: z
+    .string()
+    .trim()
+    .regex(/^(zh|en|ms)(,(zh|en|ms))*$/, 'invalid_lang')
+    .optional(),
+});
+
+export const leadUpdateSchema = z.object({
+  status: z.enum(LEAD_STATUSES),
+});
+
+export const domainSchema = z.object({
+  custom_domain: z.string().trim().toLowerCase().min(4).max(253),
 });
