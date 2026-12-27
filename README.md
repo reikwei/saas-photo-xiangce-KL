@@ -27,6 +27,7 @@
 │  ├─ 0003_telegram.sql # M2 追加：telegram_chats
 │  ├─ 0004_m3.sql       # M3：invoices.cycle、tenants.custom_hostname_id / custom_hostname_status
 │  ├─ 0005_telegram_bindings.sql # M3 追加：telegram_bindings（平台 + 商家绑定）
+│  ├─ 0009_platform_settings.sql # 平台级配置（总控 Basic Auth 门禁）
 │  └─ seed.sql          # 演示租户 tn_demo（可重复执行）
 ├─ scripts/
 │  ├─ assemble-dist.mjs # 合并前端产物到根 dist/（缺失时写占位页）
@@ -126,7 +127,7 @@ npm run dev:api:notoken
 npm run smoke:m2
 ```
 
-`scripts/smoke-m2.mjs` 会在 `127.0.0.1:8799` 启动本地 mock Cloudflare API（校验 `Authorization: Bearer smoke-token`、zone id、pattern/script；pattern 含 `fail` 返回 403；重复 pattern 返回错误码 10020），覆盖：`check-slug`（合法 / 保留词 / 太短 / 太长 / 非法字符 / 连字符 / 已占用 / 限流）、注册校验失败（字段错误码）、注册成功（tenant / owner / 默认分区 A区 / shop_settings / channels / audit 落库、自动登录 Cookie、`/api/auth/me`、`/api/app/*`、公开相册、mock CF 路由）、自动生成 slug、重复 slug/email 409、注册限流（5 次/小时）、CF 路由失败不阻塞注册、平台管理员登录与权限（非 platform 403）、stats、租户列表搜索/筛选/分页、详情、PATCH 套餐/状态/日期/名称/域名、suspend → 公开 403 suspended → resume → 200、extend-trial（含 suspended 试用恢复 trial）、impersonate → Cookie → `/me impersonated:true` → `/api/app/*` 读写 → logout、provision-route（mock 成功→active / 已存在 10020→active / 失败→failed / 无 token→pending）、plans GET/PATCH、leads GET/PATCH、audit 列表与筛选、`/admin` `/admin/*` `/signup` SPA shell。结束时自动清理测试租户/线索/审计并恢复套餐配置。
+`scripts/smoke-m2.mjs` 会在 `127.0.0.1:8799` 启动本地 mock Cloudflare API（校验 `Authorization: Bearer smoke-token`、zone id、pattern/script；pattern 含 `fail` 返回 403；重复 pattern 返回错误码 10020），覆盖：`check-slug`（合法 / 保留词 / 太短 / 太长 / 非法字符 / 连字符 / 已占用 / 限流）、注册校验失败（字段错误码）、注册成功（tenant / owner / 默认分区 A区 / shop_settings / channels / audit 落库、自动登录 Cookie、`/api/auth/me`、`/api/app/*`、公开相册、mock CF 路由）、自动生成 slug、重复 slug/email 409、注册限流（5 次/小时）、CF 路由失败不阻塞注册、平台管理员登录与权限（非 platform 403）、stats、租户列表搜索/筛选/分页、详情、PATCH 套餐/状态/日期/名称/域名、suspend → 公开 403 suspended → resume → 200、extend-trial（含 suspended 试用恢复 trial）、impersonate → Cookie → `/me impersonated:true` → `/api/app/*` 读写 → logout、provision-route（mock 成功→active / 已存在 10020→active / 失败→failed / 无 token→pending）、plans GET/PATCH、leads GET/PATCH、audit 列表与筛选、系统配置（Basic Auth 默认未配置不拦截、校验、保存账号密码、留空密码不覆盖、开启后无凭据/错误凭据 401 且带 `WWW-Authenticate`、正确凭据 200、`/api/auth/me` 与 `/app/` 不受影响、审计不含密码、非生产关闭开关不拦截、清理恢复）、`/admin` `/admin/*` `/signup` SPA shell。结束时自动清理测试租户/线索/审计/平台配置并恢复套餐配置。
 
 ### Telegram 通知 smoke（独立端口 18895/18896 + `.wrangler/state-tg`）
 
@@ -179,6 +180,17 @@ npm run smoke:m3
 - 登录：与商家后台共用 `POST /api/auth/login`（平台管理员 `admin@klalbum.my`，`role=platform`，`tenant/plan` 为 `null`）。
 - API：`/api/admin/*`（需 platform 角色，非 platform `403 forbidden`，所有写操作写 `audit_logs`）：`stats`、`tenants`（列表/详情/PATCH/suspend/resume/extend-trial/impersonate/provision-route/domain）、`plans`、`leads`、`audit`。详见 [docs/api.md](docs/api.md) §6。
 - 代登录：`POST /api/admin/tenants/:id/impersonate` 为租户 owner 创建带 `impersonatedBy` 的 session 并写 Cookie；`GET /api/auth/me` 返回 `impersonated: true` 与 `impersonated_by`；`POST /api/auth/logout` 清 KV + Cookie。
+
+### 总控「系统配置」与 Basic Auth 后台门禁
+
+- 页面：总控后台「审计日志」下方「系统配置」（`/admin/system`），配置 `GET/PATCH /api/admin/system-config`。
+- 规则：先配置访问账号（3–32 位字母数字 `._-`）和访问密码（8–64 位）并保存，再开启「开启 Basic Auth」；密码留空表示不修改已保存密码；首次开启前必须先设密码（否则 `400 password_required`）。
+- 生效：配置存于 `platform_settings`（`basic_auth_username` / `basic_auth_password_hash` / `basic_auth_enabled`）。**生产环境只要已存账号密码即强制开启**（忽略开关关闭）；本地 `wrangler dev` 由开关控制。生效时 `/admin`、`/admin/*`、`/api/admin`、`/api/admin/*` 需 `Authorization: Basic`，否则 401 + `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`；`/api/auth/*`、`/api/telegram/webhook`、`/app/*` 不受影响。用于阻断蜘蛛等对 `/admin/` 的访问。
+- **忘记 Basic Auth 密码时恢复**（删除配置后重新在总控「系统配置」页设置）：
+  ```bash
+  npx wrangler --profile account-b d1 execute kl-album --remote --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"
+  ```
+  本地：`npx wrangler d1 execute kl-album --local --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"`。
 
 ## M3 后端功能（Cron / 计费 / 线索 / 自定义域名 / Telegram 绑定 / 账号）
 

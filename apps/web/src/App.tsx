@@ -24,6 +24,7 @@ import { AdminTenantDetailPage } from './pages/admin/AdminTenantDetail';
 import { AdminPlansPage } from './pages/admin/AdminPlans';
 import { AdminLeadsPage } from './pages/admin/AdminLeads';
 import { AdminAuditPage } from './pages/admin/AdminAudit';
+import { AdminSystemPage } from './pages/admin/AdminSystem';
 import { AdminTelegramPage } from './pages/admin/AdminTelegram';
 import { AdminInvoicesPage } from './pages/admin/AdminInvoices';
 import { AdminAccountPage } from './pages/admin/AdminAccount';
@@ -165,6 +166,7 @@ function AdminRoutes() {
           <Route path="plans" element={<AdminPlansPage />} />
           <Route path="leads" element={<AdminLeadsPage />} />
           <Route path="audit" element={<AdminAuditPage />} />
+          <Route path="system" element={<AdminSystemPage />} />
           <Route path="telegram" element={<AdminTelegramPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

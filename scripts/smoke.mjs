@@ -237,11 +237,11 @@ async function main() {
     const gate2 = await req('GET', '/api/public/demo/gate');
     eq('解锁后 gate locked=false', gate2.json?.locked, false);
 
-    // 连续 3 次错误 → 锁定 1 小时
+    // 连续 3 次错误 → 锁定 10 分钟
     await req('POST', '/api/public/demo/unlock', { body: { password: '0001' } });
     await req('POST', '/api/public/demo/unlock', { body: { password: '0002' } });
     const third = await req('POST', '/api/public/demo/unlock', { body: { password: '0003' } });
-    eq('第 3 次错误 → 锁定', [third.status, third.json?.locked, third.json?.retry_after], [403, true, 3600]);
+    eq('第 3 次错误 → 锁定', [third.status, third.json?.locked, third.json?.retry_after], [403, true, 600]);
     const lockedTry = await req('POST', '/api/public/demo/unlock', { body: { password: '1234' } });
     eq('锁定期间正确密码也拒绝', [lockedTry.status, lockedTry.json?.locked], [403, true]);
     const gateLocked = await req('GET', '/api/public/demo/gate', { cookie: 'x=1' });

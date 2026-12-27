@@ -11,11 +11,16 @@ import { mediaRoutes } from './routes/media';
 import { leadsRoutes } from './routes/leads';
 import { securityHeaders } from './middleware/security';
 import { csrfProtection } from './middleware/csrf';
+import { basicAuthProtection } from './middleware/basicAuth';
 import { runScheduled } from './lib/cron';
 
 const app = new Hono<AppEnv>();
 
 app.use('*', securityHeaders);
+app.use('/admin', basicAuthProtection);
+app.use('/admin/*', basicAuthProtection);
+app.use('/api/admin', basicAuthProtection);
+app.use('/api/admin/*', basicAuthProtection);
 app.use('/api/*', csrfProtection);
 
 app.route('/api/public', publicRoutes);

@@ -276,6 +276,17 @@ export interface AdminPlanListResponse {
   items: Plan[];
 }
 
+export interface AdminBasicAuthConfig {
+  enabled: boolean;
+  username: string;
+  has_password: boolean;
+  enforced: boolean;
+}
+
+export interface AdminSystemConfigResponse {
+  basic_auth: AdminBasicAuthConfig;
+}
+
 export interface ImpersonateResponse {
   ok: true;
   redirect: string;

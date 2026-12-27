@@ -45,7 +45,7 @@ async function loadPublicTenant(
 // ---------------------------------------------------------------- 相册访问密码门
 const GATE_COOKIE_TTL_SECONDS = 12 * 3600;
 const GATE_FAIL_LIMIT = 3;
-const GATE_LOCK_SECONDS = 3600;
+const GATE_LOCK_SECONDS = 600;
 const GATE_DEFAULT_PASSWORD = '1234';
 
 function gateCookieName(slug: string): string {

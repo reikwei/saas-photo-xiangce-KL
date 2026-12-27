@@ -1,0 +1,65 @@
+import type { Env } from '../env';
+import { isProductionEnv } from './env';
+
+export const BASIC_AUTH_USERNAME_KEY = 'basic_auth_username';
+export const BASIC_AUTH_PASSWORD_HASH_KEY = 'basic_auth_password_hash';
+export const BASIC_AUTH_ENABLED_KEY = 'basic_auth_enabled';
+
+export interface BasicAuthSettings {
+  username: string;
+  passwordHash: string;
+  enabled: boolean;
+}
+
+export interface BasicAuthStatus {
+  enabled: boolean;
+  username: string;
+  has_password: boolean;
+  enforced: boolean;
+}
+
+export async function loadBasicAuthSettings(env: Env): Promise<BasicAuthSettings> {
+  try {
+    const rows = await env.DB.prepare(
+      "SELECT key, value FROM platform_settings WHERE key IN (?, ?, ?)",
+    )
+      .bind(BASIC_AUTH_USERNAME_KEY, BASIC_AUTH_PASSWORD_HASH_KEY, BASIC_AUTH_ENABLED_KEY)
+      .all<{ key: string; value: string }>();
+    const map = new Map<string, string>();
+    for (const row of rows.results ?? []) map.set(row.key, row.value);
+    return {
+      username: (map.get(BASIC_AUTH_USERNAME_KEY) ?? '').trim(),
+      passwordHash: (map.get(BASIC_AUTH_PASSWORD_HASH_KEY) ?? '').trim(),
+      enabled: map.get(BASIC_AUTH_ENABLED_KEY) === '1',
+    };
+  } catch {
+    return { username: '', passwordHash: '', enabled: false };
+  }
+}
+
+export function isBasicAuthEnforced(settings: BasicAuthSettings, env: Env, hostname: string): boolean {
+  if (!settings.username || !settings.passwordHash) return false;
+  return settings.enabled || isProductionEnv(env, hostname);
+}
+
+export function toBasicAuthStatus(
+  settings: BasicAuthSettings,
+  env: Env,
+  hostname: string,
+): BasicAuthStatus {
+  return {
+    enabled: settings.enabled,
+    username: settings.username,
+    has_password: Boolean(settings.passwordHash),
+    enforced: isBasicAuthEnforced(settings, env, hostname),
+  };
+}
+
+export async function savePlatformSetting(env: Env, key: string, value: string): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO platform_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+  )
+    .bind(key, value)
+    .run();
+}

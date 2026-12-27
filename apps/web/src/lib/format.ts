@@ -157,6 +157,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'telegram.setup': '设置 Webhook',
   'telegram.test': '发送测试消息',
   'telegram.chat_delete': '删除订阅 chat',
+  'system_config.update': '更新系统配置',
 };
 
 export function toDateTimeInput(value: string | null | undefined): string {

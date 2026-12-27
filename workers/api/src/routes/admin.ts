@@ -7,6 +7,7 @@ import {
   LEAD_STATUSES,
   TENANT_STATUSES,
   adminPlanUpdateSchema,
+  adminSystemConfigUpdateSchema,
   adminTenantUpdateSchema,
   domainSchema,
   extendTrialSchema,
@@ -26,6 +27,7 @@ import {
   type AdminLeadListResponse,
   type AdminPlanListResponse,
   type AdminStatsResponse,
+  type AdminSystemConfigResponse,
   type AdminTenantDetailResponse,
   type AdminTenantListItem,
   type AdminTenantListResponse,
@@ -55,6 +57,15 @@ import {
   provisionTenantRoute,
 } from '../lib/cf';
 import { loadPlan } from '../lib/plans';
+import { hashPassword } from '../lib/password';
+import {
+  BASIC_AUTH_ENABLED_KEY,
+  BASIC_AUTH_PASSWORD_HASH_KEY,
+  BASIC_AUTH_USERNAME_KEY,
+  loadBasicAuthSettings,
+  savePlatformSetting,
+  toBasicAuthStatus,
+} from '../lib/systemConfig';
 import { addMonthsClamped, addYearsClamped } from '../lib/time';
 import {
   callTelegramApi,
@@ -1052,6 +1063,78 @@ adminRoutes.get('/audit', async (c) => {
     total,
     page,
     page_size: ADMIN_AUDIT_PAGE_SIZE,
+  };
+  return c.json(body);
+});
+
+const BASIC_AUTH_USERNAME_RE = /^[A-Za-z0-9._-]{3,32}$/;
+
+adminRoutes.get('/system-config', async (c) => {
+  const settings = await loadBasicAuthSettings(c.env);
+  const hostname = new URL(c.req.url).hostname.toLowerCase();
+  const body: AdminSystemConfigResponse = {
+    basic_auth: toBasicAuthStatus(settings, c.env, hostname),
+  };
+  return c.json(body);
+});
+
+adminRoutes.patch('/system-config', async (c) => {
+  const admin = c.get('user');
+  const parsed = await parseJson(c, adminSystemConfigUpdateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  const issues: Array<{ path: string; message: string }> = [];
+  const usernameInput = input.username !== undefined ? input.username.trim() : '';
+  const passwordInput = input.password ?? '';
+  if (usernameInput && !BASIC_AUTH_USERNAME_RE.test(usernameInput)) {
+    issues.push({ path: 'username', message: 'invalid_username' });
+  }
+  if (passwordInput && (passwordInput.length < 8 || passwordInput.length > 64)) {
+    issues.push({ path: 'password', message: 'invalid_password' });
+  }
+  if (issues.length > 0) return invalid(c, issues);
+
+  const existing = await loadBasicAuthSettings(c.env);
+  const nextUsername = usernameInput || existing.username;
+  const nextPasswordHash = passwordInput ? await hashPassword(passwordInput) : existing.passwordHash;
+  const nextEnabled = input.enabled !== undefined ? input.enabled : existing.enabled;
+
+  if (nextEnabled) {
+    if (!nextPasswordHash) return c.json({ error: 'password_required' }, 400);
+    if (!nextUsername) return c.json({ error: 'username_required' }, 400);
+  }
+
+  const changed: string[] = [];
+  if (input.enabled !== undefined && input.enabled !== existing.enabled) changed.push('enabled');
+  if (usernameInput && usernameInput !== existing.username) changed.push('username');
+  if (passwordInput) changed.push('password');
+
+  if (changed.includes('enabled')) {
+    await savePlatformSetting(c.env, BASIC_AUTH_ENABLED_KEY, nextEnabled ? '1' : '0');
+  }
+  if (changed.includes('username')) {
+    await savePlatformSetting(c.env, BASIC_AUTH_USERNAME_KEY, nextUsername);
+  }
+  if (changed.includes('password')) {
+    await savePlatformSetting(c.env, BASIC_AUTH_PASSWORD_HASH_KEY, nextPasswordHash);
+  }
+
+  await writeAudit(c.env, {
+    tenantId: null,
+    userId: admin.id,
+    action: 'system_config.update',
+    target: 'system_config:basic_auth',
+    detail: { changed },
+  });
+
+  const hostname = new URL(c.req.url).hostname.toLowerCase();
+  const body: AdminSystemConfigResponse = {
+    basic_auth: toBasicAuthStatus(
+      { username: nextUsername, passwordHash: nextPasswordHash, enabled: nextEnabled },
+      c.env,
+      hostname,
+    ),
   };
   return c.json(body);
 });

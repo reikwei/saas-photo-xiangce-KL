@@ -177,6 +177,12 @@ export const appTelegramBindSchema = z.object({
     .refine((value) => /^\d+$/.test(value), 'invalid_chat_id'),
 });
 
+export const adminSystemConfigUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  username: z.string().trim().max(64).optional(),
+  password: z.string().max(200).optional(),
+});
+
 export const accountUpdateSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   email: emailSchema.optional(),

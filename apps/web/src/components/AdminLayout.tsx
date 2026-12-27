@@ -29,6 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/plans', label: '套餐配置', icon: <PackageIcon className="h-4.5 w-4.5" /> },
   { to: '/leads', label: '官网线索', icon: <InboxIcon className="h-4.5 w-4.5" /> },
   { to: '/audit', label: '审计日志', icon: <ClipboardIcon className="h-4.5 w-4.5" /> },
+  { to: '/system', label: '系统配置', icon: <SettingsIcon className="h-4.5 w-4.5" /> },
   { to: '/telegram', label: 'Telegram 通知', icon: <TelegramIcon className="h-4.5 w-4.5" /> },
 ];
 
@@ -41,6 +42,7 @@ function pageTitle(pathname: string): string {
   if (pathname === '/plans') return '套餐配置';
   if (pathname === '/leads') return '官网线索';
   if (pathname === '/audit') return '审计日志';
+  if (pathname === '/system') return '系统配置';
   if (pathname === '/telegram') return 'Telegram 通知';
   return '总控后台';
 }

@@ -54,7 +54,7 @@ const zh = {
   gateSub: '请输入访问密码',
   gateError: '密码错误',
   gateNetwork: '网络连接失败，请重试',
-  gateRetry: '{time} 后再试',
+  gateRetry: '你暂时不能输入密码，请 {time} 后再试',
   gateTitleSuffix: '相册',
 };
 
@@ -114,7 +114,7 @@ const en: Dict = {
   gateSub: 'Enter access password',
   gateError: 'Wrong password',
   gateNetwork: 'Connection failed, please try again',
-  gateRetry: 'Try again in {time}',
+  gateRetry: "You can't enter the password right now, please try again in {time}",
   gateTitleSuffix: '',
 };
 
@@ -172,7 +172,7 @@ const ms: Dict = {
   gateSub: 'Masukkan kata laluan akses',
   gateError: 'Kata laluan salah',
   gateNetwork: 'Sambungan gagal, sila cuba lagi',
-  gateRetry: 'Cuba lagi dalam {time}',
+  gateRetry: 'Anda tidak boleh memasukkan kata laluan buat masa ini, cuba lagi dalam {time}',
   gateTitleSuffix: '',
 };
 

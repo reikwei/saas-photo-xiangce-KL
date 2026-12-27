@@ -12,6 +12,7 @@
   - `400 { error: "invalid_request", issues?: [{ path, message }] }` 请求体/参数校验失败（M1 接口与 `/api/admin/*`）
   - `400 { error: "validation_failed", fields: { ... } }` 注册校验失败（`POST /api/signup`，字段级错误码见 §5）
   - `401 { error: "unauthorized" }` 未登录或 session 失效（`/api/auth/me`、`/api/app/*`、`/api/admin/*`）
+  - `401 { error: "basic_auth_required" }` 总控后台 Basic Auth 门禁生效时缺少/错误的 `Authorization: Basic` 凭据（`/api/admin/*`；`/admin` HTML 返回 401 文本，均带 `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`）
   - `401 { error: "invalid_credentials" }` 登录邮箱或密码错误
   - `403 { error: "forbidden" }` 角色无权限（`/api/app/*` 仅 `owner` / `frontdesk`；团队写操作与续费仅 `owner`；`/api/admin/*` 仅 `platform`）
   - `403 { error: "account_disabled" }` 账号被禁用（`users.active = 0`）
@@ -22,6 +23,7 @@
   - `404 { error: "owner_not_found" }` 代登录时该租户没有可用的 `owner` 账号
   - `409 { error: "code_exists" }` 技师编号重复；`409 { error: "email_exists" }` 邮箱已存在
   - `400 { error: "telegram_not_configured" }` 未配置 `TELEGRAM_TZ_BOT_KEY` 时调用 `POST /api/admin/telegram/setup`
+  - `400 { error: "password_required" }` 开启 Basic Auth 时尚未保存密码且本次未传 `password`；`400 { error: "username_required" }` 开启时尚未保存账号
   - `409 { error: "email_taken" }` 注册邮箱已被占用；`409 { error: "slug_taken" }` 注册 slug 已被占用；`409 { error: "domain_taken" }` 自定义域名已被其他租户占用
   - `409 { error: "invalid_state" }` 发票不是 `unpaid` 时调用 `mark-paid` / `void`
   - `400 { error: "wrong_password" }` `PATCH /api/auth/account` 的 `current_password` 校验失败（不用 401，避免前端误判为登录失效）
@@ -62,7 +64,7 @@
 Body：`{ "password": "1234" }`
 
 - **200**：`{ "ok": true }`，并设置 Cookie `kl_gate_<slug>=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`（12 小时，KV 存 `gate:<slug>:<token>`）。
-- **403**：`{ "ok": false, "error": "密码错误" }`；同一 IP 连续输错 3 次后锁定 1 小时：`{ "ok": false, "locked": true, "retry_after": 3600, "error": "密码错误次数过多，请稍后再试" }`（锁定期间即使密码正确也返回 403）。
+- **403**：`{ "ok": false, "error": "密码错误" }`；同一 IP 连续输错 3 次后锁定 10 分钟：`{ "ok": false, "locked": true, "retry_after": 600, "error": "密码错误次数过多，请稍后再试" }`（锁定期间即使密码正确也返回 403；锁按 IP+slug 维度，KV key `gatelock:<slug>:<ip>`，TTL 600 秒；不做全店维度节流）。
 - 错误：`404 not_found`；`403 suspended`。
 
 #### 未解锁时的公开接口
@@ -876,6 +878,9 @@ Body：`{ "password": "1234" }`
 所有 `/api/admin/*` 接口：
 
 - 需要有效 session Cookie，且 `role = "platform"`；未登录 `401 unauthorized`，非 platform（含 owner/frontdesk/staff 与代登录 session）`403 forbidden`。
+- **Basic Auth 后台门禁**（`workers/api/src/middleware/basicAuth.ts`）：配置存于 `platform_settings`（`basic_auth_username` / `basic_auth_password_hash` / `basic_auth_enabled`，migration `0009_platform_settings.sql`）。当已保存账号+密码且（`basic_auth_enabled = '1'` 或生产环境）时，对 `/admin`、`/admin/*`、`/api/admin`、`/api/admin/*` 校验 `Authorization: Basic`（用户名常量时间比较 + PBKDF2 校验密码）；不通过返回 `401` + `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`（`/api/*` 返回 JSON `{ "error": "basic_auth_required" }`，`/admin` 返回 401 文本）。生产环境判定与 CSRF 一致：`ENVIRONMENT ?? (localhost/127.0.0.1 ? 'development' : 'production')`，线上 `p.welotg.com` 即生产（只要已存账号密码即强制开启，忽略开关关闭）；本地 `wrangler dev` 由开关控制。`/api/auth/*`、`/api/telegram/webhook`、`/app/*` 不受影响。保存配置后立即生效（不做配置缓存）。
+- **忘记 Basic Auth 密码的恢复命令**（删除配置后重新在总控「系统配置」页设置）：
+  `npx wrangler --profile account-b d1 execute kl-album --remote --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"`
 - 所有写操作写 `audit_logs`：`user_id` 为平台管理员 id，`tenant_id` 为被操作租户或 `NULL`（套餐/线索），`detail` 为 JSON 字符串（通常为 `{ "changes": { "<字段>": { "from": ..., "to": ... } } }`）。
 - 校验错误统一 `400 { error: "invalid_request", issues: [{ path, message }] }`（与 M1 一致）。
 - 分页：`page` 非法（< 1 或非数字）按 1 处理。
@@ -1162,6 +1167,25 @@ Body：`{ "password": "1234" }`
 
 - `tenant_name` / `user_email` 通过 LEFT JOIN 得到（租户/用户已删除时为 `null`）。
 
+### GET `/api/admin/system-config`
+
+返回总控后台 Basic Auth 配置状态（绝不返回密码或哈希）。
+
+**200**：`{ "basic_auth": { "enabled": false, "username": "", "has_password": false, "enforced": false } }`
+
+- `enabled`：保存的开关值；`username`：已保存账号（未配置为空串）；`has_password`：是否已保存密码哈希；`enforced`：当前是否实际拦截 = 已存账号+密码 且（`enabled` 或生产环境）。
+
+### PATCH `/api/admin/system-config`
+
+Body：`{ "enabled"?: boolean, "username"?: string, "password"?: string }`
+
+- `username`：3–32 位字母、数字或 `._-`；留空/不传表示不修改已保存账号。
+- `password`：8–64 位；留空/不传表示不修改已保存密码（首次开启前必须先设密码）。
+- 开启（`enabled: true`）时若没有已保存密码且本次未传密码 → `400 { "error": "password_required" }`；没有已保存账号且本次未传账号 → `400 { "error": "username_required" }`。
+- 密码用 PBKDF2 哈希（`lib/password.ts` `hashPassword`）存 `platform_settings.basic_auth_password_hash`；写审计 `system_config.update`（`tenant_id = NULL`，`target = "system_config:basic_auth"`，`detail = { "changed": ["enabled","username","password"] }`，只记改了哪些字段，绝不记密码/哈希）。
+- **200**：返回与 GET 相同结构的 `{ basic_auth }`（保存后立即生效）。
+- 错误：`400 invalid_request`（`issues` 定位 `username` / `password`）；`400 password_required` / `username_required`。
+
 ---
 
 ## 7. Telegram 通知机器人（M2 追加，M3 改为绑定表）
@@ -1352,6 +1376,7 @@ Telegram Bot API webhook 入口，无需登录。
 24. **M3 账号自助修改**：总控左下角/商家后台账号设置可调 `PATCH /api/auth/account`（`{ name?, email?, current_password, new_password? }`）；`current_password` 必填，错误返回 `400 wrong_password`（不要按 401 处理跳登录）；改邮箱重复 `409 email_taken`；改密码后当前 session 保持有效；成功返回 `{ user }`，前端更新本地用户信息。
 25. **M3 总控 Telegram 页**：`GET /api/admin/telegram` 的 `chats` 现为平台绑定（含 `status` / `fail_count` / `last_error` / `last_ok_at` / `unbound_at`）；`unbound` 的绑定可展示为「已解绑/发送失败」并允许删除；`DELETE /api/admin/telegram/chats/:chatId` 只删平台绑定。
 26. **M3 Cron 通知文案**：到期提醒 `⏰ 到期提醒：...`、自动停用 `⛔ 已自动停用：...`、新线索 `📩 新线索：...`；商家绑定的 Telegram 会收到本店到期提醒/自动停用/新举报，平台绑定收到全部平台通知。
+27. **总控「系统配置」页（`/admin/system`）**：导航位于「审计日志」下方；调用 `GET/PATCH /api/admin/system-config` 配置 Basic Auth 门禁。保存账号密码后需再开启开关；生产环境只要已存账号密码即强制生效（忽略开关关闭）。开启后浏览器访问 `/admin` 与 `/api/admin/*` 会弹出 Basic Auth 登录框（同源同 realm 自动携带凭据）。
 
 ---
 

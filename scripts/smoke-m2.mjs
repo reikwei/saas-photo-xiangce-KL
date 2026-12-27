@@ -334,9 +334,10 @@ function cleanup() {
       dbRun('DELETE FROM tenants WHERE id = ?', id);
     }
     for (const id of createdLeadIds) dbRun('DELETE FROM leads WHERE id = ?', id);
+    dbRun("DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'");
     if (runStartSql) {
       dbRun(
-        "DELETE FROM audit_logs WHERE tenant_id IS NULL AND (target LIKE 'lead:%' OR target = 'plan:basic') AND created_at >= ?",
+        "DELETE FROM audit_logs WHERE tenant_id IS NULL AND (target LIKE 'lead:%' OR target = 'plan:basic' OR action = 'system_config.update') AND created_at >= ?",
         runStartSql,
       );
     }
@@ -1216,6 +1217,165 @@ async function main() {
     check('audit 按 action=tenant.signup', signupAudit.json?.items?.some((a) => a.tenant_id === tenant1Id));
     const page2 = await req('GET', '/api/admin/audit?page=2', { cookie: adminCookie });
     eq('audit page=2', page2.json?.page, 2);
+  }
+
+  // ---------------------------------------------------------------- 系统配置（Basic Auth 后台门禁）
+  section('系统配置（Basic Auth 后台门禁）');
+  {
+    dbRun("DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'");
+    const initial = await req('GET', '/api/admin/system-config', { cookie: adminCookie });
+    eq(
+      'system-config 默认未配置',
+      [
+        initial.status,
+        initial.json?.basic_auth?.enabled,
+        initial.json?.basic_auth?.username,
+        initial.json?.basic_auth?.has_password,
+        initial.json?.basic_auth?.enforced,
+      ],
+      [200, false, '', false, false],
+    );
+    const adminHtmlNoAuth = await req('GET', '/admin');
+    eq('/admin 未配置不拦截', adminHtmlNoAuth.status, 200);
+
+    const badUser = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { username: 'ab' },
+    });
+    eq('username 太短 400', [badUser.status, badUser.json?.error], [400, 'invalid_request']);
+    const badPass = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { password: 'short' },
+    });
+    eq('password 太短 400', [badPass.status, badPass.json?.error], [400, 'invalid_request']);
+    const enableNoPass = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { enabled: true },
+    });
+    eq('开启但无密码 400 password_required', [enableNoPass.status, enableNoPass.json?.error], [400, 'password_required']);
+
+    const saved = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { username: 'gate.admin', password: 'GatePass123' },
+    });
+    eq(
+      '保存账号密码（未开启）',
+      [
+        saved.status,
+        saved.json?.basic_auth?.username,
+        saved.json?.basic_auth?.has_password,
+        saved.json?.basic_auth?.enabled,
+        saved.json?.basic_auth?.enforced,
+      ],
+      [200, 'gate.admin', true, false, false],
+    );
+    check(
+      '响应不含密码/哈希',
+      !JSON.stringify(saved.json).includes('GatePass123') && !JSON.stringify(saved.json).includes('pbkdf2'),
+    );
+    const hashRow = dbGet("SELECT value FROM platform_settings WHERE key = 'basic_auth_password_hash'");
+    check(
+      '密码以哈希保存',
+      Boolean(hashRow?.value?.startsWith('pbkdf2$')) && !String(hashRow?.value).includes('GatePass123'),
+    );
+
+    const rename = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { username: 'gate.admin2', password: '' },
+    });
+    eq(
+      '留空密码不覆盖旧密码',
+      [rename.status, rename.json?.basic_auth?.username, rename.json?.basic_auth?.has_password],
+      [200, 'gate.admin2', true],
+    );
+    const hashAfter = dbGet("SELECT value FROM platform_settings WHERE key = 'basic_auth_password_hash'");
+    eq('密码哈希未变', hashAfter?.value, hashRow?.value);
+
+    const enabled = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { enabled: true },
+    });
+    eq(
+      '开启 Basic Auth',
+      [enabled.status, enabled.json?.basic_auth?.enabled, enabled.json?.basic_auth?.enforced],
+      [200, true, true],
+    );
+
+    const noAuthApi = await req('GET', '/api/admin/stats');
+    eq('无 Basic 凭据 /api/admin 401', [noAuthApi.status, noAuthApi.json?.error], [401, 'basic_auth_required']);
+    check(
+      '401 带 WWW-Authenticate',
+      (noAuthApi.headers.get('www-authenticate') ?? '').includes('Basic realm="Sakura Album Admin"'),
+      noAuthApi.headers.get('www-authenticate') ?? '',
+    );
+    const noAuthHtml = await req('GET', '/admin');
+    eq('无 Basic 凭据 /admin 401', noAuthHtml.status, 401);
+    check('/admin 401 文本', /text\/plain/.test(noAuthHtml.headers.get('content-type') ?? ''));
+
+    const wrongPassAuth = `Basic ${Buffer.from('gate.admin2:wrongpass').toString('base64')}`;
+    const wrongPass = await req('GET', '/api/admin/stats', {
+      cookie: adminCookie,
+      headers: { Authorization: wrongPassAuth },
+    });
+    eq('错误密码 Basic 凭据 401', [wrongPass.status, wrongPass.json?.error], [401, 'basic_auth_required']);
+    const wrongUserAuth = `Basic ${Buffer.from('nobody:GatePass123').toString('base64')}`;
+    const wrongUser = await req('GET', '/api/admin/stats', {
+      cookie: adminCookie,
+      headers: { Authorization: wrongUserAuth },
+    });
+    eq('错误用户名 Basic 凭据 401', wrongUser.status, 401);
+
+    const goodAuth = `Basic ${Buffer.from('gate.admin2:GatePass123').toString('base64')}`;
+    const okApi = await req('GET', '/api/admin/stats', {
+      cookie: adminCookie,
+      headers: { Authorization: goodAuth },
+    });
+    eq('正确 Basic 凭据 /api/admin 200', okApi.status, 200);
+    const okHtml = await req('GET', '/admin', { headers: { Authorization: goodAuth } });
+    eq('正确 Basic 凭据 /admin 200', [okHtml.status, /text\/html/.test(okHtml.headers.get('content-type') ?? '')], [200, true]);
+    const me = await req('GET', '/api/auth/me', { cookie: adminCookie });
+    eq('/api/auth/me 不受 Basic 影响', me.status, 200);
+    const appHtml = await req('GET', '/app/');
+    eq('/app/ 不受 Basic 影响', appHtml.status, 200);
+
+    const audits = dbAll(
+      "SELECT * FROM audit_logs WHERE action = 'system_config.update' ORDER BY created_at ASC, id ASC",
+    );
+    check(
+      'audit system_config.update',
+      audits.length >= 3 && audits.every((a) => a.tenant_id === null && a.user_id === adminId),
+    );
+    check(
+      'audit 只记字段名',
+      audits.some((a) => a.detail.includes('username')) &&
+        audits.some((a) => a.detail.includes('password')) &&
+        audits.some((a) => a.detail.includes('enabled')),
+    );
+    check(
+      'audit 不含密码/哈希',
+      audits.every((a) => !String(a.detail).includes('GatePass123') && !String(a.detail).includes('pbkdf2')),
+    );
+
+    const disabled = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      headers: { Authorization: goodAuth },
+      body: { enabled: false },
+    });
+    eq(
+      '关闭开关',
+      [disabled.status, disabled.json?.basic_auth?.enabled, disabled.json?.basic_auth?.enforced],
+      [200, false, false],
+    );
+    const afterDisable = await req('GET', '/api/admin/stats', { cookie: adminCookie });
+    eq('非生产关闭后不拦截', afterDisable.status, 200);
+
+    dbRun("DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'");
+    const cleared = await req('GET', '/api/admin/system-config', { cookie: adminCookie });
+    eq(
+      '清理后恢复未配置',
+      [cleared.json?.basic_auth?.username, cleared.json?.basic_auth?.has_password, cleared.json?.basic_auth?.enforced],
+      ['', false, false],
+    );
   }
 
   // ---------------------------------------------------------------- SPA shell
