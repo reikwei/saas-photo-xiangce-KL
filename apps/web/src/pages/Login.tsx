@@ -164,7 +164,7 @@ export function LoginPage() {
                 autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="owner@demo.kl"
+                placeholder="your@email.com"
                 className={inputClass}
               />
             </div>

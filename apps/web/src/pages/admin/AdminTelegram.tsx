@@ -27,6 +27,7 @@ import {
   PageHeader,
   Spinner,
 } from '../../components/UI';
+import { Pagination } from '../../components/AdminUI';
 
 function telegramErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -76,19 +77,21 @@ export function AdminTelegramPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const res = await api.get<AdminTelegramResponse>('/api/admin/telegram');
+      const res = await api.get<AdminTelegramResponse>(`/api/admin/telegram?page=${page}`);
       setData(res);
+      if (res.page !== page) setPage(res.page);
     } catch (err) {
       setError(telegramErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     void load();
@@ -143,7 +146,11 @@ export function AdminTelegramPage() {
     try {
       await api.delete(`/api/admin/telegram/chats/${encodeURIComponent(String(chat.chat_id))}`);
       toast.success(`已删除订阅 ${label}`);
-      await load(true);
+      if (data && data.chats.length <= 1 && page > 1) {
+        setPage(page - 1);
+      } else {
+        await load(true);
+      }
     } catch (err) {
       toast.error(telegramErrorMessage(err));
     } finally {
@@ -296,7 +303,7 @@ export function AdminTelegramPage() {
               <div>
                 <h2 className="text-sm font-semibold text-zinc-900">平台绑定 chat</h2>
                 <p className="mt-0.5 text-xs text-zinc-500">
-                  共 {data.chats.length} 个平台绑定（含已解绑）；在 Telegram 给机器人发送 /start 即可订阅，连续发送失败 3 次会自动解绑
+                  共 {data.total} 个平台绑定（含已解绑）；在 Telegram 给机器人发送 /start 即可订阅，连续发送失败 3 次会自动解绑
                 </p>
               </div>
             </div>
@@ -388,6 +395,9 @@ export function AdminTelegramPage() {
                 </table>
               </div>
             )}
+            {data.total > 0 ? (
+              <Pagination page={data.page} pageSize={data.page_size} total={data.total} onChange={setPage} />
+            ) : null}
           </Card>
 
           <UsageCard />

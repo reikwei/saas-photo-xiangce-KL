@@ -371,6 +371,10 @@ export interface AdminTelegramResponse {
   configured: boolean;
   webhook: TelegramWebhookInfo | null;
   chats: TelegramBinding[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
 }
 
 export interface AdminInvoiceListItem {

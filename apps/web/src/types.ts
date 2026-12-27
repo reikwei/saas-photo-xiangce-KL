@@ -305,6 +305,10 @@ export interface AdminTelegramResponse {
   configured: boolean;
   webhook: TelegramWebhook | null;
   chats: TelegramBinding[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
 }
 
 export interface TelegramSetupResponse {

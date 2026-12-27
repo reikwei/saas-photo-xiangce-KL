@@ -79,6 +79,18 @@ export function AuditDetail({ detail }: { detail: string | null }) {
   );
 }
 
+function paginationItems(current: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+  const items: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(totalPages - 1, current + 1);
+  if (start > 2) items.push('ellipsis');
+  for (let p = start; p <= end; p += 1) items.push(p);
+  if (end < totalPages - 1) items.push('ellipsis');
+  items.push(totalPages);
+  return items;
+}
+
 export function Pagination({
   page,
   pageSize,
@@ -92,12 +104,13 @@ export function Pagination({
 }) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   if (total <= pageSize && page <= 1) return null;
+  const items = paginationItems(page, totalPages);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 px-4 py-3 text-xs text-zinc-500 sm:px-5">
       <span>
         共 {total} 条 · 第 {page} / {totalPages} 页
       </span>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           data-testid="pagination-prev"
@@ -108,6 +121,30 @@ export function Pagination({
           <ChevronUpIcon className="h-3.5 w-3.5 -rotate-90" />
           上一页
         </button>
+        {items.map((item, idx) =>
+          item === 'ellipsis' ? (
+            <span key={`ellipsis-${idx}`} className="px-1 text-zinc-400">
+              …
+            </span>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              data-testid={`pagination-page-${item}`}
+              aria-current={item === page ? 'page' : undefined}
+              onClick={() => {
+                if (item !== page) onChange(item);
+              }}
+              className={`inline-flex h-7 min-w-7 items-center justify-center rounded-lg border px-2 font-medium tabular-nums transition ${
+                item === page
+                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50'
+              }`}
+            >
+              {item}
+            </button>
+          ),
+        )}
         <button
           type="button"
           data-testid="pagination-next"

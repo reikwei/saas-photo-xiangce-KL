@@ -927,10 +927,19 @@ adminRoutes.get('/telegram', async (c) => {
       };
     }
   }
+  const pageSize = 20;
+  const rawPage = Number(c.req.query('page') ?? '1');
   let chats: TelegramBinding[] = [];
+  let total = 0;
+  let page = 1;
+  let totalPages = 1;
   try {
     const rows = await listPlatformBindings(c.env);
-    chats = rows.map((row) => ({
+    total = rows.length;
+    totalPages = Math.max(1, Math.ceil(total / pageSize));
+    page = Math.min(Math.max(1, Number.isFinite(rawPage) ? Math.floor(rawPage) : 1), totalPages);
+    const start = (page - 1) * pageSize;
+    chats = rows.slice(start, start + pageSize).map((row) => ({
       chat_id: row.chat_id,
       username: row.username,
       first_name: row.first_name,
@@ -944,7 +953,15 @@ adminRoutes.get('/telegram', async (c) => {
   } catch (err) {
     console.error('[telegram] load chats failed:', err instanceof Error ? err.message : String(err));
   }
-  const body: AdminTelegramResponse = { configured, webhook, chats };
+  const body: AdminTelegramResponse = {
+    configured,
+    webhook,
+    chats,
+    page,
+    page_size: pageSize,
+    total,
+    total_pages: totalPages,
+  };
   return c.json(body);
 });
 
