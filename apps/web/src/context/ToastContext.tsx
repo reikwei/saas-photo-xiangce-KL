@@ -47,38 +47,42 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 z-[100] mx-auto flex w-full max-w-[480px] flex-col items-stretch gap-2 px-3 pt-[calc(4.25rem+env(safe-area-inset-top))] sm:inset-x-auto sm:left-auto sm:right-4 sm:top-4 sm:w-auto sm:max-w-none sm:items-end sm:px-0 sm:pt-4"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[100] mx-auto flex w-full max-w-[480px] flex-col items-stretch gap-2 px-3 pt-[calc(4.75rem+env(safe-area-inset-top))] sm:inset-x-auto sm:left-auto sm:right-4 sm:top-4 sm:w-auto sm:max-w-none sm:items-end sm:px-0 sm:pt-4"
         aria-live="polite"
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             role="status"
-            className={`pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm shadow-lg animate-slide-in-right ${
+            className={`pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-2xl border px-4 py-3.5 text-[15px] font-medium shadow-xl animate-slide-in-right ${
               t.kind === 'success'
-                ? 'border-emerald-200 bg-white text-emerald-900'
+                ? 'border-red-700 bg-red-600 text-white shadow-red-900/25'
                 : t.kind === 'error'
                   ? 'border-red-200 bg-white text-red-900'
                   : 'border-zinc-200 bg-white text-zinc-800'
             }`}
           >
-            <span className="mt-0.5 shrink-0">
+            <span className="shrink-0">
               {t.kind === 'success' ? (
-                <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600" />
+                <CheckCircle2 className="h-5.5 w-5.5 text-white" />
               ) : t.kind === 'error' ? (
-                <AlertCircle className="h-4.5 w-4.5 text-red-600" />
+                <AlertCircle className="h-5 w-5 text-red-600" />
               ) : (
-                <Info className="h-4.5 w-4.5 text-sky-600" />
+                <Info className="h-5 w-5 text-sky-600" />
               )}
             </span>
-            <span className="flex-1 leading-5 break-words">{t.message}</span>
+            <span className="flex-1 leading-6 break-words">{t.message}</span>
             <button
               type="button"
               onClick={() => remove(t.id)}
-              className="shrink-0 rounded-md p-0.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+              className={`shrink-0 rounded-md p-0.5 transition ${
+                t.kind === 'success'
+                  ? 'text-white/80 hover:bg-white/15 hover:text-white'
+                  : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700'
+              }`}
               aria-label="关闭提示"
             >
-              <XIcon className="h-4 w-4" />
+              <XIcon className="h-4.5 w-4.5" />
             </button>
           </div>
         ))}

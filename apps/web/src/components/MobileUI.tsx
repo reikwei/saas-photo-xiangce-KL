@@ -106,7 +106,7 @@ export function FixedActionBar({
     <div
       className={`fixed inset-x-0 z-30 mx-auto w-full max-w-[480px] px-4 ${
         aboveTab
-          ? 'bottom-[calc(60px+env(safe-area-inset-bottom))]'
+          ? 'bottom-[calc(60px+env(safe-area-inset-bottom)+0.75rem)]'
           : 'bottom-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
       }`}
     >
