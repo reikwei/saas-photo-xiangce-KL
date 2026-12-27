@@ -109,9 +109,11 @@ export function SiteApp() {
         <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/90 backdrop-blur">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <Link to="/" className="flex min-w-0 items-center gap-2.5" data-testid="site-brand">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-sm font-bold text-white shadow-sm">
-                相
-              </span>
+              <img
+                src="/app/logo.png"
+                alt="KL Album"
+                className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
+              />
               <span className="min-w-0">
                 <span className="block truncate text-sm font-bold leading-tight text-zinc-900">
                   {t.brand}
@@ -237,9 +239,11 @@ export function SiteApp() {
           <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-3">
             <div>
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-sm font-bold text-white">
-                  相
-                </span>
+                <img
+                  src="/app/logo.png"
+                  alt="KL Album"
+                  className="h-9 w-9 shrink-0 rounded-xl object-cover"
+                />
                 <div>
                   <p className="text-sm font-bold text-white">{t.brand}</p>
                   <p className="text-[11px] text-zinc-500">{t.brandSub}</p>
