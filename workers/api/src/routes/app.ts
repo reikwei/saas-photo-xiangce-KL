@@ -136,6 +136,7 @@ async function loadShop(c: Context<AppEnv>, tenant: Tenant): Promise<ShopSetting
     address: null,
     map_url: null,
     whatsapp: null,
+    telegram: null,
     hours: null,
     theme: 'dark',
     watermark: 0,
@@ -466,7 +467,11 @@ appRoutes.patch('/shop', async (c) => {
   const tenant = c.get('tenant')!;
   const parsed = await parseJson(c, shopUpdateSchema);
   if (!parsed.ok) return parsed.response;
-  const input = parsed.data;
+  const input = { ...parsed.data };
+  if (input.telegram !== undefined) {
+    const raw = (input.telegram ?? '').trim().replace(/^@/, '');
+    input.telegram = raw.length > 0 ? raw : null;
+  }
   const existing = await loadShop(c, tenant);
 
   const sets: string[] = [];
@@ -476,6 +481,7 @@ appRoutes.patch('/shop', async (c) => {
     'address',
     'map_url',
     'whatsapp',
+    'telegram',
     'hours',
     'theme',
     'watermark',
@@ -503,8 +509,8 @@ appRoutes.patch('/shop', async (c) => {
         .run();
     } else {
       await c.env.DB.prepare(
-        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, hours, theme, watermark, lang, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, hours, theme, watermark, lang, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           tenant.id,
@@ -512,6 +518,7 @@ appRoutes.patch('/shop', async (c) => {
           input.address ?? null,
           input.map_url ?? null,
           input.whatsapp ?? null,
+          input.telegram ?? null,
           input.hours ?? null,
           input.theme ?? 'dark',
           input.watermark ?? 0,

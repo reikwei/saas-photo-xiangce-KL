@@ -86,6 +86,7 @@ publicRoutes.get('/:slug', async (c) => {
       address: shopRow?.address ?? null,
       map_url: shopRow?.map_url ?? null,
       whatsapp: shopRow?.whatsapp ?? null,
+      telegram: shopRow?.telegram ?? null,
       hours: shopRow?.hours ?? null,
       theme: shopRow?.theme ?? 'dark',
       watermark: shopRow?.watermark ?? 0,

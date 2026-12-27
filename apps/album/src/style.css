@@ -643,6 +643,14 @@ video {
   white-space: nowrap;
 }
 
+.footer-row-tg > svg {
+  color: #2aabee;
+}
+
+.footer-row-tg .footer-link .ext {
+  color: #2aabee;
+}
+
 .footer-divider {
   height: 1px;
   margin: 1px 0;

@@ -128,6 +128,14 @@ export function IconInbox({ size = 28, class: cls }: IconProps) {
   );
 }
 
+export function IconTelegram({ size = 16, class: cls }: IconProps) {
+  return (
+    <svg class={cls} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M21.7 3.3a1 1 0 0 0-1.05-.16L2.9 10.6a1 1 0 0 0 .05 1.87l4.4 1.5 1.66 5.3a1 1 0 0 0 1.7.36l2.44-2.6 4.3 3.16a1 1 0 0 0 1.58-.6l3.1-15.1a1 1 0 0 0-.43-1.19ZM9.9 14.2l-.5 3.1-1.1-3.5 9.2-6.6-7.6 7Z" />
+    </svg>
+  );
+}
+
 export function IconWhatsApp({ size = 20, class: cls }: IconProps) {
   return (
     <svg class={cls} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

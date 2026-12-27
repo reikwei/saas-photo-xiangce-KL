@@ -1,6 +1,6 @@
 import type { Dict } from '../i18n';
 import type { PublicShop } from '../types';
-import { IconClock, IconFlag, IconPin } from '../icons';
+import { IconClock, IconFlag, IconPin, IconTelegram } from '../icons';
 
 interface FooterProps {
   shop: PublicShop;
@@ -11,6 +11,8 @@ interface FooterProps {
 export function Footer({ shop, dict, onReport }: FooterProps) {
   const hasAddress = Boolean(shop.address);
   const hasHours = Boolean(shop.hours);
+  const telegram = (shop.telegram ?? '').trim().replace(/^@/, '');
+  const tgHref = telegram ? `https://t.me/${encodeURIComponent(telegram)}` : '';
   const mapHref =
     shop.map_url && /^https?:\/\//i.test(shop.map_url.trim()) ? shop.map_url.trim() : null;
 
@@ -41,7 +43,19 @@ export function Footer({ shop, dict, onReport }: FooterProps) {
           </div>
         </div>
       )}
-      {(hasAddress || hasHours) && <div class="footer-divider" />}
+      {tgHref && (
+        <div class="footer-row footer-row-tg">
+          <IconTelegram size={16} />
+          <div>
+            <span class="footer-label">Telegram</span>
+            <a class="footer-link" href={tgHref} target="_blank" rel="noopener noreferrer">
+              <span>@{telegram}</span>
+              <span class="ext">· {dict.chatTelegram} ↗</span>
+            </a>
+          </div>
+        </div>
+      )}
+      {(hasAddress || hasHours || tgHref) && <div class="footer-divider" />}
       <button type="button" class="report-btn" onClick={onReport}>
         <IconFlag size={13} />
         {dict.report}

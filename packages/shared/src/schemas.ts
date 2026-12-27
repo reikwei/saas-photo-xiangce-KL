@@ -44,6 +44,12 @@ export const shopUpdateSchema = z.object({
     .regex(/^60\d{6,12}$/, 'invalid_whatsapp')
     .nullable()
     .optional(),
+  telegram: z
+    .string()
+    .trim()
+    .regex(/^(@?[A-Za-z][A-Za-z0-9_]{4,31})?$/, 'invalid_telegram')
+    .nullable()
+    .optional(),
   hours: z.string().trim().max(100).nullable().optional(),
   theme: z.enum(['dark', 'light']).optional(),
   watermark: boolInt.optional(),

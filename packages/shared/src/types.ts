@@ -76,6 +76,7 @@ export interface ShopSettings {
   address: string | null;
   map_url: string | null;
   whatsapp: string | null;
+  telegram: string | null;
   hours: string | null;
   theme: string;
   watermark: number;
@@ -152,6 +153,7 @@ export interface PublicShop {
   address: string | null;
   map_url: string | null;
   whatsapp: string | null;
+  telegram: string | null;
   hours: string | null;
   theme: string;
   watermark: number;
