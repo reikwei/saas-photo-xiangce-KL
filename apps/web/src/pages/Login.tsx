@@ -188,10 +188,6 @@ export function LoginPage() {
                 <p className="mt-0.5 font-mono">owner@demo.kl / Demo@12345</p>
               </div>
             ) : null}
-
-            <p className="mt-6 text-center text-xs text-zinc-400">
-              忘记密码请联系店长在「团队账号」中重置
-            </p>
           </div>
         </div>
       </div>
