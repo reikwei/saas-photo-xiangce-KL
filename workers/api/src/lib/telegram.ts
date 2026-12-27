@@ -5,10 +5,12 @@ import {
   ulid,
 } from '@kl-album/shared';
 import type { Env } from '../env';
+import { appBaseUrl } from './cf';
 
 const DEFAULT_API_BASE = 'https://api.telegram.org';
 const BOT_USERNAME_CACHE_KEY = 'tg:bot_username';
 const BIND_TOKEN_PREFIX = 'tg:bind:';
+export const WEBHOOK_SECRET_MARKER_KEY = 'tg:webhook_secret_registered';
 
 export interface TelegramSendResult {
   ok: boolean;
@@ -44,6 +46,26 @@ export function telegramConfigured(env: Env): boolean {
 
 export function telegramApiBase(env: Env): string {
   return (env.TELEGRAM_API_BASE || DEFAULT_API_BASE).trim().replace(/\/+$/, '');
+}
+
+export function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const left = enc.encode(a);
+  const right = enc.encode(b);
+  let diff = left.length ^ right.length;
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+export async function registerTelegramWebhook(env: Env, secret: string): Promise<TelegramApiResult> {
+  return callTelegramApi(env, 'setWebhook', {
+    url: `${appBaseUrl(env)}/api/telegram/webhook`,
+    allowed_updates: ['message'],
+    secret_token: secret,
+  });
 }
 
 export async function callTelegramApi(

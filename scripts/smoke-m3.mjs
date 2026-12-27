@@ -273,7 +273,7 @@ function clearKvKeys() {
     try {
       const kv = new DatabaseSync(join(dir, f));
       kv.prepare(
-        "DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key LIKE 'remind:%' OR key LIKE 'tg:bind:%' OR key = 'tg:bot_username'",
+        "DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key LIKE 'remind:%' OR key LIKE 'tg:bind:%' OR key = 'tg:bot_username' OR key = 'tg:webhook_secret_registered' OR key LIKE 'sessver:%'",
       ).run();
       kv.close();
     } catch {
@@ -641,6 +641,7 @@ const TEST_CHATS = [
   '710002',
   '710003',
   '710004',
+  '700099',
   '999002',
   '999003',
 ];
@@ -1397,6 +1398,19 @@ async function main() {
     check('触发 scheduled 成功', sched.status === 200, `status ${sched.status} ${sched.text.slice(0, 200)}`);
     await sleep(300);
 
+    const cronSetWebhook = tgMock.requests.find((r) => r.method === 'setWebhook');
+    check(
+      'cron 幂等 setWebhook 带 secret_token',
+      !!cronSetWebhook &&
+        cronSetWebhook.authOk &&
+        cronSetWebhook.token === TOKEN &&
+        cronSetWebhook.body?.url === 'https://p.welotg.com/api/telegram/webhook' &&
+        JSON.stringify(cronSetWebhook.body?.allowed_updates) === JSON.stringify(['message']) &&
+        cronSetWebhook.body?.secret_token === WEBHOOK_SECRET,
+      JSON.stringify(cronSetWebhook?.body),
+    );
+    check('cron 写入 KV 标记 tg:webhook_secret_registered', !!kvGet('tg:webhook_secret_registered'));
+
     const date7 = mytDate(expiry7);
     const date3 = mytDate(expiry3);
     const date1 = mytDate(expiry1);
@@ -1497,6 +1511,27 @@ async function main() {
     eq('二次触发不新增 reminder.sent 审计', dbGet("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'reminder.sent'").c, auditReminderBefore);
     eq('二次触发后备份仍保留 7 个对象', listBackupKeys().length, 7);
     check('首次触发确实发送过提醒/停用', reminderCountBefore >= 6 && suspendCountBefore >= 2, `${reminderCountBefore}/${suspendCountBefore}`);
+    const secondSetWebhook = tgMock.requests.find((r) => r.method === 'setWebhook');
+    check(
+      '二次触发仍幂等 setWebhook（带 secret_token）',
+      !!secondSetWebhook && secondSetWebhook.body?.secret_token === WEBHOOK_SECRET,
+      JSON.stringify(secondSetWebhook?.body),
+    );
+  }
+
+  // ================================================================ Webhook secret 校验
+  section('Webhook secret 校验（标记已存在）');
+  {
+    await fetch(`${TG_MOCK_BASE}/_mock/reset`, { method: 'POST' });
+    const wrong = await req('POST', '/api/telegram/webhook', {
+      body: webhookUpdate('700099', '/subscribe'),
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': 'wrong-secret' },
+    });
+    eq('secret 不匹配返回 200 {ok:true}', [wrong.status, wrong.json], [200, { ok: true }]);
+    await sleep(250);
+    eq('secret 不匹配不写绑定', dbGet('SELECT id FROM telegram_bindings WHERE chat_id = ?', '700099'), undefined);
+    eq('secret 不匹配不发送消息', tgMessagesTo('700099').length, 0);
+    eq('secret 不匹配不调用 setWebhook', tgMock.requests.filter((r) => r.method === 'setWebhook').length, 0);
   }
 
   // ================================================================ 账号自助修改
@@ -1559,6 +1594,9 @@ async function main() {
     });
     eq('弱密码（缺数字）400', [weak2.status, weak2.json?.error], [400, 'invalid_request']);
 
+    const ownerT1Second = await login(emailT1, PASSWORD);
+    check('owner 第二会话登录 200', ownerT1Second.status === 200 && !!ownerT1Second.cookie);
+
     const newPassword = 'NewPass@12345';
     const passRes = await req('PATCH', '/api/auth/account', {
       cookie: ownerT1Cookie,
@@ -1567,6 +1605,10 @@ async function main() {
     check('owner 改密码 200', passRes.status === 200, passRes.text.slice(0, 200));
     const meAfterPass = await req('GET', '/api/auth/me', { cookie: ownerT1Cookie });
     eq('改密码后当前 session 仍有效', meAfterPass.status, 200);
+    const oldSessionAfterPass = await req('GET', '/api/auth/me', { cookie: ownerT1Second.cookie });
+    eq('改密码后旧会话失效 401', [oldSessionAfterPass.status, oldSessionAfterPass.json?.error], [401, 'unauthorized']);
+    const t1OwnerId = dbGet('SELECT id FROM users WHERE email = ?', emailT1)?.id;
+    check('KV sessver 已递增', Number(kvGet(`sessver:${t1OwnerId}`)) >= 1, String(kvGet(`sessver:${t1OwnerId}`)));
     const oldPassLogin = await login(emailT1, PASSWORD);
     eq('旧密码登录 401', [oldPassLogin.status, oldPassLogin.json?.error], [401, 'invalid_credentials']);
     const newPassLogin = await login(emailT1, newPassword);

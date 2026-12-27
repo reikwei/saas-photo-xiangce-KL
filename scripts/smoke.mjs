@@ -268,6 +268,20 @@ async function main() {
     eq('status', res.json?.status, 'active');
     eq('header nosniff', res.headers.get('x-content-type-options'), 'nosniff');
     check('header referrer-policy', !!res.headers.get('referrer-policy'));
+    const csp = res.headers.get('content-security-policy') ?? '';
+    check(
+      'header CSP',
+      csp.includes("default-src 'self'") &&
+        csp.includes("script-src 'self'") &&
+        csp.includes("style-src 'self' 'unsafe-inline'") &&
+        csp.includes("img-src 'self' data: blob: https://pimg.welotg.com") &&
+        csp.includes("frame-ancestors 'none'") &&
+        csp.includes("object-src 'none'"),
+      csp,
+    );
+    eq('header X-Frame-Options', res.headers.get('x-frame-options'), 'DENY');
+    eq('header Permissions-Policy', res.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=(), payment=()');
+    eq('http 响应不带 HSTS', res.headers.get('strict-transport-security'), null);
 
     const nf = await req('GET', '/api/public/no-such-shop');
     eq('不存在租户 404', [nf.status, nf.json?.error], [404, 'not_found']);
@@ -428,6 +442,16 @@ async function main() {
     eq('限流前 5 次 401', lastRl.status, 401);
     const rl6 = await login(rlEmail, 'wrong');
     eq('第 6 次 429', [rl6.status, rl6.json?.error], [429, 'rate_limited']);
+
+    clearKvKeys('rl:login-ip:%');
+    let lastIpRl = null;
+    for (let i = 0; i < 30; i++) {
+      lastIpRl = await login(`iprl-${RUN_ID}-${i}@demo.kl`, 'wrong');
+    }
+    eq('每 IP 前 30 次 401', lastIpRl.status, 401);
+    const ipRl31 = await login(`iprl-${RUN_ID}-31@demo.kl`, 'wrong');
+    eq('每 IP 第 31 次 429', [ipRl31.status, ipRl31.json?.error], [429, 'rate_limited']);
+    clearKvRateLimits();
   }
 
   // ---------------------------------------------------------------- 技师管理
@@ -608,6 +632,22 @@ async function main() {
       body: { hours: '10:00 - 02:00', watermark: 0, theme: 'dark', address: 'No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur' },
     });
     eq('恢复店铺信息', [restored.status, restored.json?.shop?.hours, restored.json?.shop?.watermark, restored.json?.shop?.theme], [200, '10:00 - 02:00', 0, 'dark']);
+
+    // 修改相册访问密码后旧 gate 解锁令牌失效
+    const gateBefore = await req('GET', '/api/public/demo');
+    eq('改密码前旧 gate cookie 有效', gateBefore.status, 200);
+    const gateChange = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { gate_password: '5678' } });
+    eq('修改相册访问密码 200', [gateChange.status, gateChange.json?.shop?.gate_password], [200, '5678']);
+    const gateAfter = await req('GET', '/api/public/demo');
+    eq('改密码后旧 gate cookie 失效 401', [gateAfter.status, gateAfter.json?.error], [401, 'locked']);
+    const oldGatePw = await req('POST', '/api/public/demo/unlock', { body: { password: '1234' } });
+    eq('旧访问密码 403', [oldGatePw.status, oldGatePw.json?.ok], [403, false]);
+    const newGateOk = await unlockGate('demo', '5678');
+    eq('新访问密码解锁 200', [newGateOk.status, newGateOk.json?.ok], [200, true]);
+    const gateRestore = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { gate_password: '1234' } });
+    eq('恢复相册访问密码 200', [gateRestore.status, gateRestore.json?.shop?.gate_password], [200, '1234']);
+    const gateRestored = await unlockGate('demo', '1234');
+    eq('恢复后原密码解锁 200', [gateRestored.status, gateRestored.json?.ok], [200, true]);
   }
 
   // ---------------------------------------------------------------- 团队账号
@@ -668,6 +708,10 @@ async function main() {
     // 改密码
     const pw = await req('PATCH', `/api/app/team/${fdId}`, { cookie: ownerCookie, body: { password: 'Front@67890' } });
     eq('改密码 200', pw.status, 200);
+    const fdOldSession = await req('GET', '/api/auth/me', { cookie: fdLogin.cookie });
+    eq('改密码后旧会话失效 401', [fdOldSession.status, fdOldSession.json?.error], [401, 'unauthorized']);
+    const ownerStill = await req('GET', '/api/auth/me', { cookie: ownerCookie });
+    eq('店长会话不受影响', ownerStill.status, 200);
     const oldPw = await login(fdEmail, 'Front@12345');
     eq('旧密码失效 401', oldPw.status, 401);
     const newPw = await login(fdEmail, 'Front@67890');

@@ -175,6 +175,7 @@ export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 export const PAGE_SIZE = 20;
 export const GRACE_DAYS = 3;
 export const LOGIN_RATE_LIMIT = 5;
+export const LOGIN_IP_RATE_LIMIT = 30;
 export const LOGIN_RATE_WINDOW_SECONDS = 60;
 export const STATUS_CACHE_SECONDS = 12;
 

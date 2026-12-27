@@ -45,6 +45,7 @@ import {
 import type { AppEnv } from '../env';
 import { mediaUrl } from '../lib/media';
 import { hashPassword } from '../lib/password';
+import { bumpSessionVersion, updateSessionVersion } from '../lib/session';
 import {
   createBindToken,
   deleteBinding,
@@ -64,6 +65,17 @@ import { tenantMiddleware, tenantWriteGuard } from '../middleware/tenant';
 export const appRoutes = new Hono<AppEnv>();
 
 appRoutes.use('*', authMiddleware, requireRole('owner', 'frontdesk'), tenantMiddleware, tenantWriteGuard);
+
+async function deleteKvPrefix(kv: KVNamespace, prefix: string): Promise<void> {
+  let cursor: string | undefined;
+  for (;;) {
+    const listed = await kv.list({ prefix, ...(cursor ? { cursor } : {}) });
+    for (const key of listed.keys) await kv.delete(key.name);
+    if (listed.list_complete) break;
+    cursor = listed.cursor;
+    if (!cursor) break;
+  }
+}
 
 async function loadStaffItem(
   c: Context<AppEnv>,
@@ -539,6 +551,17 @@ appRoutes.patch('/shop', async (c) => {
     }
   }
 
+  if (
+    input.gate_password !== undefined &&
+    input.gate_password !== (existing.gate_password ?? '1234')
+  ) {
+    try {
+      await deleteKvPrefix(c.env.KV, `gate:${tenant.slug}:`);
+    } catch (err) {
+      console.error('[app] clear gate tokens failed:', err instanceof Error ? err.message : String(err));
+    }
+  }
+
   const shop = await loadShop(c, tenant);
   return c.json({ shop });
 });
@@ -710,13 +733,14 @@ appRoutes.patch('/team/:id', requireRole('owner'), async (c) => {
 
   const sets: string[] = [];
   const params: unknown[] = [];
+  const passwordChanged = input.password !== undefined;
   if (input.name !== undefined) {
     sets.push('name = ?');
     params.push(input.name);
   }
-  if (input.password !== undefined) {
+  if (passwordChanged) {
     sets.push('password_hash = ?');
-    params.push(await hashPassword(input.password));
+    params.push(await hashPassword(input.password!));
   }
   if (input.active !== undefined) {
     sets.push('active = ?');
@@ -734,6 +758,17 @@ appRoutes.patch('/team/:id', requireRole('owner'), async (c) => {
     await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?`)
       .bind(...params, id, tenant.id)
       .run();
+  }
+
+  if (passwordChanged) {
+    try {
+      const version = await bumpSessionVersion(c.env, id);
+      if (id === c.get('user').id) {
+        await updateSessionVersion(c.env, c.get('sessionToken'), version);
+      }
+    } catch (err) {
+      console.error('[app] session version bump failed:', err instanceof Error ? err.message : String(err));
+    }
   }
 
   const user = await c.env.DB.prepare(

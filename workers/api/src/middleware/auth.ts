@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import type { Plan, SessionUser, Tenant, User } from '@kl-album/shared';
 import type { AppEnv } from '../env';
-import { getSession, getSessionToken } from '../lib/session';
+import { getSession, getSessionToken, getSessionVersion } from '../lib/session';
 import { loadPlan } from '../lib/plans';
 
 export const authMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -9,6 +9,10 @@ export const authMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!token) return c.json({ error: 'unauthorized' }, 401);
   const session = await getSession(c.env, token);
   if (!session) return c.json({ error: 'unauthorized' }, 401);
+
+  const sessionVersion = typeof session.sessver === 'number' ? session.sessver : 0;
+  const currentVersion = await getSessionVersion(c.env, session.userId);
+  if (sessionVersion !== currentVersion) return c.json({ error: 'unauthorized' }, 401);
 
   const user = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
     .bind(session.userId)

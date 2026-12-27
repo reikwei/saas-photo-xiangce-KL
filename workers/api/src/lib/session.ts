@@ -6,7 +6,10 @@ export interface SessionData {
   tenantId: string | null;
   role: string;
   impersonatedBy?: string | null;
+  sessver?: number;
 }
+
+const SESSION_VERSION_PREFIX = 'sessver:';
 
 export function generateSessionToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -15,9 +18,42 @@ export function generateSessionToken(): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+export async function getSessionVersion(env: Env, userId: string): Promise<number> {
+  try {
+    const raw = await env.KV.get(`${SESSION_VERSION_PREFIX}${userId}`);
+    const value = Number(raw ?? '0');
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function bumpSessionVersion(env: Env, userId: string): Promise<number> {
+  const next = (await getSessionVersion(env, userId)) + 1;
+  await env.KV.put(`${SESSION_VERSION_PREFIX}${userId}`, String(next));
+  return next;
+}
+
+export async function updateSessionVersion(env: Env, token: string, version: number): Promise<void> {
+  try {
+    const raw = await env.KV.get(`sess:${token}`);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as SessionData;
+    if (!parsed || typeof parsed.userId !== 'string') return;
+    parsed.sessver = version;
+    await env.KV.put(`sess:${token}`, JSON.stringify(parsed), {
+      expirationTtl: SESSION_TTL_SECONDS,
+    });
+  } catch {
+    // ignore KV failures when refreshing the current session
+  }
+}
+
 export async function createSession(env: Env, data: SessionData): Promise<string> {
   const token = generateSessionToken();
-  await env.KV.put(`sess:${token}`, JSON.stringify(data), {
+  const sessver =
+    typeof data.sessver === 'number' ? data.sessver : await getSessionVersion(env, data.userId);
+  await env.KV.put(`sess:${token}`, JSON.stringify({ ...data, sessver }), {
     expirationTtl: SESSION_TTL_SECONDS,
   });
   return token;

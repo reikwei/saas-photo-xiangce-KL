@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import {
+  LOGIN_IP_RATE_LIMIT,
   LOGIN_RATE_LIMIT,
   LOGIN_RATE_WINDOW_SECONDS,
   accountUpdateSchema,
@@ -16,10 +17,12 @@ import { hashPassword, verifyPassword } from '../lib/password';
 import {
   buildClearCookie,
   buildSessionCookie,
+  bumpSessionVersion,
   createSession,
   destroySession,
   getSessionToken,
   isSecureRequest,
+  updateSessionVersion,
 } from '../lib/session';
 import { loadPlan } from '../lib/plans';
 import { parseJson } from '../lib/validate';
@@ -45,7 +48,16 @@ authRoutes.post('/login', async (c) => {
   if (!parsed.ok) return parsed.response;
   const { email, password } = parsed.data;
 
-  const rlKey = `rl:login:${clientIp(c)}:${email}`;
+  const ip = clientIp(c);
+  const ipRl = await consumeRateLimit(
+    c.env.KV,
+    `rl:login-ip:${ip}`,
+    LOGIN_IP_RATE_LIMIT,
+    LOGIN_RATE_WINDOW_SECONDS,
+  );
+  if (!ipRl.allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const rlKey = `rl:login:${ip}:${email}`;
   const rl = await consumeRateLimit(
     c.env.KV,
     rlKey,
@@ -164,7 +176,9 @@ authRoutes.patch('/account', authMiddleware, async (c) => {
     sets.push('email = ?');
     params.push(input.email);
   }
+  let passwordChanged = false;
   if (input.new_password !== undefined) {
+    passwordChanged = true;
     changes.password = { changed: true };
     sets.push('password_hash = ?');
     params.push(await hashPassword(input.new_password));
@@ -174,6 +188,15 @@ authRoutes.patch('/account', authMiddleware, async (c) => {
     await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`)
       .bind(...params, existing.id)
       .run();
+  }
+
+  if (passwordChanged) {
+    try {
+      const version = await bumpSessionVersion(c.env, existing.id);
+      await updateSessionVersion(c.env, c.get('sessionToken'), version);
+    } catch (err) {
+      console.error('[auth] session version bump failed:', err instanceof Error ? err.message : String(err));
+    }
   }
 
   await writeAudit(c.env, {

@@ -7,7 +7,13 @@ import {
 } from '@kl-album/shared';
 import type { Env } from '../env';
 import { writeAudit } from './audit';
-import { notifyTelegram, notifyTenant } from './telegram';
+import {
+  WEBHOOK_SECRET_MARKER_KEY,
+  notifyTelegram,
+  notifyTenant,
+  registerTelegramWebhook,
+  telegramConfigured,
+} from './telegram';
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -251,6 +257,21 @@ async function runBackup(
   summary.backup = { key, size, counts, deleted };
 }
 
+async function ensureTelegramWebhook(env: Env, summary: CronSummary): Promise<void> {
+  const secret = (env.TELEGRAM_WEBHOOK_SECRET ?? '').trim();
+  if (!secret || !telegramConfigured(env)) return;
+  try {
+    const res = await registerTelegramWebhook(env, secret);
+    if (!res.ok) {
+      summary.errors.push(`telegram webhook: ${res.description || 'setWebhook failed'}`);
+      return;
+    }
+    await env.KV.put(WEBHOOK_SECRET_MARKER_KEY, '1');
+  } catch (err) {
+    summary.errors.push(`telegram webhook: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 export async function runScheduled(env: Env, now: number = Date.now()): Promise<CronSummary> {
   const summary: CronSummary = {
     ran_at: new Date(now).toISOString(),
@@ -260,6 +281,7 @@ export async function runScheduled(env: Env, now: number = Date.now()): Promise<
     backup: null,
     errors: [],
   };
+  await ensureTelegramWebhook(env, summary);
   try {
     await runRemindersAndSuspend(env, now, summary);
   } catch (err) {

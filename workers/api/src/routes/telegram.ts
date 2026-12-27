@@ -2,10 +2,13 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { runInBackground } from '../lib/http';
 import {
+  WEBHOOK_SECRET_MARKER_KEY,
   deleteBinding,
   deleteTenantBindingsForChat,
   readBindToken,
+  registerTelegramWebhook,
   sendTelegramMessage,
+  timingSafeEqual,
   upsertBinding,
 } from '../lib/telegram';
 
@@ -38,7 +41,25 @@ telegramRoutes.post('/webhook', async (c) => {
   const secret = (c.env.TELEGRAM_WEBHOOK_SECRET ?? '').trim();
   if (secret) {
     const provided = c.req.header('X-Telegram-Bot-Api-Secret-Token') ?? '';
-    if (provided !== secret) return c.json({ ok: true });
+    if (!timingSafeEqual(provided, secret)) {
+      let registered = false;
+      try {
+        registered = (await c.env.KV.get(WEBHOOK_SECRET_MARKER_KEY)) !== null;
+      } catch {
+        registered = false;
+      }
+      if (registered) return c.json({ ok: true });
+      const res = await registerTelegramWebhook(c.env, secret);
+      if (!res.ok) {
+        console.error('[telegram] webhook secret bootstrap failed:', res.description);
+        return c.json({ ok: false, error: 'webhook_register_failed' }, 500);
+      }
+      try {
+        await c.env.KV.put(WEBHOOK_SECRET_MARKER_KEY, '1');
+      } catch (err) {
+        console.error('[telegram] webhook marker write failed:', err instanceof Error ? err.message : String(err));
+      }
+    }
   }
 
   let update: unknown = null;

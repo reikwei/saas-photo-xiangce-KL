@@ -7,7 +7,7 @@
 // 首次需：npm run db:migrate:tg && npm run db:seed:tg
 // 脚本会在 127.0.0.1:18798 启动本地 mock Telegram API，结束时自动关闭并清理测试数据。
 
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -29,6 +29,7 @@ const PASSWORD = 'Smoke@12345';
 const CHAT1 = '123456';
 const CHAT2 = '789012';
 const CHAT_NO_TOKEN = '555555';
+const CHAT_BOOT = '444444';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -154,12 +155,50 @@ function clearKvRateLimits() {
   for (const f of files) {
     try {
       const kv = new DatabaseSync(join(dir, f));
-      kv.prepare("DELETE FROM _mf_entries WHERE key LIKE 'rl:%'").run();
+      kv.prepare(
+        "DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key = 'tg:webhook_secret_registered'",
+      ).run();
       kv.close();
     } catch {
       // ignore
     }
   }
+}
+
+function kvGet(key) {
+  const dir = join(root, STATE_DIR, 'v3', 'kv', 'miniflare-KVNamespaceObject');
+  let files = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite');
+  } catch {
+    return null;
+  }
+  for (const f of files) {
+    try {
+      const kv = new DatabaseSync(join(dir, f));
+      const row = kv.prepare('SELECT blob_id FROM _mf_entries WHERE key = ?').get(key);
+      kv.close();
+      if (row) {
+        const kvRoot = join(root, STATE_DIR, 'v3', 'kv');
+        let dirs = [];
+        try {
+          dirs = readdirSync(kvRoot, { withFileTypes: true })
+            .filter((d) => d.isDirectory() && d.name !== 'miniflare-KVNamespaceObject')
+            .map((d) => d.name);
+        } catch {
+          dirs = [];
+        }
+        for (const d of dirs) {
+          const blobPath = join(kvRoot, d, 'blobs', row.blob_id);
+          if (existsSync(blobPath)) return readFileSync(blobPath, 'utf8');
+        }
+        return '';
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return null;
 }
 
 const db = findStateDb('d1/miniflare-D1DatabaseObject');
@@ -257,7 +296,7 @@ function cleanupData() {
       }
       dbRun('DELETE FROM tenants WHERE id = ?', t.id);
     }
-    dbRun("DELETE FROM leads WHERE message LIKE '%TG举报-%' OR message LIKE '%TG无详情-%'");
+    dbRun("DELETE FROM leads WHERE message LIKE '%TG投诉-%' OR message LIKE '%TG相册投诉-%' OR contact LIKE '@tg_%'");
     dbRun("DELETE FROM audit_logs WHERE tenant_id IS NOT NULL AND tenant_id != 'tn_demo'");
     dbRun("DELETE FROM audit_logs WHERE tenant_id IS NULL AND target LIKE 'telegram%'");
     clearKvRateLimits();
@@ -331,6 +370,22 @@ async function main() {
   // ---------------------------------------------------------------- webhook /start
   section('Webhook /start 与 secret 校验');
   {
+    // 首次头不匹配且 KV 无标记 → 自举 setWebhook（带 secret_token）并继续处理本次 update
+    const boot = await webhook(messageUpdate(CHAT_BOOT, '/start'), { secret: 'wrong-secret' });
+    eq('自举：错误 secret 仍返回 200 {ok:true}', [boot.status, boot.json], [200, { ok: true }]);
+    const bootSet = await waitFor(() => mock.requests.find((r) => r.method === 'setWebhook'), 3000);
+    check('自举调用 setWebhook（token 正确）', !!bootSet && bootSet.authOk && bootSet.token === TOKEN, JSON.stringify(mock.requests));
+    eq('自举 setWebhook url', bootSet?.body?.url, 'https://p.welotg.com/api/telegram/webhook');
+    eq('自举 setWebhook allowed_updates', bootSet?.body?.allowed_updates, ['message']);
+    eq('自举 setWebhook secret_token', bootSet?.body?.secret_token, WEBHOOK_SECRET);
+    check('自举写入 KV 标记 tg:webhook_secret_registered', !!kvGet('tg:webhook_secret_registered'));
+    const bootMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === CHAT_BOOT && String(b.text).includes('相册通知机器人正常运转'),
+    );
+    check('自举后继续处理本次 update', !!bootMsgs, JSON.stringify(mock.requests));
+    eq('自举不写绑定', dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT_BOOT), undefined);
+
+    const setWebhookCount = mock.requests.filter((r) => r.method === 'setWebhook').length;
     const wrongSecret = await webhook(messageUpdate(CHAT1, '/start'), { secret: 'wrong-secret' });
     eq('错误 secret 仍返回 200 {ok:true}', [wrongSecret.status, wrongSecret.json], [200, { ok: true }]);
     const missingSecret = await webhook(messageUpdate(CHAT1, '/start'), { secret: null });
@@ -338,6 +393,7 @@ async function main() {
     await sleep(300);
     eq('错误/缺少 secret 不发送消息', sentMessages((b) => String(b.chat_id) === CHAT1).length, 0);
     eq('错误/缺少 secret 不写入 chat', dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1), undefined);
+    eq('标记已存在时不重复 setWebhook', mock.requests.filter((r) => r.method === 'setWebhook').length, setWebhookCount);
 
     const start = await webhook(messageUpdate(CHAT1, '/start', { username: 'smoke_user', first_name: '烟测' }));
     eq('/start 返回 200 {ok:true}', [start.status, start.json], [200, { ok: true }]);
@@ -501,7 +557,7 @@ async function main() {
     const res = await req('GET', '/api/admin/telegram', { cookie: adminCookie });
     check('GET telegram 200', res.status === 200, `status ${res.status} ${res.text.slice(0, 200)}`);
     eq('configured true', res.json?.configured, true);
-    eq('webhook 初始为空', [res.json?.webhook?.url, res.json?.webhook?.pending_update_count], ['', 0]);
+    eq('webhook 已由自举注册', [res.json?.webhook?.url, res.json?.webhook?.pending_update_count], ['https://p.welotg.com/api/telegram/webhook', 0]);
     check(
       'chats 含两个 chat',
       Array.isArray(res.json?.chats) &&
