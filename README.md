@@ -81,9 +81,11 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | `npm run typecheck` | 对所有 workspace 执行 `tsc --noEmit` |
 | `npm run db:migrate:local` | 对本地 D1 应用迁移（`migrations/[0-9]*.sql`） |
 | `npm run db:seed:local` | 对本地 D1 执行 `migrations/seed.sql`（幂等） |
+| `npm run db:migrate:remote` | 对账号 B 远程 D1 `kl-album` 应用迁移（`--profile account-b`） |
+| `npm run db:seed:remote` | 对账号 B 远程 D1 执行 `migrations/seed.sql`（幂等） |
 | `npm run smoke` | 对已启动的本地服务跑接口 smoke（会重置并恢复演示数据） |
 | `npm run hash-password -- <密码>` | 生成 `pbkdf2$100000$<salt_b64>$<hash_b64>` |
-| `npm run deploy` | `build` + `wrangler deploy`（**仅脚本，部署由集成线程执行**） |
+| `npm run deploy` | `build` + `wrangler --profile account-b deploy`（部署到账号 B） |
 
 ### 本地 smoke
 
@@ -107,6 +109,33 @@ npm run smoke
 - 尚未配置 `routes`（等域名）；`[assets]` 托管根 `dist/`，`run_worker_first` 为 `/api`、`/api/*`、`/media/*`、`/app`、`/app/*`。
 
 > 本机 wrangler 当前激活 profile 为 `account-b`；如需显式指定：`wrangler --profile account-b <命令>`。不要使用账号 A 的资源。
+
+## 部署（Cloudflare 账号 B）
+
+首次部署或迁移后：
+
+```bash
+npm run db:migrate:remote   # 远程 D1 建表（migrations/[0-9]*.sql）
+npm run db:seed:remote      # 写入演示租户 demo（幂等）
+npm run deploy              # 构建前端 + wrangler --profile account-b deploy
+```
+
+Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 泛路由**）：
+
+- `demo.welotg.com/*` → `kl-album-api`（相册，按 Host 解析 slug）
+- `p.welotg.com/*` → `kl-album-api`（`/` 302 到 `/app/`；`/app/*` 商家后台；`/{slug}` 相册路径兜底）
+
+线上地址：
+
+| 用途 | 地址 |
+| --- | --- |
+| 相册（子域名） | https://demo.welotg.com/ |
+| 相册（路径兜底） | https://p.welotg.com/demo |
+| 商家后台 | https://p.welotg.com/app/ |
+| Worker 直连（workers.dev） | https://kl-album-api.welotelegram.workers.dev/ |
+| API 示例 | https://kl-album-api.welotelegram.workers.dev/api/public/demo |
+
+> 新增租户时，在 zone `welotg.com` 为 `{slug}.welotg.com/*` 添加指向 `kl-album-api` 的精确 Worker 路由（`*.welotg.com` A 记录已代理泛解析）。
 
 ## 安全要点
 

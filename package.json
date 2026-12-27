@@ -16,9 +16,11 @@
     "build": "npm run build -w @kl-album/album && npm run build -w @kl-album/web && node scripts/assemble-dist.mjs",
     "db:migrate:local": "wrangler d1 migrations apply kl-album --local",
     "db:seed:local": "wrangler d1 execute kl-album --local --file=migrations/seed.sql",
+    "db:migrate:remote": "wrangler --profile account-b d1 migrations apply kl-album --remote",
+    "db:seed:remote": "wrangler --profile account-b d1 execute kl-album --remote --file=migrations/seed.sql",
     "smoke": "node scripts/smoke.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "npm run build && wrangler --profile account-b deploy",
     "hash-password": "node scripts/hash-password.mjs"
   },
   "devDependencies": {

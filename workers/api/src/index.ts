@@ -29,6 +29,10 @@ app.all('/app', (c) => serveAppShell(c));
 app.all('/app/*', (c) => serveAppShell(c));
 
 app.all('*', async (c) => {
+  const host = new URL(c.req.url).hostname.toLowerCase();
+  if (host === 'p.welotg.com' && c.req.path === '/' && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
+    return c.redirect('/app/', 302);
+  }
   const res = await c.env.ASSETS.fetch(c.req.raw);
   if (res.status === 404 && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
     return c.env.ASSETS.fetch(new URL('/index.html', c.req.url).toString());
