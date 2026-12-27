@@ -444,34 +444,39 @@ async function main() {
   }
 
   // ---------------------------------------------------------------- 举报通知
-  section('公开举报 → 新举报通知');
+  section('公开投诉 → 新投诉通知');
   {
     clearKvRateLimits();
-    const reason = `TG举报-${RUN}`;
+    const reason = `TG投诉-${RUN}`;
     const detail = `详情-${RUN}`;
+    const contact = `@tg_${RUN}`;
     const res = await req('POST', '/api/public/demo/report', {
-      body: { reason, detail, staff_id: 'st_a01' },
+      body: { reason, detail, contact, staff_id: 'st_a01' },
     });
     eq('report 200', [res.status, res.json?.ok], [200, true]);
     const msgs = await waitForMessages(
-      (b) => String(b.text).includes('🚩 新举报') && String(b.text).includes(reason),
+      (b) => String(b.text).includes('🚩 新投诉') && String(b.text).includes(reason),
       2,
     );
-    check('mock 收到 2 个 chat 的举报通知', !!msgs && msgs.length === 2, `count=${msgs?.length}`);
+    check('mock 收到 2 个 chat 的投诉通知', !!msgs && msgs.length === 2, `count=${msgs?.length}`);
     const text = msgs?.[0]?.body?.text ?? '';
-    check('举报通知含店铺', text.includes('店铺：康乐养生馆（demo）'), text);
-    check('举报通知含原因', text.includes(`原因：${reason}`), text);
-    check('举报通知含详情', text.includes(`详情：${detail}`), text);
+    check('投诉通知含店铺', text.includes('店铺：康乐养生馆（demo）'), text);
+    check('投诉通知含对象', text.includes('对象：技师 st_a01'), text);
+    check('投诉通知含原因', text.includes(`原因：${reason}`), text);
+    check('投诉通知含详细情况', text.includes(`详细情况：${detail}`), text);
+    check('投诉通知含联系方式', text.includes(`联系方式：${contact}`), text);
 
-    const reason2 = `TG无详情-${RUN}`;
-    const res2 = await req('POST', '/api/public/demo/report', { body: { reason: reason2 } });
-    eq('report 无 detail 200', [res2.status, res2.json?.ok], [200, true]);
+    const reason2 = `TG相册投诉-${RUN}`;
+    const res2 = await req('POST', '/api/public/demo/report', {
+      body: { reason: reason2, detail: '相册详情', contact: '60123456789' },
+    });
+    eq('report 无 staff_id 200', [res2.status, res2.json?.ok], [200, true]);
     const msgs2 = await waitForMessages(
-      (b) => String(b.text).includes('🚩 新举报') && String(b.text).includes(reason2),
+      (b) => String(b.text).includes('🚩 新投诉') && String(b.text).includes(reason2),
       2,
     );
-    check('无 detail 举报通知', !!msgs2 && msgs2.length === 2);
-    check('无 detail 显示 详情：无', String(msgs2?.[0]?.body?.text).includes('详情：无'), msgs2?.[0]?.body?.text);
+    check('无 staff_id 投诉通知', !!msgs2 && msgs2.length === 2);
+    check('无 staff_id 显示 对象：相册', String(msgs2?.[0]?.body?.text).includes('对象：相册'), msgs2?.[0]?.body?.text);
   }
 
   // ---------------------------------------------------------------- 总控鉴权

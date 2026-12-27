@@ -103,7 +103,7 @@ telegramRoutes.post('/webhook', async (c) => {
       } catch (err) {
         console.error('[telegram] bind upsert failed:', err instanceof Error ? err.message : String(err));
       }
-      const reply = `✅ 已绑定「${tenantName}」相册通知：到期提醒、新举报会推送到这里。发送 /unbind 可解除绑定。`;
+      const reply = `✅ 已绑定「${tenantName}」相册通知：到期提醒会推送到这里。发送 /unbind 可解除绑定。`;
       runInBackground(c, sendTelegramMessage(c.env, chatId, reply));
       return c.json({ ok: true });
     }

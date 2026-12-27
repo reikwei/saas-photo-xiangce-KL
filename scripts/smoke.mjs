@@ -316,15 +316,33 @@ async function main() {
     check('status 缓存命中（ts 相同）', st2.json?.ts === st1.json?.ts, `ts1=${st1.json?.ts} ts2=${st2.json?.ts}`);
 
     const rep = await req('POST', '/api/public/demo/report', {
-      body: { reason: 'smoke 举报', detail: '测试详情', staff_id: 'st_a01' },
+      body: { reason: '虚假信息', detail: '测试详情', contact: '@smoke_tg', staff_id: 'st_a01' },
     });
     eq('report 200', [rep.status, rep.json?.ok], [200, true]);
-    const lead = dbGet("SELECT * FROM leads WHERE contact = 'report:st_a01' ORDER BY created_at DESC, id DESC LIMIT 1");
-    check('report 写入 leads', !!lead && lead.shop_name === '康乐养生馆' && lead.message.includes('smoke 举报') && lead.message.includes('测试详情'));
-    const rep2 = await req('POST', '/api/public/demo/report', { body: { reason: 'smoke album' } });
+    const lead = dbGet("SELECT * FROM leads WHERE contact = '@smoke_tg' ORDER BY created_at DESC, id DESC LIMIT 1");
+    check(
+      'report 写入 leads',
+      !!lead &&
+        lead.shop_name === '康乐养生馆' &&
+        lead.message.includes('投诉对象：技师 st_a01') &&
+        lead.message.includes('原因：虚假信息') &&
+        lead.message.includes('详细情况：测试详情'),
+      JSON.stringify(lead),
+    );
+    const rep2 = await req('POST', '/api/public/demo/report', {
+      body: { reason: '其他', detail: '相册投诉', contact: '60123456789' },
+    });
     eq('report 无 staff_id 200', [rep2.status, rep2.json?.ok], [200, true]);
-    const lead2 = dbGet("SELECT * FROM leads WHERE contact = 'report:album' ORDER BY created_at DESC, id DESC LIMIT 1");
-    check('report album 写入 leads', !!lead2 && lead2.message === 'smoke album');
+    const lead2 = dbGet("SELECT * FROM leads WHERE contact = '60123456789' ORDER BY created_at DESC, id DESC LIMIT 1");
+    check(
+      'report album 写入 leads',
+      !!lead2 && lead2.message.includes('投诉对象：相册') && lead2.message.includes('详细情况：相册投诉'),
+      JSON.stringify(lead2),
+    );
+    const repNoDetail = await req('POST', '/api/public/demo/report', { body: { reason: '其他', contact: '@x' } });
+    eq('report 缺 detail 400', [repNoDetail.status, repNoDetail.json?.error], [400, 'invalid_request']);
+    const repNoContact = await req('POST', '/api/public/demo/report', { body: { reason: '其他', detail: 'x' } });
+    eq('report 缺 contact 400', [repNoContact.status, repNoContact.json?.error], [400, 'invalid_request']);
     const repBad = await req('POST', '/api/public/demo/report', { body: {} });
     eq('report 缺 reason 400', [repBad.status, repBad.json?.error], [400, 'invalid_request']);
 

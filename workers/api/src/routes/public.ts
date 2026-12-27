@@ -412,11 +412,11 @@ publicRoutes.post('/:slug/report', async (c) => {
 
   const parsed = await parseJson(c, reportSchema);
   if (!parsed.ok) return parsed.response;
-  const { reason, detail, staff_id } = parsed.data;
+  const { reason, detail, contact, staff_id } = parsed.data;
 
   const id = `ld_${ulid()}`;
-  const contact = `report:${staff_id || 'album'}`;
-  const message = detail ? `${reason}\n${detail}` : reason;
+  const target = staff_id ? `技师 ${staff_id}` : '相册';
+  const message = `投诉对象：${target}\n原因：${reason}\n详细情况：${detail}`;
   await c.env.DB.prepare(
     'INSERT INTO leads (id, shop_name, contact, message) VALUES (?, ?, ?, ?)',
   )
@@ -424,18 +424,15 @@ publicRoutes.post('/:slug/report', async (c) => {
     .run();
 
   const reportNotice = [
-    '🚩 新举报',
+    '🚩 新投诉',
     `店铺：${tenant.name}（${tenant.slug}）`,
+    `对象：${target}`,
     `原因：${reason}`,
-    `详情：${detail || '无'}`,
+    `详细情况：${detail}`,
+    `联系方式：${contact}`,
   ].join('\n');
-  runInBackground(
-    c,
-    Promise.all([
-      notifyTelegram(c.env, reportNotice),
-      notifyTenant(c.env, tenant.id, reportNotice),
-    ]),
-  );
+  // 投诉仅通知平台绑定 chat（平台方裁决用），不发给商家
+  runInBackground(c, notifyTelegram(c.env, reportNotice));
   return c.json({ ok: true });
 });
 

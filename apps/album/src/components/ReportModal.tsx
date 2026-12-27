@@ -1,37 +1,49 @@
 import { useState } from 'preact/hooks';
 import { ApiError, postReport } from '../api';
-import type { Dict } from '../i18n';
+import { fmt, type Dict } from '../i18n';
 import { IconCheck, IconClose } from '../icons';
 
 interface ReportModalProps {
   slug: string;
+  shopName: string;
   dict: Dict;
   onClose: () => void;
 }
 
-export function ReportModal({ slug, dict, onClose }: ReportModalProps) {
+export function ReportModal({ slug, shopName, dict, onClose }: ReportModalProps) {
   const [reason, setReason] = useState('');
   const [detail, setDetail] = useState('');
+  const [contact, setContact] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [contactError, setContactError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const reasons = [
-    dict.reasonInappropriate,
-    dict.reasonFalse,
-    dict.reasonHarassment,
-    dict.reasonOther,
-  ];
+  const reasons = [dict.reasonFalse, dict.reasonHarassment, dict.reasonOther];
+  const title = fmt(dict.reportTitleTpl, { shop: shopName || '' }).trim();
 
   const submit = async () => {
     if (!reason || submitting) return;
+    const trimmedDetail = detail.trim();
+    const trimmedContact = contact.trim();
+    let invalid = false;
+    if (!trimmedDetail) {
+      setDetailError(dict.reportDetailRequired);
+      invalid = true;
+    }
+    if (!trimmedContact) {
+      setContactError(dict.reportContactRequired);
+      invalid = true;
+    }
+    if (invalid) return;
     setSubmitting(true);
     setError(null);
     try {
-      const trimmed = detail.trim();
       await postReport(slug, {
         reason,
-        ...(trimmed ? { detail: trimmed } : {}),
+        detail: trimmedDetail,
+        contact: trimmedContact,
       });
       setDone(true);
     } catch (err) {
@@ -48,7 +60,7 @@ export function ReportModal({ slug, dict, onClose }: ReportModalProps) {
         class="modal"
         role="dialog"
         aria-modal="true"
-        aria-label={dict.reportTitle}
+        aria-label={title}
         onClick={(event) => event.stopPropagation()}
       >
         {done ? (
@@ -65,7 +77,7 @@ export function ReportModal({ slug, dict, onClose }: ReportModalProps) {
         ) : (
           <>
             <div class="modal-head">
-              <h2>{dict.reportTitle}</h2>
+              <h2>{title}</h2>
               <button type="button" class="icon-btn" onClick={onClose} aria-label={dict.close}>
                 <IconClose size={17} />
               </button>
@@ -93,8 +105,36 @@ export function ReportModal({ slug, dict, onClose }: ReportModalProps) {
               maxLength={1000}
               placeholder={dict.reportDetailPlaceholder}
               value={detail}
-              onInput={(event) => setDetail((event.target as HTMLTextAreaElement).value)}
+              onInput={(event) => {
+                setDetail((event.target as HTMLTextAreaElement).value);
+                if (detailError) setDetailError('');
+              }}
             />
+            {detailError && (
+              <div class="form-error" role="alert">
+                {detailError}
+              </div>
+            )}
+            <label class="field-label" for="report-contact">
+              {dict.reportContact}
+            </label>
+            <input
+              id="report-contact"
+              type="text"
+              class="input"
+              maxLength={100}
+              placeholder={dict.reportContactPlaceholder}
+              value={contact}
+              onInput={(event) => {
+                setContact((event.target as HTMLInputElement).value);
+                if (contactError) setContactError('');
+              }}
+            />
+            {contactError && (
+              <div class="form-error" role="alert">
+                {contactError}
+              </div>
+            )}
             {error && (
               <div class="form-error" role="alert">
                 {error}

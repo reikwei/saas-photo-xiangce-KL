@@ -888,7 +888,7 @@ async function main() {
     eq(
       '绑定成功回复全文',
       bindReply?.[0]?.body?.text,
-      '✅ 已绑定「M3烟测店」相册通知：到期提醒、新举报会推送到这里。发送 /unbind 可解除绑定。',
+      '✅ 已绑定「M3烟测店」相册通知：到期提醒会推送到这里。发送 /unbind 可解除绑定。',
     );
     const boundRow = dbGet('SELECT * FROM telegram_bindings WHERE tenant_id = ? AND chat_id = ?', T1, '700002');
     check(
@@ -1022,18 +1022,17 @@ async function main() {
     await sleep(100);
     await fetch(`${TG_MOCK_BASE}/_mock/reset`, { method: 'POST' });
     const reportRes = await req('POST', `/api/public/${slugT1}/report`, {
-      body: { reason: `M3举报-${RUN}`, detail: '详情' },
+      body: { reason: `M3投诉-${RUN}`, detail: '详情', contact: '@m3_tg' },
     });
-    eq('举报 200', [reportRes.status, reportRes.json?.ok], [200, true]);
+    eq('投诉 200', [reportRes.status, reportRes.json?.ok], [200, true]);
     const platformReport = await waitForTg(
-      (b) => String(b.chat_id) === PLATFORM_CHAT && String(b.text).includes('🚩 新举报') && String(b.text).includes(`M3举报-${RUN}`),
+      (b) => String(b.chat_id) === PLATFORM_CHAT && String(b.text).includes('🚩 新投诉') && String(b.text).includes(`M3投诉-${RUN}`),
     );
-    const tenantReport = await waitForTg(
-      (b) => String(b.chat_id) === '700002' && String(b.text).includes('🚩 新举报') && String(b.text).includes(`M3举报-${RUN}`),
-    );
+    await sleep(400);
+    const tenantReport = tgMessagesTo('700002', (t) => t.includes('🚩 新投诉'));
     check('举报通知发给平台绑定', !!platformReport);
-    check('举报通知发给租户绑定', !!tenantReport);
-    check('举报通知含店铺名与 slug', String(tenantReport?.[0]?.body?.text).includes('店铺：M3烟测店（' + slugT1 + '）'), tenantReport?.[0]?.body?.text);
+    check('投诉通知不发给租户绑定', tenantReport.length === 0, JSON.stringify(tenantReport));
+    check('投诉通知含店铺名与 slug', String(platformReport?.[0]?.body?.text).includes('店铺：M3烟测店（' + slugT1 + '）'), platformReport?.[0]?.body?.text);
 
     // 总控 Telegram 回归
     const adminTg = await req('GET', '/api/admin/telegram', { cookie: adminCookie });

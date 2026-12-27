@@ -109,7 +109,7 @@ export function fetchStatus(slug: string): Promise<PublicStatusResponse> {
 
 export function postReport(
   slug: string,
-  payload: { reason: string; detail?: string; staff_id?: string },
+  payload: { reason: string; detail: string; contact: string; staff_id?: string },
 ): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>(`${publicBase(slug)}/report`, {
     method: 'POST',

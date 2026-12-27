@@ -553,7 +553,12 @@ export function App() {
         />
       )}
       {reportOpen && (
-        <ReportModal slug={slug} dict={dict} onClose={() => setReportOpen(false)} />
+        <ReportModal
+          slug={slug}
+          shopName={shopData.shop.name}
+          dict={dict}
+          onClose={() => setReportOpen(false)}
+        />
       )}
     </div>
   );

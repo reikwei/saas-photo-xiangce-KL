@@ -91,7 +91,8 @@ export const teamUpdateSchema = z.object({
 
 export const reportSchema = z.object({
   reason: z.string().trim().min(1).max(200),
-  detail: z.string().trim().max(1000).optional(),
+  detail: z.string().trim().min(1).max(1000),
+  contact: z.string().trim().min(1).max(100),
   staff_id: z.string().trim().max(64).optional(),
 });
 

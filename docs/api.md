@@ -169,16 +169,17 @@ Body：`{ "password": "1234" }`
 
 ### POST `/api/public/:slug/report`
 
-举报入口，写入 `leads`。
+投诉入口（相册页「投诉」），写入 `leads`。
 
 **请求**
 
 ```json
-{ "reason": "不当内容", "detail": "可选补充说明", "staff_id": "st_a01" }
+{ "reason": "虚假信息", "detail": "详细情况", "contact": "@mytelegram", "staff_id": "st_a01" }
 ```
 
-- `reason` 必填（1–200 字）；`detail` 可选（≤ 1000 字）；`staff_id` 可选。
-- 写入：`leads.shop_name = tenants.name`，`leads.contact = "report:" + (staff_id || "album")`，`leads.message = reason + ("\n" + detail 若提供)`，`status = "new"`。
+- `reason` 必填（1–200 字）；`detail` 必填（1–1000 字）；`contact` 必填（1–100 字，投诉人 Telegram / WhatsApp 账号）；`staff_id` 可选。
+- 写入：`leads.shop_name = tenants.name`，`leads.contact = contact`，`leads.message = "投诉对象：技师 <staff_id>|相册\n原因：<reason>\n详细情况：<detail>"`，`status = "new"`。
+- Telegram 通知：仅发给平台绑定 chat（不发给商家绑定）：`🚩 新投诉 / 店铺 / 对象 / 原因 / 详细情况 / 联系方式`。
 - 限流：同 IP 10 次/分钟 → `429 rate_limited`。
 - **200**：`{ "ok": true }`
 - 错误：`400 invalid_request`；`404 not_found`；`403 suspended`；`429 rate_limited`。

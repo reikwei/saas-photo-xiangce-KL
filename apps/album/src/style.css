@@ -1212,6 +1212,24 @@ video {
   opacity: 0.8;
 }
 
+.input {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.input::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
 .form-error {
   margin: -4px 0 12px;
   font-size: 12.5px;
