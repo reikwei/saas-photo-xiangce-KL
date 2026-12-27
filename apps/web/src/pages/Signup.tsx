@@ -11,7 +11,6 @@ import {
   SpinnerIcon,
 } from '../components/Icons';
 import { RouteStatusBadge } from '../components/AdminUI';
-import { btnPrimary, btnSecondary, Card, inputClass } from '../components/UI';
 
 const FIELD_ERROR_TEXT: Record<string, Record<string, string>> = {
   shop_name: { required: '请输入店名', too_long: '店名不能超过 60 个字' },
@@ -237,109 +236,122 @@ export function SignupPage() {
     }
   };
 
+  const inputCls =
+    'w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-sm outline-none transition placeholder:text-zinc-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20';
+
   if (result) {
     const { tenant, album_url, route_status } = result;
     const fallbackUrl = `${window.location.origin}/${tenant.slug}`;
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-10">
-        <div className="w-full max-w-lg" data-testid="signup-success">
-          <div className="mb-6 flex items-center justify-center gap-3">
-            <img src="/app/logo.png" alt="樱花相册" className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
-            <p className="text-base font-semibold text-zinc-900">樱花相册</p>
+      <div className="min-h-screen bg-[#faf9f6]">
+        <header className="border-b border-zinc-200 bg-white/90 backdrop-blur">
+          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+            <a href="https://photo.welotg.com/" className="flex items-center gap-2.5">
+              <img
+                src="/app/logo.png"
+                alt="樱花相册"
+                className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
+              />
+              <span className="text-sm font-bold text-zinc-900">樱花相册</span>
+            </a>
           </div>
+        </header>
 
-          <Card className="p-6 sm:p-8">
-            <div className="text-center">
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <CheckCircle2 className="h-7 w-7" />
+        <div className="flex items-center justify-center px-4 py-10">
+          <div className="w-full max-w-lg" data-testid="signup-success">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+              <div className="text-center">
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+                  <CheckCircle2 className="h-7 w-7" />
+                </div>
+                <h1 className="text-xl font-bold tracking-tight text-zinc-900">注册成功！</h1>
+                <p className="mt-1.5 text-sm text-zinc-500">
+                  「{tenant.name}」已创建，14 天免费试用已开始，已自动登录店长账号。
+                </p>
               </div>
-              <h1 className="text-xl font-bold tracking-tight text-zinc-900">注册成功！</h1>
-              <p className="mt-1.5 text-sm text-zinc-500">
-                「{tenant.name}」已创建，14 天免费试用已开始，已自动登录店长账号。
+
+              <dl className="mt-6 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-zinc-500">店铺子域名</dt>
+                  <dd className="font-mono text-xs font-medium text-zinc-800">{tenant.slug}</dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-zinc-500">相册地址</dt>
+                  <dd className="break-all text-right">
+                    <a
+                      href={album_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs text-red-700 hover:underline"
+                    >
+                      {album_url}
+                    </a>
+                  </dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-zinc-500">路径兜底地址</dt>
+                  <dd className="break-all text-right">
+                    <a
+                      href={fallbackUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs text-red-700 hover:underline"
+                    >
+                      {fallbackUrl}
+                    </a>
+                  </dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-zinc-500">试用到期</dt>
+                  <dd className="text-xs text-zinc-700">{formatDate(tenant.trial_ends_at)}</dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <dt className="text-zinc-500">子域名路由</dt>
+                  <dd>
+                    <RouteStatusBadge status={route_status} />
+                  </dd>
+                </div>
+              </dl>
+
+              {route_status === 'active' ? (
+                <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
+                  子域名已开通，相册可立即访问。
+                </p>
+              ) : route_status === 'pending' ? (
+                <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm leading-6 text-amber-900">
+                  子域名路由正在开通中，稍候生效；可先使用路径兜底地址{' '}
+                  <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
+                </p>
+              ) : (
+                <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm leading-6 text-red-800">
+                  子域名自动开通失败，请联系平台处理；可先使用路径兜底地址{' '}
+                  <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
+                </p>
+              )}
+
+              <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  data-testid="signup-enter-app"
+                  onClick={enterApp}
+                  className="inline-flex flex-1 items-center justify-center rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700"
+                >
+                  进入商家后台
+                </button>
+                <a
+                  href={album_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex flex-1 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50"
+                >
+                  打开相册
+                </a>
+              </div>
+              <p className="mt-3 text-center text-xs text-zinc-400">
+                {countdown > 0 ? `${countdown} 秒后自动进入商家后台…` : '正在进入商家后台…'}
               </p>
             </div>
-
-            <dl className="mt-6 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-zinc-500">店铺子域名</dt>
-                <dd className="font-mono text-xs font-medium text-zinc-800">{tenant.slug}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-zinc-500">相册地址</dt>
-                <dd className="break-all text-right">
-                  <a
-                    href={album_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono text-xs text-emerald-700 hover:underline"
-                  >
-                    {album_url}
-                  </a>
-                </dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-zinc-500">路径兜底地址</dt>
-                <dd className="break-all text-right">
-                  <a
-                    href={fallbackUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono text-xs text-emerald-700 hover:underline"
-                  >
-                    {fallbackUrl}
-                  </a>
-                </dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-zinc-500">试用到期</dt>
-                <dd className="text-xs text-zinc-700">{formatDate(tenant.trial_ends_at)}</dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <dt className="text-zinc-500">子域名路由</dt>
-                <dd>
-                  <RouteStatusBadge status={route_status} />
-                </dd>
-              </div>
-            </dl>
-
-            {route_status === 'active' ? (
-              <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
-                子域名已开通，相册可立即访问。
-              </p>
-            ) : route_status === 'pending' ? (
-              <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm leading-6 text-amber-900">
-                子域名路由正在开通中，稍候生效；可先使用路径兜底地址{' '}
-                <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
-              </p>
-            ) : (
-              <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm leading-6 text-red-800">
-                子域名自动开通失败，请联系平台处理；可先使用路径兜底地址{' '}
-                <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
-              </p>
-            )}
-
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                data-testid="signup-enter-app"
-                onClick={enterApp}
-                className={`${btnPrimary} flex-1 py-2.5`}
-              >
-                进入商家后台
-              </button>
-              <a
-                href={album_url}
-                target="_blank"
-                rel="noreferrer"
-                className={`${btnSecondary} flex-1 py-2.5`}
-              >
-                打开相册
-              </a>
-            </div>
-            <p className="mt-3 text-center text-xs text-zinc-400">
-              {countdown > 0 ? `${countdown} 秒后自动进入商家后台…` : '正在进入商家后台…'}
-            </p>
-          </Card>
+          </div>
         </div>
       </div>
     );
@@ -378,32 +390,41 @@ export function SignupPage() {
   })();
 
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <header className="border-b border-zinc-200 bg-white/85 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <img src="/app/logo.png" alt="樱花相册" className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
-            <p className="text-sm font-semibold text-zinc-900">樱花相册</p>
-          </div>
-          <a
-            href="/app/login"
-            className="text-sm font-medium text-emerald-600 transition hover:underline"
-          >
-            已有账号？登录商家后台 →
+    <div className="min-h-screen bg-[#faf9f6]">
+      <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <a href="https://photo.welotg.com/" className="flex items-center gap-2.5">
+            <img
+              src="/app/logo.png"
+              alt="樱花相册"
+              className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
+            />
+            <span className="text-sm font-bold text-zinc-900">樱花相册</span>
           </a>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <a
+              href="https://photo.welotg.com/"
+              className="hidden text-sm font-medium text-zinc-600 transition hover:text-zinc-900 sm:inline"
+            >
+              官网首页
+            </a>
+            <a
+              href="/app/login"
+              className="inline-flex items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50"
+            >
+              登录商家后台
+            </a>
+          </div>
         </div>
       </header>
 
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-5 lg:py-12">
         <div className="hidden lg:col-span-2 lg:block">
-          <div className="sticky top-8 overflow-hidden rounded-3xl bg-zinc-900 p-8 text-white">
-            <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/20 blur-3xl" />
-            <div className="absolute -bottom-20 -left-12 h-56 w-56 rounded-full bg-teal-500/15 blur-3xl" />
+          <div className="sticky top-24 overflow-hidden rounded-3xl bg-zinc-950 p-8 text-white">
+            <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-red-500/25 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-20 -left-12 h-56 w-56 rounded-full bg-rose-500/20 blur-3xl" />
             <div className="relative">
-              <p className="text-xs font-medium uppercase tracking-wider text-emerald-300">
-                14 天免费试用 · 无需信用卡
-              </p>
-              <h1 className="mt-3 text-2xl font-bold leading-snug tracking-tight">
+              <h1 className="text-2xl font-bold leading-snug tracking-tight sm:text-3xl">
                 3 分钟上线
                 <br />
                 你的技师相册
@@ -417,7 +438,7 @@ export function SignupPage() {
               <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4 text-xs leading-5 text-zinc-300">
                 <p className="font-medium text-white">注册后你将获得</p>
                 <p className="mt-1.5">
-                  专业版全部功能试用 14 天：40 位技师、8 个分区、照片与视频上传、双语相册。
+                  专业版全部功能试用 14 天：40 位技师、8 个分区、照片与视频上传、多语言相册。
                 </p>
               </div>
             </div>
@@ -425,7 +446,7 @@ export function SignupPage() {
         </div>
 
         <div className="lg:col-span-3">
-          <Card className="p-5 sm:p-7">
+          <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-7">
             <h2 className="text-xl font-bold tracking-tight text-zinc-900">免费注册试用</h2>
 
             {auth ? (
@@ -460,7 +481,7 @@ export function SignupPage() {
                     }}
                     placeholder="如：康乐养生馆"
                     maxLength={60}
-                    className={inputClass}
+                    className={inputCls}
                   />
                   <FieldError message={fieldErrors.shop_name} />
                 </div>
@@ -478,7 +499,7 @@ export function SignupPage() {
                     }}
                     placeholder="如：陈店长"
                     maxLength={40}
-                    className={inputClass}
+                    className={inputCls}
                   />
                   <FieldError message={fieldErrors.contact_name} />
                 </div>
@@ -498,7 +519,7 @@ export function SignupPage() {
                       clearFieldError('whatsapp');
                     }}
                     placeholder="如：+60 12-345 6789"
-                    className={inputClass}
+                    className={inputCls}
                   />
                   <FieldError message={fieldErrors.whatsapp} />
                   {!fieldErrors.whatsapp ? (
@@ -520,8 +541,8 @@ export function SignupPage() {
                       setEmail(e.target.value);
                       clearFieldError('email');
                     }}
-                    placeholder="owner@example.com"
-                    className={inputClass}
+                    placeholder="your@email.com"
+                    className={inputCls}
                   />
                   <FieldError message={fieldErrors.email} />
                 </div>
@@ -542,7 +563,7 @@ export function SignupPage() {
                       clearFieldError('password');
                     }}
                     placeholder="至少 8 位，包含字母和数字"
-                    className={`${inputClass} pr-10`}
+                    className={`${inputCls} pr-10`}
                   />
                   <button
                     type="button"
@@ -574,13 +595,13 @@ export function SignupPage() {
                       setSlug(randomSlug());
                       clearFieldError('slug');
                     }}
-                    className="text-xs font-medium text-emerald-600 transition hover:underline"
+                    className="text-xs font-medium text-red-600 transition hover:underline"
                   >
                     随机生成
                   </button>
                 </div>
-                <div className="flex items-center rounded-lg border border-zinc-300 bg-white shadow-sm transition focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20">
-                  <span className="pl-3 text-xs text-zinc-400">https://</span>
+                <div className="flex items-center rounded-xl border border-zinc-300 bg-white shadow-sm transition focus-within:border-red-500 focus-within:ring-2 focus-within:ring-red-500/20">
+                  <span className="pl-3.5 text-xs text-zinc-400">https://</span>
                   <input
                     id="signup-slug"
                     type="text"
@@ -593,15 +614,11 @@ export function SignupPage() {
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm text-zinc-900 outline-none placeholder:text-zinc-400"
+                    className="min-w-0 flex-1 bg-transparent px-1 py-2.5 text-sm text-zinc-900 outline-none placeholder:text-zinc-400"
                   />
-                  <span className="pr-3 text-xs text-zinc-400">.welotg.com</span>
+                  <span className="pr-3.5 text-xs text-zinc-400">.welotg.com</span>
                 </div>
-                {fieldErrors.slug ? (
-                  <FieldError message={fieldErrors.slug} />
-                ) : (
-                  slugHint
-                )}
+                {fieldErrors.slug ? <FieldError message={fieldErrors.slug} /> : slugHint}
                 <p className="mt-1.5 break-all text-xs text-zinc-400">
                   相册预览：<span className="font-mono">https://{slugPreview}.welotg.com</span>
                   {' · '}兜底：<span className="font-mono">{window.location.origin}/{slugPreview}</span>
@@ -612,7 +629,7 @@ export function SignupPage() {
                 type="submit"
                 data-testid="signup-submit"
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-60"
               >
                 {submitting ? <SpinnerIcon className="h-4 w-4" /> : null}
                 {submitting ? '正在开通店铺…' : '免费注册，开始 14 天试用'}
@@ -621,9 +638,13 @@ export function SignupPage() {
                 注册即表示同意平台服务条款；试用 14 天，无需信用卡。
               </p>
             </form>
-          </Card>
+          </div>
         </div>
       </div>
+
+      <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-400">
+        © 2026 樱花相册 · Kuala Lumpur · Malaysia
+      </footer>
     </div>
   );
 }
