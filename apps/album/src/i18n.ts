@@ -112,7 +112,63 @@ const en: Dict = {
   gateTitleSuffix: '',
 };
 
+const ms: Dict = {
+  all: 'Semua',
+  outcall: 'Boleh Keluar',
+  free: 'Tersedia',
+  busy: 'Sibuk',
+  wait: 'Menunggu',
+  off: 'Rehat',
+  minutesShort: '{n} min',
+  loadMore: 'Muat lagi',
+  loadingMore: 'Memuatkan…',
+  loadMoreError: 'Gagal dimuatkan, tekan untuk cuba lagi',
+  allLoaded: 'Semua kakitangan hari ini telah dipaparkan',
+  emptyTitle: 'Tiada kakitangan bertugas hari ini',
+  emptyHint: 'Sila semak semula kemudian',
+  address: 'Alamat',
+  hours: 'Waktu Operasi',
+  viewMap: 'Lihat peta',
+  chatTelegram: 'Sembang Telegram',
+  report: 'Lapor',
+  reportTitle: 'Laporkan album ini',
+  reportReason: 'Sila pilih sebab',
+  reasonInappropriate: 'Kandungan tidak sesuai',
+  reasonFalse: 'Maklumat palsu',
+  reasonHarassment: 'Gangguan atau tingkah laku tidak wajar',
+  reasonOther: 'Lain-lain',
+  reportDetail: 'Butiran tambahan (pilihan)',
+  reportDetailPlaceholder: 'Sila terangkan keadaan…',
+  reportSubmit: 'Hantar laporan',
+  reportSubmitting: 'Menghantar…',
+  reportCancel: 'Batal',
+  reportThanksTitle: 'Terima kasih atas maklum balas anda',
+  reportThanksBody: 'Kami akan menyemak secepat mungkin.',
+  reportDone: 'Selesai',
+  reportError: 'Gagal dihantar, sila cuba lagi',
+  rateLimited: 'Terlalu banyak percubaan, sila cuba lagi kemudian',
+  close: 'Tutup',
+  prev: 'Sebelumnya',
+  next: 'Seterusnya',
+  bookWhatsApp: 'Tempah melalui WhatsApp',
+  waMessage: 'Hai, saya ingin menempah {code} {name}',
+  suspendedTitle: 'Album ini tidak tersedia buat sementara waktu',
+  suspendedBody: 'Kedai tidak memaparkan album sekarang. Sila semak semula kemudian.',
+  notFoundTitle: 'Album tidak dijumpai',
+  notFoundBody: 'Sila pastikan pautan adalah betul.',
+  errorTitle: 'Sambungan gagal',
+  errorBody: 'Sila semak rangkaian anda dan cuba lagi.',
+  retry: 'Cuba lagi',
+  pageTitleFallback: 'Album Bertugas Hari Ini',
+  gateSub: 'Masukkan kata laluan akses',
+  gateError: 'Kata laluan salah',
+  gateNetwork: 'Sambungan gagal, sila cuba lagi',
+  gateRetry: 'Cuba lagi dalam {time}',
+  gateTitleSuffix: '',
+};
+
 export function dictFor(lang: Lang): Dict {
+  if (lang === 'ms') return ms;
   return lang === 'en' ? en : zh;
 }
 
@@ -131,7 +187,8 @@ export function parseLanguages(raw: string | null | undefined): Lang[] {
   );
   const langs: Lang[] = [];
   if (set.has('zh')) langs.push('zh');
-  if (set.has('en') || set.has('ms')) langs.push('en');
+  if (set.has('en')) langs.push('en');
+  if (set.has('ms')) langs.push('ms');
   if (langs.length === 0) langs.push('zh');
   return langs;
 }
@@ -145,14 +202,14 @@ export function pickInitialLang(available: Lang[]): Lang {
   } catch {
     saved = null;
   }
-  if (saved === 'zh' || saved === 'en') {
+  if (saved === 'zh' || saved === 'en' || saved === 'ms') {
     if (available.includes(saved)) return saved;
   }
   return available.includes('zh') ? 'zh' : available[0];
 }
 
 export function applyDocumentLang(lang: Lang): void {
-  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang === 'ms' ? 'ms' : 'en';
 }
 
 export function buildWaMessage(lang: Lang, code: string, name: string | null): string {

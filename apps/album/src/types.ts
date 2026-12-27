@@ -1,6 +1,6 @@
 export type StaffStatus = 'free' | 'busy' | 'wait' | 'off';
 export type MediaType = 'image' | 'video';
-export type Lang = 'zh' | 'en';
+export type Lang = 'zh' | 'en' | 'ms';
 
 export interface MediaItem {
   id: string;

@@ -44,7 +44,7 @@ export function Header({
                   aria-pressed={lang === item}
                   onClick={() => onLangChange(item)}
                 >
-                  {item === 'zh' ? '中文' : 'EN'}
+                  {item === 'zh' ? '中文' : item === 'ms' ? 'BM' : 'EN'}
                 </button>
               ))}
             </div>

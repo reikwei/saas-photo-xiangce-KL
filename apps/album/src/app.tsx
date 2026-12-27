@@ -29,7 +29,8 @@ const POLL_INTERVAL_MS = 60000;
 
 function readSavedLang(): Lang {
   try {
-    return localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'zh';
+    const saved = localStorage.getItem(LANG_STORAGE_KEY);
+    return saved === 'en' || saved === 'ms' ? saved : 'zh';
   } catch {
     return 'zh';
   }
@@ -115,7 +116,7 @@ export function App() {
       ? (shopData.shop.watermark_text ?? '').trim() || shopData.shop.name
       : '';
   const availableLangs = useMemo<Lang[]>(
-    () => (shopData ? parseLanguages(shopData.plan.languages) : ['zh']),
+    () => (shopData ? parseLanguages(shopData.shop.lang) : ['zh']),
     [shopData],
   );
 
@@ -256,7 +257,7 @@ export function App() {
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute('content', theme === 'light' ? '#f5f2ec' : '#0e1014');
 
-        const initialLang = pickInitialLang(parseLanguages(shopRes.plan.languages));
+        const initialLang = pickInitialLang(parseLanguages(shopRes.shop.lang));
         setLang(initialLang);
 
         fetchStatus(slug)
