@@ -19,7 +19,7 @@ export function AlbumLinks({ slug }: { slug: string }) {
     }
   };
 
-  const rows = [{ key: 'sub', label: '正式地址', url: subdomainUrl, link: true }];
+  const rows = [{ key: 'sub', label: '客人访问地址', url: subdomainUrl, link: true }];
 
   return (
     <div className="space-y-2.5">
@@ -61,6 +61,7 @@ export function AlbumLinks({ slug }: { slug: string }) {
               </a>
             ) : null}
           </div>
+          <p className="mt-2 text-[11px] leading-5 text-zinc-500">复制链接发给客人（记得告知密码）</p>
         </div>
       ))}
     </div>
