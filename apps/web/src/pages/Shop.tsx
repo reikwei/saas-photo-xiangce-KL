@@ -238,7 +238,9 @@ export function ShopPage() {
             <p className="mt-1.5 text-xs text-red-600">{errors.gate_password}</p>
           ) : (
             <p className="mt-1.5 text-xs leading-5 text-zinc-400">
-              客人打开相册需输入 4 位数字密码才能查看；不能关闭，只能修改（默认 1234）。
+              客人访问相册输入 4 位数字密码才能查看；
+              <br />
+              不能关闭，只能修改（默认 1234）。
             </p>
           )}
         </div>
