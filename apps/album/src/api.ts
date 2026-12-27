@@ -1,4 +1,5 @@
 import type {
+  PublicGateResponse,
   PublicShopResponse,
   PublicStaffListResponse,
   PublicStatusResponse,
@@ -46,6 +47,45 @@ function publicBase(slug: string): string {
 
 export function resolveHost(host: string): Promise<{ slug: string }> {
   return request<{ slug: string }>(`/api/public/resolve?host=${encodeURIComponent(host)}`);
+}
+
+export function fetchGate(slug: string): Promise<PublicGateResponse> {
+  return request<PublicGateResponse>(`${publicBase(slug)}/gate`);
+}
+
+export interface UnlockResult {
+  ok: boolean;
+  locked?: boolean;
+  retry_after?: number;
+  error?: string;
+  status: number;
+}
+
+export async function unlockAlbum(slug: string, password: string): Promise<UnlockResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${publicBase(slug)}/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+  } catch {
+    return { ok: false, error: 'network_error', status: 0 };
+  }
+  type UnlockBody = { ok?: unknown; locked?: unknown; retry_after?: unknown; error?: unknown };
+  let data: UnlockBody | null = null;
+  try {
+    data = (await res.json()) as UnlockBody;
+  } catch {
+    data = null;
+  }
+  return {
+    ok: res.ok && data?.ok !== false,
+    locked: Boolean(data?.locked),
+    retry_after: typeof data?.retry_after === 'number' ? data.retry_after : undefined,
+    error: typeof data?.error === 'string' ? data.error : undefined,
+    status: res.status,
+  };
 }
 
 export function fetchShop(slug: string): Promise<PublicShopResponse> {

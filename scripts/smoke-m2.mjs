@@ -57,6 +57,10 @@ async function req(method, path, options = {}) {
   const base = options.base || BASE;
   const headers = { ...(options.headers || {}) };
   if (options.cookie) headers.Cookie = options.cookie;
+  else {
+    const gateSlug = gateSlugFromPath(path);
+    if (gateSlug && gateCookies[gateSlug]) headers.Cookie = gateCookies[gateSlug];
+  }
   let body;
   if (options.raw !== undefined) {
     body = options.raw;
@@ -86,6 +90,30 @@ function getCookie(res) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------- 相册访问密码门
+const gateCookies = {};
+
+function gateSlugFromPath(path) {
+  const m = /^\/api\/public\/([^/?]+)(\/(staff|status|gate))?(\?|$)/.exec(path);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+async function unlockGate(slug, password = '1234') {
+  const res = await req('POST', `/api/public/${encodeURIComponent(slug)}/unlock`, {
+    body: { password },
+  });
+  const list =
+    typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [res.headers.get('set-cookie')].filter(Boolean);
+  for (const sc of list) {
+    const m = new RegExp(`kl_gate_${slug}=([^;]*)`).exec(sc);
+    if (m) gateCookies[slug] = `kl_gate_${slug}=${m[1]}`;
+  }
+  return res;
+}
+
 
 async function login(email, password, headers = {}, base = BASE) {
   const res = await req('POST', '/api/auth/login', { body: { email, password }, headers, base });
@@ -335,14 +363,14 @@ function cleanup() {
 
 async function main() {
   try {
-    const ping = await fetch(`${BASE}/api/public/demo`);
+    const ping = await fetch(`${BASE}/api/public/demo/gate`);
     if (!ping.ok) throw new Error(`HTTP ${ping.status}`);
   } catch (err) {
     console.error(`无法连接 ${BASE}，请先启动 npm run dev:api:m2（${err.message}）`);
     process.exit(1);
   }
   try {
-    const ping = await fetch(`${BASE_NO_TOKEN}/api/public/demo`);
+    const ping = await fetch(`${BASE_NO_TOKEN}/api/public/demo/gate`);
     if (!ping.ok) throw new Error(`HTTP ${ping.status}`);
   } catch (err) {
     console.error(
@@ -553,6 +581,7 @@ async function main() {
     eq('新租户 /api/app/zones', [zones.status, zones.json?.items?.map((z) => z.name)], [200, ['A区']]);
     const shop = await req('GET', '/api/app/shop', { cookie: signupCookie });
     eq('新租户 /api/app/shop', [shop.status, shop.json?.shop?.shop_name, shop.json?.shop?.whatsapp], [200, '烟测养生馆', '60123456789']);
+    await unlockGate(slug1);
     const pub = await req('GET', `/api/public/${slug1}`);
     eq(
       '新租户公开相册',
@@ -661,6 +690,7 @@ async function main() {
       `got ${tf?.route_status} / ${tf?.route_error}`,
     );
     check('失败路由仍自动登录', !!getCookie(res));
+    await unlockGate(slugFail);
     const pub = await req('GET', `/api/public/${slugFail}`);
     eq('失败路由租户相册仍可访问', pub.status, 200);
   }

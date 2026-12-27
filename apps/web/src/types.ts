@@ -142,6 +142,7 @@ export interface ShopSettings {
   theme: string;
   watermark: number;
   watermark_text: string | null;
+  gate_password: string;
   lang: string;
   updated_at: string | null;
 }

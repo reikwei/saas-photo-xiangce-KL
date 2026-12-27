@@ -42,6 +42,10 @@ function section(title) {
 async function req(method, path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.cookie) headers.Cookie = options.cookie;
+  else {
+    const gateSlug = gateSlugFromPath(path);
+    if (gateSlug && gateCookies[gateSlug]) headers.Cookie = gateCookies[gateSlug];
+  }
   let body;
   if (options.raw !== undefined) {
     body = options.raw;
@@ -71,6 +75,30 @@ function getCookie(res) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------- 相册访问密码门
+const gateCookies = {};
+
+function gateSlugFromPath(path) {
+  const m = /^\/api\/public\/([^/?]+)(\/(staff|status|gate))?(\?|$)/.exec(path);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+async function unlockGate(slug, password = '1234') {
+  const res = await req('POST', `/api/public/${encodeURIComponent(slug)}/unlock`, {
+    body: { password },
+  });
+  const list =
+    typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [res.headers.get('set-cookie')].filter(Boolean);
+  for (const sc of list) {
+    const m = new RegExp(`kl_gate_${slug}=([^;]*)`).exec(sc);
+    if (m) gateCookies[slug] = `kl_gate_${slug}=${m[1]}`;
+  }
+  return res;
+}
+
 
 async function login(email, password, headers = {}) {
   const res = await req('POST', '/api/auth/login', { body: { email, password }, headers });
@@ -130,7 +158,7 @@ function dbRun(sql, ...params) {
   db.prepare(sql).run(...params);
 }
 
-function clearKvRateLimits() {
+function clearKvKeys(likePattern) {
   const dir = join(root, '.wrangler/state/v3/kv/miniflare-KVNamespaceObject');
   let files = [];
   try {
@@ -141,12 +169,16 @@ function clearKvRateLimits() {
   for (const f of files) {
     try {
       const kv = new DatabaseSync(join(dir, f));
-      kv.prepare("DELETE FROM _mf_entries WHERE key LIKE 'rl:%'").run();
+      kv.prepare('DELETE FROM _mf_entries WHERE key LIKE ?').run(likePattern);
       kv.close();
     } catch {
       // ignore
     }
   }
+}
+
+function clearKvRateLimits() {
+  clearKvKeys('rl:%');
 }
 
 function mediaPath(url) {
@@ -171,7 +203,7 @@ async function getStatus() {
 async function main() {
   // 确认服务可达
   try {
-    const ping = await fetch(`${BASE}/api/public/demo`);
+    const ping = await fetch(`${BASE}/api/public/demo/gate`);
     if (!ping.ok) throw new Error(`HTTP ${ping.status}`);
   } catch (err) {
     console.error(`无法连接 ${BASE}，请先启动 npm run dev:api（${err.message}）`);
@@ -179,7 +211,46 @@ async function main() {
   }
 
   resetSeed();
+  clearKvKeys('gate%');
   console.log(`smoke run ${RUN_ID} @ ${BASE}`);
+
+  // ---------------------------------------------------------------- 相册访问密码门
+  section('相册访问密码门');
+  {
+    const locked = await req('GET', '/api/public/demo');
+    eq('未解锁 GET shop 401 locked', [locked.status, locked.json?.error], [401, 'locked']);
+    const lockedStaff = await req('GET', '/api/public/demo/staff');
+    eq('未解锁 GET staff 401 locked', [lockedStaff.status, lockedStaff.json?.error], [401, 'locked']);
+    const lockedStatus = await req('GET', '/api/public/demo/status');
+    eq('未解锁 GET status 401 locked', [lockedStatus.status, lockedStatus.json?.error], [401, 'locked']);
+    const gate = await req('GET', '/api/public/demo/gate');
+    eq('gate 信息', [gate.status, gate.json?.name, gate.json?.locked], [200, '康乐养生馆', true]);
+    const wrong = await req('POST', '/api/public/demo/unlock', { body: { password: '0000' } });
+    eq('错误密码 403', [wrong.status, wrong.json?.ok, wrong.json?.error], [403, false, '密码错误']);
+    const bad = await req('POST', '/api/public/demo/unlock', { body: { password: '12' } });
+    eq('非 4 位密码 403', [bad.status, bad.json?.error], [403, '密码错误']);
+    const ok = await unlockGate('demo');
+    eq('正确密码 200', [ok.status, ok.json?.ok], [200, true]);
+    check('unlock 设置 gate cookie', !!gateCookies.demo, JSON.stringify(gateCookies));
+    const after = await req('GET', '/api/public/demo');
+    eq('解锁后 GET shop 200', [after.status, after.json?.shop?.name], [200, '康乐养生馆']);
+    const gate2 = await req('GET', '/api/public/demo/gate');
+    eq('解锁后 gate locked=false', gate2.json?.locked, false);
+
+    // 连续 3 次错误 → 锁定 1 小时
+    await req('POST', '/api/public/demo/unlock', { body: { password: '0001' } });
+    await req('POST', '/api/public/demo/unlock', { body: { password: '0002' } });
+    const third = await req('POST', '/api/public/demo/unlock', { body: { password: '0003' } });
+    eq('第 3 次错误 → 锁定', [third.status, third.json?.locked, third.json?.retry_after], [403, true, 3600]);
+    const lockedTry = await req('POST', '/api/public/demo/unlock', { body: { password: '1234' } });
+    eq('锁定期间正确密码也拒绝', [lockedTry.status, lockedTry.json?.locked], [403, true]);
+    const gateLocked = await req('GET', '/api/public/demo/gate', { cookie: 'x=1' });
+    check('gate 返回 lock_seconds', gateLocked.json?.lock_seconds > 0, String(gateLocked.json?.lock_seconds));
+    clearKvKeys('gatelock:%');
+    clearKvKeys('gatefail:%');
+    const ok2 = await unlockGate('demo');
+    eq('清除锁定后正确密码 200', [ok2.status, ok2.json?.ok], [200, true]);
+  }
 
   // ---------------------------------------------------------------- 公共接口
   section('公共接口');

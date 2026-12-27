@@ -559,7 +559,7 @@ async function stopDev() {
     }
     const free = await waitFor(async () => {
       try {
-        await fetch(`${BASE}/api/public/demo`, { signal: AbortSignal.timeout(800) });
+        await fetch(`${BASE}/api/public/demo/gate`, { signal: AbortSignal.timeout(800) });
         return false;
       } catch {
         return true;
@@ -608,7 +608,7 @@ async function startDev() {
   devProc.stderr?.on('data', append);
   const ready = await waitFor(async () => {
     try {
-      const res = await fetch(`${BASE}/api/public/demo`, { signal: AbortSignal.timeout(1500) });
+      const res = await fetch(`${BASE}/api/public/demo/gate`, { signal: AbortSignal.timeout(1500) });
       return res.status === 200;
     } catch {
       return false;
@@ -845,15 +845,15 @@ async function main() {
   const fdCookie = fdLogin.cookie;
 
   // ================================================================ Telegram 绑定
-  section('Telegram 平台绑定 /start 与商家绑定');
+  section('Telegram 平台绑定 /subscribe 与商家绑定');
   {
     await fetch(`${TG_MOCK_BASE}/_mock/reset`, { method: 'POST' });
-    const start = await webhook(webhookUpdate(PLATFORM_CHAT, '/start', { username: 'platform_user', first_name: '平台' }));
-    eq('/start 返回 200 {ok:true}', [start.status, start.json], [200, { ok: true }]);
+    const start = await webhook(webhookUpdate(PLATFORM_CHAT, '/subscribe', { username: 'platform_user', first_name: '平台' }));
+    eq('/subscribe 返回 200 {ok:true}', [start.status, start.json], [200, { ok: true }]);
     const msgs = await waitForTg(
-      (b) => String(b.chat_id) === PLATFORM_CHAT && String(b.text).includes('相册通知机器人正常运转'),
+      (b) => String(b.chat_id) === PLATFORM_CHAT && String(b.text).includes('已订阅平台通知'),
     );
-    check('平台 /start 回复', !!msgs);
+    check('平台 /subscribe 回复', !!msgs);
     const row = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", PLATFORM_CHAT);
     check(
       '平台绑定入库（tenant_id=\'\' / active / fail_count 0）',
@@ -1061,7 +1061,7 @@ async function main() {
     const adminDel2 = await req('DELETE', `/api/admin/telegram/chats/${PLATFORM_CHAT}`, { cookie: adminCookie });
     eq('admin 重复删除 404', [adminDel2.status, adminDel2.json?.error], [404, 'not_found']);
     // 重新订阅平台绑定供后续测试
-    await webhook(webhookUpdate(PLATFORM_CHAT, '/start', { username: 'platform_user', first_name: '平台' }));
+    await webhook(webhookUpdate(PLATFORM_CHAT, '/subscribe', { username: 'platform_user', first_name: '平台' }));
     await sleep(150);
   }
 
@@ -1388,7 +1388,7 @@ async function main() {
     insertBinding(GRACE, '710005');
     // 确保平台绑定存在且 active
     if (!dbGet("SELECT id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ? AND status = 'active'", PLATFORM_CHAT)) {
-      await webhook(webhookUpdate(PLATFORM_CHAT, '/start'));
+      await webhook(webhookUpdate(PLATFORM_CHAT, '/subscribe'));
       await sleep(150);
     }
     clearKvKeys();
@@ -1531,7 +1531,7 @@ async function main() {
       cookie: ownerT1Cookie,
       body: { email: ADMIN_EMAIL, current_password: PASSWORD },
     });
-    eq('改邮箱重复 409 email_taken', [dupEmail.status, dupEmail.json?.error], [409, 'email_taken']);
+    eq('商家改邮箱 403 email_locked', [dupEmail.status, dupEmail.json?.error], [403, 'email_locked']);
     const badEmail = await req('PATCH', '/api/auth/account', {
       cookie: ownerT1Cookie,
       body: { email: 'not-an-email', current_password: PASSWORD },
@@ -1543,11 +1543,11 @@ async function main() {
       cookie: ownerT1Cookie,
       body: { email: newEmail, current_password: PASSWORD },
     });
-    check('owner 改邮箱 200', emailRes.status === 200 && emailRes.json?.user?.email === newEmail, emailRes.text.slice(0, 200));
+    eq('owner 改邮箱 403 email_locked', [emailRes.status, emailRes.json?.error], [403, 'email_locked']);
     const oldLogin = await login(emailT1, PASSWORD);
-    eq('旧邮箱登录 401', [oldLogin.status, oldLogin.json?.error], [401, 'invalid_credentials']);
+    check('旧邮箱仍可登录 200', oldLogin.status === 200 && !!oldLogin.cookie);
     const newLogin = await login(newEmail, PASSWORD);
-    check('新邮箱 + 旧密码登录 200', newLogin.status === 200 && !!newLogin.cookie);
+    eq('新邮箱登录 401', [newLogin.status, newLogin.json?.error], [401, 'invalid_credentials']);
 
     const weak = await req('PATCH', '/api/auth/account', {
       cookie: ownerT1Cookie,
@@ -1568,9 +1568,9 @@ async function main() {
     check('owner 改密码 200', passRes.status === 200, passRes.text.slice(0, 200));
     const meAfterPass = await req('GET', '/api/auth/me', { cookie: ownerT1Cookie });
     eq('改密码后当前 session 仍有效', meAfterPass.status, 200);
-    const oldPassLogin = await login(newEmail, PASSWORD);
+    const oldPassLogin = await login(emailT1, PASSWORD);
     eq('旧密码登录 401', [oldPassLogin.status, oldPassLogin.json?.error], [401, 'invalid_credentials']);
-    const newPassLogin = await login(newEmail, newPassword);
+    const newPassLogin = await login(emailT1, newPassword);
     check('新密码登录 200', newPassLogin.status === 200 && !!newPassLogin.cookie);
     const passAudit = dbGet(
       "SELECT * FROM audit_logs WHERE action = 'user.account_update' AND tenant_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",

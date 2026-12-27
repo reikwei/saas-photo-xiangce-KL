@@ -119,6 +119,7 @@ async function loadShop(env: AppEnv['Bindings'], tenant: Tenant): Promise<ShopSe
     theme: 'dark',
     watermark: 0,
     watermark_text: null,
+    gate_password: '1234',
     lang: 'zh,en',
     updated_at: null,
   };

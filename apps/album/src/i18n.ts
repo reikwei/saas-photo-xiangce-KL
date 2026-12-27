@@ -48,6 +48,11 @@ const zh = {
   errorBody: '请检查网络后重试。',
   retry: '重试',
   pageTitleFallback: '今日在岗相册',
+  gateSub: '请输入访问密码',
+  gateError: '密码错误',
+  gateNetwork: '网络连接失败，请重试',
+  gateRetry: '{time} 后再试',
+  gateTitleSuffix: '相册',
 };
 
 export type Dict = typeof zh;
@@ -100,6 +105,11 @@ const en: Dict = {
   errorBody: 'Please check your network and try again.',
   retry: 'Retry',
   pageTitleFallback: "Today's Staff",
+  gateSub: 'Enter access password',
+  gateError: 'Wrong password',
+  gateNetwork: 'Connection failed, please try again',
+  gateRetry: 'Try again in {time}',
+  gateTitleSuffix: '',
 };
 
 export function dictFor(lang: Lang): Dict {

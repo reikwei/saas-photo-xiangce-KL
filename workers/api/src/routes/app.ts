@@ -141,6 +141,7 @@ async function loadShop(c: Context<AppEnv>, tenant: Tenant): Promise<ShopSetting
     theme: 'dark',
     watermark: 0,
     watermark_text: null,
+    gate_password: '1234',
     lang: 'zh,en',
     updated_at: null,
   };
@@ -491,6 +492,7 @@ appRoutes.patch('/shop', async (c) => {
     'theme',
     'watermark',
     'watermark_text',
+    'gate_password',
     'lang',
   ] as const;
   for (const col of columns) {
@@ -515,8 +517,8 @@ appRoutes.patch('/shop', async (c) => {
         .run();
     } else {
       await c.env.DB.prepare(
-        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, hours, theme, watermark, watermark_text, lang, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, hours, theme, watermark, watermark_text, gate_password, lang, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           tenant.id,
@@ -529,6 +531,7 @@ appRoutes.patch('/shop', async (c) => {
           input.theme ?? 'dark',
           input.watermark ?? 0,
           input.watermark_text ?? null,
+          input.gate_password ?? '1234',
           input.lang ?? 'zh,en',
           updatedAt,
         )

@@ -36,6 +36,12 @@ export interface PublicPlan {
   video_max: number;
 }
 
+export interface PublicGateResponse {
+  name: string;
+  locked: boolean;
+  lock_seconds: number;
+}
+
 export interface PublicShopResponse {
   shop: PublicShop;
   zones: PublicZone[];

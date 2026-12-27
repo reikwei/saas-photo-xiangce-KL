@@ -307,14 +307,14 @@ async function waitForMessages(predicate, count = 1, timeoutMs = 4000) {
 
 async function main() {
   try {
-    const ping = await fetch(`${BASE}/api/public/demo`);
+    const ping = await fetch(`${BASE}/api/public/demo/gate`);
     if (!ping.ok) throw new Error(`HTTP ${ping.status}`);
   } catch (err) {
     console.error(`无法连接 ${BASE}，请先启动 npm run dev:api:telegram（${err.message}）`);
     process.exit(1);
   }
   try {
-    const ping = await fetch(`${BASE_NO_TOKEN}/api/public/demo`);
+    const ping = await fetch(`${BASE_NO_TOKEN}/api/public/demo/gate`);
     if (!ping.ok) throw new Error(`HTTP ${ping.status}`);
   } catch (err) {
     console.error(

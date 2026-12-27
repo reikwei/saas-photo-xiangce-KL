@@ -42,6 +42,81 @@ async function loadPublicTenant(
   return { tenant };
 }
 
+// ---------------------------------------------------------------- 相册访问密码门
+const GATE_COOKIE_TTL_SECONDS = 12 * 3600;
+const GATE_FAIL_LIMIT = 3;
+const GATE_LOCK_SECONDS = 3600;
+const GATE_DEFAULT_PASSWORD = '1234';
+
+function gateCookieName(slug: string): string {
+  return `kl_gate_${slug.replace(/[^a-z0-9_-]/gi, '').toLowerCase()}`;
+}
+
+function readCookie(c: Context<AppEnv>, name: string): string | null {
+  const header = c.req.header('Cookie') ?? '';
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx < 0) continue;
+    if (part.slice(0, idx).trim() === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return part.slice(idx + 1).trim();
+      }
+    }
+  }
+  return null;
+}
+
+async function isGateUnlocked(c: Context<AppEnv>, slug: string): Promise<boolean> {
+  const token = readCookie(c, gateCookieName(slug));
+  if (!token) return false;
+  try {
+    const hit = await c.env.KV.get(`gate:${slug}:${token}`);
+    return hit === '1';
+  } catch {
+    return false;
+  }
+}
+
+async function requireGate(c: Context<AppEnv>, slug: string): Promise<Response | null> {
+  if (await isGateUnlocked(c, slug)) return null;
+  return c.json({ error: 'locked' }, 401);
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const left = enc.encode(a);
+  const right = enc.encode(b);
+  let diff = left.length ^ right.length;
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+async function loadGatePassword(c: Context<AppEnv>, tenantId: string): Promise<string> {
+  const row = await c.env.DB.prepare('SELECT gate_password FROM shop_settings WHERE tenant_id = ?')
+    .bind(tenantId)
+    .first<{ gate_password: string | null }>();
+  const value = (row?.gate_password ?? '').trim();
+  return /^\d{4}$/.test(value) ? value : GATE_DEFAULT_PASSWORD;
+}
+
+async function gateLockRemaining(c: Context<AppEnv>, slug: string, ip: string): Promise<number> {
+  try {
+    const raw = await c.env.KV.get(`gatelock:${slug}:${ip}`);
+    if (!raw) return 0;
+    const left = Math.ceil((Number(raw) - Date.now()) / 1000);
+    if (left > 0) return left;
+    await c.env.KV.delete(`gatelock:${slug}:${ip}`);
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
 function getDefaultCache(): Cache | null {
   try {
     if (typeof caches !== 'undefined' && caches.default) return caches.default;
@@ -64,10 +139,100 @@ publicRoutes.get('/resolve', async (c) => {
   return c.json({ slug: row.slug });
 });
 
+publicRoutes.get('/:slug/gate', async (c) => {
+  const resolved = await loadPublicTenant(c);
+  if ('error' in resolved) return resolved.error;
+  const tenant = resolved.tenant;
+  const shopRow = await c.env.DB.prepare('SELECT shop_name FROM shop_settings WHERE tenant_id = ?')
+    .bind(tenant.id)
+    .first<{ shop_name: string | null }>();
+  const name = (shopRow?.shop_name ?? tenant.name ?? '').trim();
+  const locked = !(await isGateUnlocked(c, tenant.slug));
+  const lockSeconds = locked ? await gateLockRemaining(c, tenant.slug, clientIp(c)) : 0;
+  return c.json({ name, locked, lock_seconds: lockSeconds });
+});
+
+publicRoutes.post('/:slug/unlock', async (c) => {
+  const resolved = await loadPublicTenant(c);
+  if ('error' in resolved) return resolved.error;
+  const tenant = resolved.tenant;
+  const slug = tenant.slug;
+  const ip = clientIp(c);
+  const lockKey = `gatelock:${slug}:${ip}`;
+  const failKey = `gatefail:${slug}:${ip}`;
+
+  const remaining = await gateLockRemaining(c, slug, ip);
+  if (remaining > 0) {
+    return c.json({ ok: false, locked: true, retry_after: remaining, error: '请稍后再试' }, 403);
+  }
+
+  let body: { password?: unknown } | null = null;
+  try {
+    body = (await c.req.json()) as { password?: unknown };
+  } catch {
+    body = null;
+  }
+  const given = typeof body?.password === 'string' ? body.password.trim() : '';
+  if (!/^\d{4}$/.test(given)) {
+    return c.json({ ok: false, error: '密码错误' }, 403);
+  }
+
+  const expected = await loadGatePassword(c, tenant.id);
+  if (!timingSafeEqual(expected, given)) {
+    let fails = 0;
+    try {
+      fails = Number((await c.env.KV.get(failKey)) ?? '0') || 0;
+    } catch {
+      fails = 0;
+    }
+    fails += 1;
+    if (fails >= GATE_FAIL_LIMIT) {
+      try {
+        await c.env.KV.put(lockKey, String(Date.now() + GATE_LOCK_SECONDS * 1000), {
+          expirationTtl: GATE_LOCK_SECONDS,
+        });
+        await c.env.KV.delete(failKey);
+      } catch {
+        // ignore KV errors
+      }
+      return c.json(
+        { ok: false, locked: true, retry_after: GATE_LOCK_SECONDS, error: '密码错误次数过多，请稍后再试' },
+        403,
+      );
+    }
+    try {
+      await c.env.KV.put(failKey, String(fails), { expirationTtl: GATE_LOCK_SECONDS });
+    } catch {
+      // ignore KV errors
+    }
+    return c.json({ ok: false, error: '密码错误' }, 403);
+  }
+
+  try {
+    await c.env.KV.delete(failKey);
+  } catch {
+    // ignore KV errors
+  }
+  const token = crypto.randomUUID().replace(/-/g, '');
+  try {
+    await c.env.KV.put(`gate:${slug}:${token}`, '1', { expirationTtl: GATE_COOKIE_TTL_SECONDS });
+  } catch {
+    return c.json({ ok: false, error: 'unlock_failed' }, 500);
+  }
+  const secure = new URL(c.req.url).protocol === 'https:' ? '; Secure' : '';
+  c.header(
+    'Set-Cookie',
+    `${gateCookieName(slug)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${GATE_COOKIE_TTL_SECONDS}${secure}`,
+  );
+  return c.json({ ok: true });
+});
+
 publicRoutes.get('/:slug', async (c) => {
   const resolved = await loadPublicTenant(c);
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
+  const locked = await requireGate(c, tenant.slug);
+  if (locked) return locked;
 
   const shopRow = await c.env.DB.prepare('SELECT * FROM shop_settings WHERE tenant_id = ?')
     .bind(tenant.id)
@@ -109,6 +274,8 @@ publicRoutes.get('/:slug/staff', async (c) => {
   const resolved = await loadPublicTenant(c);
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
+  const locked = await requireGate(c, tenant.slug);
+  if (locked) return locked;
 
   const zone = (c.req.query('zone') ?? '').trim();
   const outcall = c.req.query('outcall');
@@ -189,6 +356,8 @@ publicRoutes.get('/:slug/status', async (c) => {
   const resolved = await loadPublicTenant(c);
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
+  const locked = await requireGate(c, tenant.slug);
+  if (locked) return locked;
 
   const cache = getDefaultCache();
   const cacheKey = new Request(

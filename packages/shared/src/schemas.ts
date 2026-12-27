@@ -54,6 +54,11 @@ export const shopUpdateSchema = z.object({
   theme: z.enum(['dark', 'light']).optional(),
   watermark: boolInt.optional(),
   watermark_text: z.string().trim().max(16, 'invalid_watermark_text').nullable().optional(),
+  gate_password: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, 'invalid_gate_password')
+    .optional(),
   lang: z
     .string()
     .trim()

@@ -44,9 +44,35 @@
 
 ## 1. 公共接口（无需登录）
 
+### 相册访问密码门（公开相册）
+
+客人访问相册需先输入 4 位数字访问密码（默认 `1234`，存于 `shop_settings.gate_password`，商家后台只能修改不能关闭）。
+
+#### GET `/api/public/:slug/gate`
+
+返回密码页所需信息（不含相册内容）。
+
+**200**：`{ "name": "康乐养生馆", "locked": true, "lock_seconds": 0 }`
+
+- `name`：店铺名（密码页标题用）；`locked`：当前浏览器是否已解锁；`lock_seconds`：当前 IP 剩余锁定秒数（未锁定为 0）。
+- 错误：`404 not_found`；`403 suspended`。
+
+#### POST `/api/public/:slug/unlock`
+
+Body：`{ "password": "1234" }`
+
+- **200**：`{ "ok": true }`，并设置 Cookie `kl_gate_<slug>=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`（12 小时，KV 存 `gate:<slug>:<token>`）。
+- **403**：`{ "ok": false, "error": "密码错误" }`；同一 IP 连续输错 3 次后锁定 1 小时：`{ "ok": false, "locked": true, "retry_after": 3600, "error": "密码错误次数过多，请稍后再试" }`（锁定期间即使密码正确也返回 403）。
+- 错误：`404 not_found`；`403 suspended`。
+
+#### 未解锁时的公开接口
+
+- `GET /api/public/:slug`、`GET /api/public/:slug/staff`、`GET /api/public/:slug/status` 未解锁返回 **401** `{ "error": "locked" }`（在 404/403 检查之后）。
+- `POST /api/public/:slug/report`、`POST /api/public/:slug/track`、`GET /api/public/resolve` 不受密码门限制。
+
 ### GET `/api/public/:slug`
 
-返回店铺信息、分区、套餐允许的语言与租户状态。
+返回店铺信息、分区、套餐允许的语言与租户状态。需先解锁（见上）。
 
 **200 示例**
 
@@ -479,6 +505,7 @@
     "theme": "dark",
     "watermark": 0,
     "watermark_text": null,
+    "gate_password": "1234",
     "lang": "zh,en",
     "updated_at": "2026-12-27T12:45:57.000Z"
   },
@@ -507,6 +534,7 @@
 - `theme`：`dark | light`。
 - `watermark`：`0 | 1` 或布尔。
 - `watermark_text`：照片水印自定义文字，最多 16 个字符；空字符串归一化为 `null`（相册端回退显示店铺名）。仅在 `watermark = 1` 时显示在照片左下角，视频不加水印。
+- `gate_password`：相册访问密码，必须为 4 位数字（`^\d{4}$`），默认 `1234`；不可置空/关闭，只能修改。
 - `lang`：逗号分隔的 `zh` / `en` / `ms`，如 `zh,en`、`zh,en,ms`。
 - 更新时写 `updated_at`（ISO）。
 - **200**：`{ "shop": { ... } }`

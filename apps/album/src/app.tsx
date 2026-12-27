@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ApiError, fetchShop, fetchStaff, fetchStatus, postTrack, resolveHost } from './api';
+import { ApiError, fetchGate, fetchShop, fetchStaff, fetchStatus, postTrack, resolveHost } from './api';
 import type {
   Lang,
   PublicShopResponse,
@@ -18,11 +18,12 @@ import { Header } from './components/Header';
 import { StaffCard } from './components/StaffCard';
 import { StaffDrawer } from './components/StaffDrawer';
 import { Footer } from './components/Footer';
+import { Gate } from './components/Gate';
 import { ReportModal } from './components/ReportModal';
 import { StateView } from './components/StateView';
 import { IconInbox } from './icons';
 
-type PageState = 'loading' | 'ready' | 'suspended' | 'notfound' | 'error';
+type PageState = 'loading' | 'ready' | 'locked' | 'suspended' | 'notfound' | 'error';
 
 const POLL_INTERVAL_MS = 60000;
 
@@ -81,6 +82,7 @@ export function App() {
   );
   const [reloadToken, setReloadToken] = useState(0);
   const [shopData, setShopData] = useState<PublicShopResponse | null>(null);
+  const [gateInfo, setGateInfo] = useState<{ name: string; lock_seconds: number } | null>(null);
   const [staff, setStaff] = useState<PublicStaffItem[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -272,6 +274,17 @@ export function App() {
         );
       } catch (err) {
         if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401 && err.code === 'locked') {
+          try {
+            const gate = await fetchGate(slug);
+            if (cancelled) return;
+            setGateInfo({ name: gate.name, lock_seconds: gate.lock_seconds ?? 0 });
+            setPageState('locked');
+          } catch {
+            if (!cancelled) setPageState('error');
+          }
+          return;
+        }
         if (err instanceof ApiError && err.status === 403) setPageState('suspended');
         else if (err instanceof ApiError && err.status === 404) setPageState('notfound');
         else setPageState('error');
@@ -294,8 +307,11 @@ export function App() {
       try {
         const status = await fetchStatus(slug);
         if (!stopped) applyStatus(status);
-      } catch {
-        // ignore transient polling errors
+      } catch (err) {
+        if (!stopped && err instanceof ApiError && err.code === 'locked') {
+          setReloadToken((value) => value + 1);
+        }
+        // ignore other transient polling errors
       }
     };
 
@@ -438,6 +454,17 @@ export function App() {
   }, [overlayOpen]);
 
   if (pageState === 'loading') return <LoadingShell />;
+  if (pageState === 'locked') {
+    return (
+      <Gate
+        slug={slug}
+        name={gateInfo?.name ?? ''}
+        dict={dict}
+        initialLockSeconds={gateInfo?.lock_seconds ?? 0}
+        onUnlocked={() => setReloadToken((value) => value + 1)}
+      />
+    );
+  }
   if (pageState === 'suspended') return <StateView kind="suspended" dict={dict} />;
   if (pageState === 'notfound') return <StateView kind="notfound" dict={dict} />;
   if (pageState === 'error' || !shopData) {

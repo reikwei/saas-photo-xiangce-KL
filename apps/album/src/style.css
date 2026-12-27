@@ -583,6 +583,146 @@ video {
   margin: 0;
 }
 
+/* ---------- gate (album password) ---------- */
+
+.gate-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: max(72px, 12vh) 24px 40px;
+  background: var(--bg);
+  color: var(--text);
+  user-select: none;
+}
+
+.gate-brand {
+  text-align: center;
+  margin-bottom: 36px;
+}
+
+.gate-title {
+  margin: 0;
+  font-size: clamp(22px, 5.5vw, 28px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text);
+}
+
+.gate-sub {
+  margin: 12px 0 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.pin-dots {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 14px;
+  min-height: 14px;
+}
+
+.pin-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  background: transparent;
+  box-sizing: border-box;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.pin-dot.filled {
+  background: var(--accent);
+}
+
+.pin-dots.shake {
+  animation: pin-shake 0.35s ease;
+}
+
+@keyframes pin-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+
+.gate-error {
+  margin: 0 0 18px;
+  min-height: 1.2em;
+  font-size: 13px;
+  color: var(--red);
+  text-align: center;
+}
+
+.gate-error.hidden {
+  visibility: hidden;
+}
+
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  gap: 18px 28px;
+  justify-content: center;
+  margin-top: 28px;
+}
+
+.pin-key {
+  width: 72px;
+  height: 72px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font-size: 32px;
+  font-weight: 300;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, transform 0.08s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pin-key:active:not(.pin-key-spacer) {
+  background: var(--accent-soft);
+  transform: scale(0.96);
+}
+
+.pin-key:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.pin-pad.is-locked .pin-key:not(.pin-key-spacer) {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.pin-key-spacer {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pin-key-del {
+  font-size: 22px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 /* ---------- footer ---------- */
 
 .footer {

@@ -43,6 +43,7 @@ interface ShopForm {
   theme: 'dark' | 'light';
   watermark: boolean;
   watermark_text: string;
+  gate_password: string;
   langs: string[];
 }
 
@@ -61,6 +62,7 @@ function formFromShop(shop: ShopSettings): ShopForm {
     theme: shop.theme === 'light' ? 'light' : 'dark',
     watermark: shop.watermark === 1,
     watermark_text: shop.watermark_text ?? '',
+    gate_password: shop.gate_password ?? '1234',
     langs: langs.length > 0 ? langs : ['zh', 'en'],
   };
 }
@@ -78,6 +80,7 @@ export function ShopPage() {
     whatsapp?: string;
     telegram?: string;
     map_url?: string;
+    gate_password?: string;
     lang?: string;
   }>({});
   const [saving, setSaving] = useState(false);
@@ -108,7 +111,13 @@ export function ShopPage() {
 
   const update = <K extends keyof ShopForm>(key: K, value: ShopForm[K]) => {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
-    if (key === 'shop_name' || key === 'whatsapp' || key === 'telegram' || key === 'map_url') {
+    if (
+      key === 'shop_name' ||
+      key === 'whatsapp' ||
+      key === 'telegram' ||
+      key === 'map_url' ||
+      key === 'gate_password'
+    ) {
       setErrors((prev) => ({ ...prev, [key]: undefined }));
     }
   };
@@ -145,6 +154,10 @@ export function ShopPage() {
     if (mapUrl && !/^https?:\/\//i.test(mapUrl)) {
       nextErrors.map_url = '地图链接需以 http:// 或 https:// 开头';
     }
+    const gatePassword = form.gate_password.trim();
+    if (!/^\d{4}$/.test(gatePassword)) {
+      nextErrors.gate_password = '访问密码需为 4 位数字，例如 1234';
+    }
     if (form.langs.length === 0) nextErrors.lang = '至少选择一种语言';
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
@@ -163,6 +176,7 @@ export function ShopPage() {
         theme: form.theme,
         watermark: form.watermark ? 1 : 0,
         watermark_text: form.watermark_text.trim() || null,
+        gate_password: gatePassword,
         lang: form.langs.join(','),
       });
       setShop(res.shop);
@@ -441,6 +455,34 @@ export function ShopPage() {
                   </p>
                 </div>
               ) : null}
+            </div>
+
+            <div>
+              <label
+                htmlFor="shop-gate-password"
+                className="mb-1.5 block text-sm font-medium text-zinc-700"
+              >
+                相册访问密码
+              </label>
+              <input
+                id="shop-gate-password"
+                data-testid="shop-gate-password"
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={form.gate_password}
+                onChange={(e) => update('gate_password', e.target.value.replace(/\D/g, '').slice(0, 4))}
+                disabled={readOnly}
+                placeholder="1234"
+                className={`${mInput} ${errors.gate_password ? 'border-red-400' : ''}`}
+              />
+              {errors.gate_password ? (
+                <p className="mt-1.5 text-xs text-red-600">{errors.gate_password}</p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+                  客人打开相册需输入 4 位数字密码才能查看；不能关闭，只能修改（默认 1234）。
+                </p>
+              )}
             </div>
 
             <div>
