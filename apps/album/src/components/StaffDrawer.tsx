@@ -40,6 +40,13 @@ export function StaffDrawer({
   const name = item.name?.trim() || item.code;
   const ds = getDisplayStatus(item, now);
   const label = statusText(dict, ds);
+  const isPortraitVideo =
+    current?.type === 'video' &&
+    ratio?.id === current.id &&
+    (() => {
+      const [w, h] = ratio.value.split('/').map((part) => Number(part.trim()));
+      return w > 0 && h > w;
+    })();
 
   useEffect(() => {
     setIndex(0);
@@ -65,7 +72,7 @@ export function StaffDrawer({
         onClick={(event) => event.stopPropagation()}
       >
         <div
-          class="carousel"
+          class={`carousel${isPortraitVideo ? ' is-portrait-video' : ''}`}
           onTouchStart={(event) => {
             touchStartX.current = event.touches[0]?.clientX ?? null;
           }}
