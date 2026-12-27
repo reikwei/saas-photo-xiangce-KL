@@ -3,17 +3,26 @@ import type { Context } from 'hono';
 import {
   ADMIN_AUDIT_PAGE_SIZE,
   ADMIN_PAGE_SIZE,
+  INVOICE_STATUSES,
   LEAD_STATUSES,
   TENANT_STATUSES,
   adminPlanUpdateSchema,
   adminTenantUpdateSchema,
   domainSchema,
   extendTrialSchema,
+  invoiceMarkPaidSchema,
   leadUpdateSchema,
   parseDbTime,
   ulid,
   type AdminAuditItem,
   type AdminAuditListResponse,
+  type AdminDomainBindResponse,
+  type AdminDomainRemoveResponse,
+  type AdminDomainStatusResponse,
+  type AdminInvoiceListItem,
+  type AdminInvoiceListResponse,
+  type AdminInvoiceMarkPaidResponse,
+  type AdminInvoiceVoidResponse,
   type AdminLeadListResponse,
   type AdminPlanListResponse,
   type AdminStatsResponse,
@@ -28,7 +37,7 @@ import {
   type Plan,
   type ProvisionRouteResponse,
   type ShopSettings,
-  type TelegramChat,
+  type TelegramBinding,
   type TelegramSetupResponse,
   type TelegramTestResponse,
   type TelegramWebhookInfo,
@@ -37,9 +46,23 @@ import {
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { writeAudit } from '../lib/audit';
-import { appBaseUrl, provisionTenantRoute } from '../lib/cf';
+import {
+  albumBaseDomain,
+  appBaseUrl,
+  createCustomHostname,
+  deleteCustomHostname,
+  getCustomHostname,
+  provisionTenantRoute,
+} from '../lib/cf';
 import { loadPlan } from '../lib/plans';
-import { callTelegramApi, notifyTelegram, telegramConfigured } from '../lib/telegram';
+import { addMonthsClamped, addYearsClamped } from '../lib/time';
+import {
+  callTelegramApi,
+  deleteBinding,
+  listPlatformBindings,
+  notifyTelegram,
+  telegramConfigured,
+} from '../lib/telegram';
 import {
   buildSessionCookie,
   createSession,
@@ -500,7 +523,13 @@ adminRoutes.post('/tenants/:id/domain', async (c) => {
   const parsed = await parseJson(c, domainSchema);
   if (!parsed.ok) return parsed.response;
   const domain = parsed.data.custom_domain;
-  if (!DOMAIN_RE.test(domain)) {
+  const baseDomain = albumBaseDomain(c.env).toLowerCase();
+  if (
+    !DOMAIN_RE.test(domain) ||
+    domain === baseDomain ||
+    domain.endsWith(`.${baseDomain}`) ||
+    domain.startsWith('*.')
+  ) {
     return invalid(c, [{ path: 'custom_domain', message: 'invalid_domain' }]);
   }
   const dup = await c.env.DB.prepare(
@@ -510,7 +539,53 @@ adminRoutes.post('/tenants/:id/domain', async (c) => {
     .first<{ id: string }>();
   if (dup) return c.json({ error: 'domain_taken' }, 409);
 
-  await c.env.DB.prepare('UPDATE tenants SET custom_domain = ? WHERE id = ?')
+  let cfResult: { ok: boolean; id?: string; status?: string; error?: string };
+  if (existing.custom_hostname_id && existing.custom_domain === domain) {
+    const refreshed = await getCustomHostname(c.env, existing.custom_hostname_id);
+    cfResult = refreshed.ok
+      ? { ok: true, id: existing.custom_hostname_id, status: refreshed.status }
+      : { ok: false, error: refreshed.error };
+  } else {
+    if (existing.custom_hostname_id && existing.custom_domain && existing.custom_domain !== domain) {
+      await deleteCustomHostname(c.env, existing.custom_hostname_id);
+    }
+    cfResult = await createCustomHostname(c.env, domain);
+  }
+
+  if (cfResult.ok && cfResult.id) {
+    const hostnameStatus = cfResult.status || 'pending';
+    await c.env.DB.prepare(
+      'UPDATE tenants SET custom_domain = ?, custom_hostname_id = ?, custom_hostname_status = ? WHERE id = ?',
+    )
+      .bind(domain, cfResult.id, hostnameStatus, id)
+      .run();
+    await writeAudit(c.env, {
+      tenantId: id,
+      userId: admin.id,
+      action: 'tenant.domain',
+      target: `tenant:${id}`,
+      detail: {
+        custom_domain: { from: existing.custom_domain, to: domain },
+        custom_hostname_id: cfResult.id,
+        custom_hostname_status: hostnameStatus,
+        ok: true,
+      },
+    });
+    const tenant = await loadTenant(c.env, id);
+    const body: AdminDomainBindResponse = {
+      ok: true,
+      tenant: tenant ?? undefined,
+      custom_domain: domain,
+      custom_hostname_id: cfResult.id,
+      custom_hostname_status: hostnameStatus,
+    };
+    return c.json(body);
+  }
+
+  const error = cfResult.error || 'cloudflare_api_failed';
+  await c.env.DB.prepare(
+    "UPDATE tenants SET custom_domain = ?, custom_hostname_id = NULL, custom_hostname_status = 'manual_required' WHERE id = ?",
+  )
     .bind(domain, id)
     .run();
   await writeAudit(c.env, {
@@ -518,10 +593,219 @@ adminRoutes.post('/tenants/:id/domain', async (c) => {
     userId: admin.id,
     action: 'tenant.domain',
     target: `tenant:${id}`,
-    detail: { changes: { custom_domain: { from: existing.custom_domain, to: domain } } },
+    detail: {
+      custom_domain: { from: existing.custom_domain, to: domain },
+      custom_hostname_status: 'manual_required',
+      ok: false,
+      error,
+    },
+  });
+  const body: AdminDomainBindResponse = {
+    ok: false,
+    manual_required: true,
+    error,
+    guidance: '需在 Cloudflare 控制台为 welotg.com 开通 Cloudflare for SaaS 并设置回退源，然后重试',
+  };
+  return c.json(body);
+});
+
+adminRoutes.get('/tenants/:id/domain/status', async (c) => {
+  const id = c.req.param('id');
+  const tenant = await loadTenant(c.env, id);
+  if (!tenant) return c.json({ error: 'not_found' }, 404);
+
+  let status = tenant.custom_hostname_status;
+  let sslStatus: string | null | undefined;
+  let verification: unknown;
+  if (tenant.custom_hostname_id) {
+    const refreshed = await getCustomHostname(c.env, tenant.custom_hostname_id);
+    if (refreshed.ok) {
+      if (refreshed.status) status = refreshed.status;
+      sslStatus = refreshed.ssl_status ?? null;
+      verification = refreshed.verification ?? null;
+      if (status && status !== tenant.custom_hostname_status) {
+        await c.env.DB.prepare('UPDATE tenants SET custom_hostname_status = ? WHERE id = ?')
+          .bind(status, id)
+          .run();
+      }
+    }
+  }
+  const body: AdminDomainStatusResponse = {
+    custom_domain: tenant.custom_domain,
+    custom_hostname_status: status,
+    ...(sslStatus !== undefined ? { ssl_status: sslStatus } : {}),
+    ...(verification !== undefined && verification !== null ? { verification } : {}),
+  };
+  return c.json(body);
+});
+
+adminRoutes.delete('/tenants/:id/domain', async (c) => {
+  const admin = c.get('user');
+  const id = c.req.param('id');
+  const existing = await loadTenant(c.env, id);
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+
+  if (existing.custom_hostname_id) {
+    await deleteCustomHostname(c.env, existing.custom_hostname_id);
+  }
+  await c.env.DB.prepare(
+    'UPDATE tenants SET custom_domain = NULL, custom_hostname_id = NULL, custom_hostname_status = NULL WHERE id = ?',
+  )
+    .bind(id)
+    .run();
+  await writeAudit(c.env, {
+    tenantId: id,
+    userId: admin.id,
+    action: 'tenant.domain_remove',
+    target: `tenant:${id}`,
+    detail: {
+      custom_domain: { from: existing.custom_domain, to: null },
+      custom_hostname_id: { from: existing.custom_hostname_id, to: null },
+    },
   });
   const tenant = await loadTenant(c.env, id);
-  return c.json({ tenant });
+  const body: AdminDomainRemoveResponse = { ok: true, tenant: tenant! };
+  return c.json(body);
+});
+
+adminRoutes.get('/invoices', async (c) => {
+  const status = (c.req.query('status') ?? '').trim();
+  const tenantId = (c.req.query('tenant_id') ?? '').trim();
+  const page = parsePage(c.req.query('page'));
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (status && (INVOICE_STATUSES as readonly string[]).includes(status)) {
+    where.push('i.status = ?');
+    params.push(status);
+  }
+  if (tenantId) {
+    where.push('i.tenant_id = ?');
+    params.push(tenantId);
+  }
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+  const totalRow = await c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM invoices i ${whereSql}`)
+    .bind(...params)
+    .first<{ cnt: number }>();
+  const total = Number(totalRow?.cnt ?? 0);
+  const offset = (page - 1) * ADMIN_PAGE_SIZE;
+  const rows = await c.env.DB.prepare(
+    `SELECT i.id, i.tenant_id, t.name AS tenant_name, t.slug AS tenant_slug, i.plan_id, i.cycle,
+       i.amount, i.period_start, i.period_end, i.status, i.method, i.paid_at, i.created_at
+     FROM invoices i
+     LEFT JOIN tenants t ON t.id = i.tenant_id
+     ${whereSql}
+     ORDER BY i.created_at DESC, i.id DESC
+     LIMIT ? OFFSET ?`,
+  )
+    .bind(...params, ADMIN_PAGE_SIZE, offset)
+    .all<AdminInvoiceListItem>();
+  const body: AdminInvoiceListResponse = {
+    items: rows.results ?? [],
+    total,
+    page,
+    page_size: ADMIN_PAGE_SIZE,
+  };
+  return c.json(body);
+});
+
+adminRoutes.post('/invoices/:id/mark-paid', async (c) => {
+  const admin = c.get('user');
+  const id = c.req.param('id');
+  const invoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
+    .bind(id)
+    .first<Invoice>();
+  if (!invoice) return c.json({ error: 'not_found' }, 404);
+  if (invoice.status !== 'unpaid') return c.json({ error: 'invalid_state' }, 409);
+
+  let rawBody: unknown = {};
+  const text = await c.req.text();
+  if (text.trim()) {
+    try {
+      rawBody = JSON.parse(text);
+    } catch {
+      return c.json({ error: 'invalid_request' }, 400);
+    }
+  }
+  const parsed = invoiceMarkPaidSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return invalid(
+      c,
+      parsed.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message,
+      })),
+    );
+  }
+  const method = parsed.data.method ?? 'bank_transfer';
+
+  const tenant = await loadTenant(c.env, invoice.tenant_id);
+  if (!tenant) return c.json({ error: 'not_found' }, 404);
+
+  const now = Date.now();
+  const currentEnd = tenant.period_ends_at ? parseDbTime(tenant.period_ends_at) : NaN;
+  const base = Number.isFinite(currentEnd) && currentEnd > now ? currentEnd : now;
+  const startDate = new Date(base);
+  const cycle = invoice.cycle === 'year' ? 'year' : 'month';
+  const endDate = cycle === 'year' ? addYearsClamped(startDate, 1) : addMonthsClamped(startDate, 1);
+  const periodStart = startDate.toISOString();
+  const periodEnd = endDate.toISOString();
+  const paidAt = new Date(now).toISOString();
+
+  const updated = await c.env.DB.prepare(
+    "UPDATE invoices SET status = 'paid', paid_at = ?, method = ?, period_start = ?, period_end = ? WHERE id = ? AND status = 'unpaid'",
+  )
+    .bind(paidAt, method, periodStart, periodEnd, id)
+    .run();
+  if ((updated.meta?.changes ?? 0) === 0) return c.json({ error: 'invalid_state' }, 409);
+
+  await c.env.DB.prepare("UPDATE tenants SET period_ends_at = ?, status = 'active' WHERE id = ?")
+    .bind(periodEnd, tenant.id)
+    .run();
+
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: admin.id,
+    action: 'invoice.mark_paid',
+    target: `invoice:${id}`,
+    detail: { invoice_id: id, method, period_start: periodStart, period_end: periodEnd },
+  });
+
+  const newInvoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
+    .bind(id)
+    .first<Invoice>();
+  const newTenant = await loadTenant(c.env, tenant.id);
+  const body: AdminInvoiceMarkPaidResponse = { invoice: newInvoice!, tenant: newTenant! };
+  return c.json(body);
+});
+
+adminRoutes.post('/invoices/:id/void', async (c) => {
+  const admin = c.get('user');
+  const id = c.req.param('id');
+  const invoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
+    .bind(id)
+    .first<Invoice>();
+  if (!invoice) return c.json({ error: 'not_found' }, 404);
+  if (invoice.status !== 'unpaid') return c.json({ error: 'invalid_state' }, 409);
+
+  const updated = await c.env.DB.prepare(
+    "UPDATE invoices SET status = 'void' WHERE id = ? AND status = 'unpaid'",
+  )
+    .bind(id)
+    .run();
+  if ((updated.meta?.changes ?? 0) === 0) return c.json({ error: 'invalid_state' }, 409);
+
+  await writeAudit(c.env, {
+    tenantId: invoice.tenant_id,
+    userId: admin.id,
+    action: 'invoice.void',
+    target: `invoice:${id}`,
+    detail: { invoice_id: id },
+  });
+  const newInvoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
+    .bind(id)
+    .first<Invoice>();
+  const body: AdminInvoiceVoidResponse = { invoice: newInvoice! };
+  return c.json(body);
 });
 
 adminRoutes.get('/plans', async (c) => {
@@ -643,12 +927,20 @@ adminRoutes.get('/telegram', async (c) => {
       };
     }
   }
-  let chats: TelegramChat[] = [];
+  let chats: TelegramBinding[] = [];
   try {
-    const rows = await c.env.DB.prepare(
-      'SELECT chat_id, username, first_name, created_at FROM telegram_chats ORDER BY created_at ASC, chat_id ASC',
-    ).all<TelegramChat>();
-    chats = rows.results ?? [];
+    const rows = await listPlatformBindings(c.env);
+    chats = rows.map((row) => ({
+      chat_id: row.chat_id,
+      username: row.username,
+      first_name: row.first_name,
+      status: row.status,
+      fail_count: Number(row.fail_count ?? 0),
+      last_error: row.last_error,
+      created_at: row.created_at,
+      last_ok_at: row.last_ok_at,
+      unbound_at: row.unbound_at,
+    }));
   } catch (err) {
     console.error('[telegram] load chats failed:', err instanceof Error ? err.message : String(err));
   }
@@ -693,11 +985,13 @@ adminRoutes.post('/telegram/test', async (c) => {
 adminRoutes.delete('/telegram/chats/:chatId', async (c) => {
   const admin = c.get('user');
   const chatId = c.req.param('chatId');
-  const existing = await c.env.DB.prepare('SELECT chat_id FROM telegram_chats WHERE chat_id = ?')
+  const existing = await c.env.DB.prepare(
+    "SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?",
+  )
     .bind(chatId)
     .first<{ chat_id: string }>();
   if (!existing) return c.json({ error: 'not_found' }, 404);
-  await c.env.DB.prepare('DELETE FROM telegram_chats WHERE chat_id = ?').bind(chatId).run();
+  await deleteBinding(c.env, '', chatId);
   await writeAudit(c.env, {
     tenantId: null,
     userId: admin.id,

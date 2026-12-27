@@ -4,7 +4,9 @@ import {
   IMAGE_MIME_EXT,
   MAX_IMAGE_BYTES,
   MAX_VIDEO_BYTES,
+  TELEGRAM_BIND_TTL_SECONDS,
   VIDEO_MIME_EXT,
+  appTelegramBindSchema,
   effectiveEndTime,
   effectiveStatus,
   parseDbTime,
@@ -22,6 +24,10 @@ import {
   type AppStaffItem,
   type AppStaffListResponse,
   type AppTeamUser,
+  type AppTelegramBindLinkResponse,
+  type AppTelegramBindResponse,
+  type AppTelegramResponse,
+  type AppTelegramTestResponse,
   type AppZoneItem,
   type AppZoneListResponse,
   type Invoice,
@@ -31,6 +37,7 @@ import {
   type Quota,
   type ShopSettings,
   type Staff,
+  type TelegramBinding,
   type Tenant,
   type User,
   type Zone,
@@ -38,6 +45,16 @@ import {
 import type { AppEnv } from '../env';
 import { mediaUrl } from '../lib/media';
 import { hashPassword } from '../lib/password';
+import {
+  createBindToken,
+  deleteBinding,
+  getBotUsername,
+  listTenantBindings,
+  notifyTenant,
+  sendTelegramMessage,
+  telegramConfigured,
+  upsertBinding,
+} from '../lib/telegram';
 import { addMonthsClamped, addYearsClamped } from '../lib/time';
 import { parseJson } from '../lib/validate';
 import { authMiddleware } from '../middleware/auth';
@@ -749,12 +766,13 @@ appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
 
   const id = `inv_${ulid()}`;
   await c.env.DB.prepare(
-    'INSERT INTO invoices (id, tenant_id, plan_id, amount, period_start, period_end, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO invoices (id, tenant_id, plan_id, cycle, amount, period_start, period_end, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   )
     .bind(
       id,
       tenant.id,
       plan.id,
+      cycle,
       amount,
       startDate.toISOString(),
       endDate.toISOString(),
@@ -765,4 +783,97 @@ appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
     .bind(id)
     .first<Invoice>();
   return c.json({ invoice }, 201);
+});
+
+function toTelegramBinding(row: {
+  chat_id: string;
+  username: string | null;
+  first_name: string | null;
+  status: string;
+  fail_count: number;
+  last_error: string | null;
+  created_at: string;
+  last_ok_at: string | null;
+  unbound_at: string | null;
+}): TelegramBinding {
+  return {
+    chat_id: row.chat_id,
+    username: row.username,
+    first_name: row.first_name,
+    status: row.status,
+    fail_count: Number(row.fail_count ?? 0),
+    last_error: row.last_error,
+    created_at: row.created_at,
+    last_ok_at: row.last_ok_at,
+    unbound_at: row.unbound_at,
+  };
+}
+
+appRoutes.get('/telegram', async (c) => {
+  const tenant = c.get('tenant')!;
+  const configured = telegramConfigured(c.env);
+  const botUsername = await getBotUsername(c.env);
+  const rows = await listTenantBindings(c.env, tenant.id);
+  const body: AppTelegramResponse = {
+    configured,
+    bot_username: botUsername,
+    bindings: rows.map(toTelegramBinding),
+  };
+  return c.json(body);
+});
+
+appRoutes.post('/telegram/bind-link', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const user = c.get('user');
+  const botUsername = await getBotUsername(c.env);
+  if (!botUsername) return c.json({ error: 'telegram_unavailable' }, 503);
+  const { token, expires_in } = await createBindToken(c.env, tenant.id, user.id);
+  const body: AppTelegramBindLinkResponse = {
+    url: `https://t.me/${botUsername}?start=${token}`,
+    expires_in,
+  };
+  return c.json(body);
+});
+
+appRoutes.post('/telegram/bind', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const parsed = await parseJson(c, appTelegramBindSchema);
+  if (!parsed.ok) return parsed.response;
+  const chatId = parsed.data.chat_id;
+
+  const shop = await loadShop(c, tenant);
+  const shopName = shop.shop_name || tenant.name;
+  const result = await sendTelegramMessage(
+    c.env,
+    chatId,
+    `✅ 已绑定「${shopName}」相册通知`,
+  );
+  if (!result.ok) {
+    return c.json(
+      { error: 'telegram_send_failed', description: result.description || 'send_failed' },
+      400,
+    );
+  }
+  await upsertBinding(c.env, { tenantId: tenant.id, chatId });
+  const row = await c.env.DB.prepare(
+    'SELECT chat_id, username, first_name, status, fail_count, last_error, created_at, last_ok_at, unbound_at FROM telegram_bindings WHERE tenant_id = ? AND chat_id = ?',
+  )
+    .bind(tenant.id, chatId)
+    .first<TelegramBinding>();
+  const body: AppTelegramBindResponse = { ok: true, binding: row! };
+  return c.json(body);
+});
+
+appRoutes.delete('/telegram/bindings/:chatId', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const chatId = c.req.param('chatId');
+  await deleteBinding(c.env, tenant.id, chatId);
+  return c.json({ ok: true });
+});
+
+appRoutes.post('/telegram/test', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const sent = await notifyTenant(c.env, tenant.id, '🔔 相册通知机器人测试消息');
+  const body: AppTelegramTestResponse = { sent };
+  return c.json(body);
 });

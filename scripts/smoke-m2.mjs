@@ -169,7 +169,7 @@ function dbRun(sql, ...params) {
 }
 
 // ---------------------------------------------------------------- mock Cloudflare API
-const mock = { routes: [], requests: [] };
+const mock = { routes: [], customHostnames: [], requests: [] };
 
 function startMockServer() {
   const server = http.createServer((request, response) => {
@@ -189,8 +189,65 @@ function startMockServer() {
       }
       if (request.method === 'POST' && url.pathname === '/_mock/reset') {
         mock.routes = [];
+        mock.customHostnames = [];
         mock.requests = [];
         return send(200, { ok: true });
+      }
+      const chMatch = /^\/zones\/([^/]+)\/custom_hostnames(?:\/([^/]+))?$/.exec(url.pathname);
+      if (chMatch) {
+        const auth = request.headers.authorization || '';
+        const authOk = auth === `Bearer ${MOCK_TOKEN}`;
+        let parsed = {};
+        try {
+          parsed = JSON.parse(body || '{}');
+        } catch {
+          parsed = {};
+        }
+        mock.requests.push({
+          kind: 'custom_hostnames',
+          method: request.method,
+          zoneId: chMatch[1],
+          id: chMatch[2] || null,
+          hostname: parsed.hostname || null,
+          ssl: parsed.ssl || null,
+          authOk,
+        });
+        if (!authOk) {
+          return send(401, { success: false, errors: [{ code: 10000, message: 'Authentication error' }] });
+        }
+        if (request.method === 'POST' && !chMatch[2]) {
+          if (String(parsed.hostname || '').includes('fail')) {
+            return send(403, { success: false, errors: [{ code: 10000, message: 'mock custom hostname failure' }] });
+          }
+          if (mock.customHostnames.some((h) => h.hostname === parsed.hostname)) {
+            return send(400, { success: false, errors: [{ code: 1406, message: 'Duplicate custom hostname' }] });
+          }
+          const hostname = {
+            id: `ch_mock_${mock.customHostnames.length + 1}`,
+            hostname: parsed.hostname,
+            status: 'pending',
+            ssl: { status: 'pending_validation' },
+            ownership_verification: { type: 'txt', name: `_cf-custom-hostname.${parsed.hostname}`, value: 'mock-verify' },
+          };
+          mock.customHostnames.push(hostname);
+          return send(200, { success: true, errors: [], messages: [], result: hostname });
+        }
+        if (request.method === 'GET' && chMatch[2]) {
+          const found = mock.customHostnames.find((h) => h.id === chMatch[2]);
+          if (!found) return send(404, { success: false, errors: [{ code: 404, message: 'not found' }] });
+          return send(200, {
+            success: true,
+            errors: [],
+            messages: [],
+            result: { ...found, status: 'active', ssl: { status: 'active' } },
+          });
+        }
+        if (request.method === 'DELETE' && chMatch[2]) {
+          const idx = mock.customHostnames.findIndex((h) => h.id === chMatch[2]);
+          if (idx >= 0) mock.customHostnames.splice(idx, 1);
+          return send(200, { success: true, errors: [], messages: [], result: { id: chMatch[2] } });
+        }
+        return send(404, { success: false, errors: [{ code: 404, message: 'not found' }] });
       }
       const match = /^\/zones\/([^/]+)\/workers\/routes$/.exec(url.pathname);
       if (request.method === 'POST' && match) {
@@ -776,7 +833,20 @@ async function main() {
       cookie: adminCookie,
       body: { custom_domain: customDomain },
     });
-    eq('POST domain 保存字段', [domainRes.status, domainRes.json?.tenant?.custom_domain], [200, customDomain]);
+    eq('POST domain 绑定成功', [domainRes.status, domainRes.json?.ok, domainRes.json?.custom_domain, domainRes.json?.custom_hostname_status], [200, true, customDomain, 'pending']);
+    check(
+      'POST domain 返回 tenant 与 hostname id',
+      domainRes.json?.tenant?.custom_domain === customDomain &&
+        domainRes.json?.tenant?.custom_hostname_id === 'ch_mock_1' &&
+        domainRes.json?.custom_hostname_id === 'ch_mock_1',
+      JSON.stringify(domainRes.json),
+    );
+    const chReq = mock.requests.find((r) => r.kind === 'custom_hostnames' && r.method === 'POST');
+    check(
+      'mock CF 收到 custom_hostnames POST（Bearer + ssl http/dv）',
+      chReq && chReq.authOk && chReq.hostname === customDomain && chReq.ssl?.method === 'http' && chReq.ssl?.type === 'dv',
+      JSON.stringify(chReq),
+    );
     const domainAudit = dbGet(
       "SELECT * FROM audit_logs WHERE tenant_id = ? AND action = 'tenant.domain' ORDER BY created_at DESC, id DESC LIMIT 1",
       tenant1Id,

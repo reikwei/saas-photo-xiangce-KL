@@ -2,14 +2,17 @@ import { Hono } from 'hono';
 import {
   LOGIN_RATE_LIMIT,
   LOGIN_RATE_WINDOW_SECONDS,
+  accountUpdateSchema,
   loginSchema,
+  type AccountUpdateResponse,
   type AuthResponse,
   type Plan,
   type Tenant,
   type User,
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
-import { verifyPassword } from '../lib/password';
+import { writeAudit } from '../lib/audit';
+import { hashPassword, verifyPassword } from '../lib/password';
 import {
   buildClearCookie,
   buildSessionCookie,
@@ -120,6 +123,76 @@ authRoutes.get('/me', authMiddleware, async (c) => {
     plan,
     impersonated,
     ...(impersonated ? { impersonated_by: c.get('impersonatedByName') } : {}),
+  };
+  return c.json(body);
+});
+
+authRoutes.patch('/account', authMiddleware, async (c) => {
+  const sessionUser = c.get('user');
+  const parsed = await parseJson(c, accountUpdateSchema);
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  const existing = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
+    .bind(sessionUser.id)
+    .first<User>();
+  if (!existing) return c.json({ error: 'unauthorized' }, 401);
+
+  const passwordOk = await verifyPassword(input.current_password, existing.password_hash);
+  if (!passwordOk) return c.json({ error: 'wrong_password' }, 400);
+
+  const changes: Record<string, unknown> = {};
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
+  if (input.name !== undefined && input.name !== existing.name) {
+    changes.name = { from: existing.name, to: input.name };
+    sets.push('name = ?');
+    params.push(input.name);
+  }
+  if (input.email !== undefined && input.email !== existing.email.toLowerCase()) {
+    const dup = await c.env.DB.prepare(
+      'SELECT id FROM users WHERE lower(email) = lower(?) AND id != ?',
+    )
+      .bind(input.email, existing.id)
+      .first<{ id: string }>();
+    if (dup) return c.json({ error: 'email_taken' }, 409);
+    changes.email = { from: existing.email, to: input.email };
+    sets.push('email = ?');
+    params.push(input.email);
+  }
+  if (input.new_password !== undefined) {
+    changes.password = { changed: true };
+    sets.push('password_hash = ?');
+    params.push(await hashPassword(input.new_password));
+  }
+
+  if (sets.length > 0) {
+    await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`)
+      .bind(...params, existing.id)
+      .run();
+  }
+
+  await writeAudit(c.env, {
+    tenantId: existing.tenant_id,
+    userId: existing.id,
+    action: 'user.account_update',
+    target: `user:${existing.id}`,
+    detail: { changes },
+  });
+
+  const updated = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
+    .bind(existing.id)
+    .first<User>();
+  const body: AccountUpdateResponse = {
+    user: {
+      id: updated!.id,
+      email: updated!.email,
+      name: updated!.name,
+      role: updated!.role,
+      tenant_id: updated!.tenant_id,
+      staff_id: updated!.staff_id,
+    },
   };
   return c.json(body);
 });

@@ -1,12 +1,20 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { runInBackground } from '../lib/http';
-import { sendTelegramMessage } from '../lib/telegram';
+import {
+  deleteTenantBindingsForChat,
+  readBindToken,
+  sendTelegramMessage,
+  upsertBinding,
+} from '../lib/telegram';
 
 export const telegramRoutes = new Hono<AppEnv>();
 
 const START_REPLY = '✅ 相册通知机器人正常运转';
 const HELP_TEXT = '发送 /start 开启相册通知；/status 查看平台概况';
+const BIND_EXPIRED_REPLY = '绑定链接已过期，请回到商家后台重新获取。';
+const UNBOUND_REPLY = '已解除相册通知绑定。';
+const NO_BINDING_REPLY = '当前没有绑定。';
 
 telegramRoutes.post('/webhook', async (c) => {
   const secret = (c.env.TELEGRAM_WEBHOOK_SECRET ?? '').trim();
@@ -48,21 +56,62 @@ telegramRoutes.post('/webhook', async (c) => {
         ? message.from.first_name
         : null;
 
-  const firstToken = text.trim().split(/\s+/)[0] ?? '';
+  const parts = text.trim().split(/\s+/);
+  const firstToken = parts[0] ?? '';
   const command = firstToken.split('@')[0].toLowerCase();
+  const arg = parts[1] ?? '';
 
   if (command === '/start') {
+    if (arg) {
+      const tokenData = await readBindToken(c.env, arg);
+      let tenantName: string | null = null;
+      if (tokenData) {
+        const tenant = await c.env.DB.prepare('SELECT id, name FROM tenants WHERE id = ?')
+          .bind(tokenData.tenantId)
+          .first<{ id: string; name: string }>();
+        if (tenant) tenantName = tenant.name;
+      }
+      if (!tokenData || !tenantName) {
+        runInBackground(c, sendTelegramMessage(c.env, chatId, BIND_EXPIRED_REPLY));
+        return c.json({ ok: true });
+      }
+      try {
+        await upsertBinding(c.env, {
+          tenantId: tokenData.tenantId,
+          chatId,
+          username,
+          firstName,
+        });
+      } catch (err) {
+        console.error('[telegram] bind upsert failed:', err instanceof Error ? err.message : String(err));
+      }
+      const reply = `✅ 已绑定「${tenantName}」相册通知：到期提醒、新举报会推送到这里。发送 /unbind 可解除绑定。`;
+      runInBackground(c, sendTelegramMessage(c.env, chatId, reply));
+      return c.json({ ok: true });
+    }
+
     try {
-      await c.env.DB.prepare(
-        `INSERT INTO telegram_chats (chat_id, username, first_name) VALUES (?, ?, ?)
-         ON CONFLICT(chat_id) DO UPDATE SET username = excluded.username, first_name = excluded.first_name`,
-      )
-        .bind(chatId, username, firstName)
-        .run();
+      await upsertBinding(c.env, { tenantId: '', chatId, username, firstName });
     } catch (err) {
-      console.error('[telegram] upsert chat failed:', err instanceof Error ? err.message : String(err));
+      console.error('[telegram] platform upsert failed:', err instanceof Error ? err.message : String(err));
     }
     runInBackground(c, sendTelegramMessage(c.env, chatId, START_REPLY));
+    return c.json({ ok: true });
+  }
+
+  if (command === '/unbind') {
+    runInBackground(
+      c,
+      (async () => {
+        let removed = 0;
+        try {
+          removed = await deleteTenantBindingsForChat(c.env, chatId);
+        } catch (err) {
+          console.error('[telegram] unbind failed:', err instanceof Error ? err.message : String(err));
+        }
+        await sendTelegramMessage(c.env, chatId, removed > 0 ? UNBOUND_REPLY : NO_BINDING_REPLY);
+      })(),
+    );
     return c.json({ ok: true });
   }
 

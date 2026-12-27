@@ -6,6 +6,15 @@ export interface RouteProvisionResult {
   route_error: string | null;
 }
 
+export interface CustomHostnameResult {
+  ok: boolean;
+  id?: string;
+  status?: string;
+  ssl_status?: string | null;
+  verification?: unknown;
+  error?: string;
+}
+
 const DEFAULT_CF_API_BASE = 'https://api.cloudflare.com/client/v4';
 const DEFAULT_ZONE_ID = 'd3817b2dfc1885116930e8e6a8680450';
 const DEFAULT_WORKER_NAME = 'kl-album-api';
@@ -102,4 +111,126 @@ export async function provisionTenantRoute(
 
   await saveRouteStatus(env, tenant.id, result.route_status, result.route_error);
   return result;
+}
+
+interface CfCustomHostnamePayload {
+  success?: boolean;
+  result?: {
+    id?: unknown;
+    status?: unknown;
+    ssl?: { status?: unknown } | null;
+    ownership_verification?: unknown;
+  } | null;
+  errors?: Array<{ code?: number; message?: string }>;
+}
+
+function cfErrorSummary(status: number, obj: CfCustomHostnamePayload): string {
+  const errors = Array.isArray(obj.errors) ? obj.errors : [];
+  const message = errors
+    .map((e) => e?.message)
+    .filter(Boolean)
+    .join('; ');
+  return `HTTP ${status}: ${message || 'cloudflare_api_failed'}`.slice(0, 500);
+}
+
+async function cfCustomHostnameRequest(
+  env: Env,
+  method: 'GET' | 'POST' | 'DELETE',
+  path: string,
+  body?: Record<string, unknown>,
+): Promise<{ ok: boolean; status: number; data: CfCustomHostnamePayload; error?: string }> {
+  const token = (env.CF_API_TOKEN ?? '').trim();
+  if (!token) return { ok: false, status: 0, data: {}, error: 'CF_API_TOKEN not configured' };
+  const base = (env.CF_API_BASE || DEFAULT_CF_API_BASE).trim().replace(/\/+$/, '');
+  const zoneId = (env.CF_ZONE_ID || DEFAULT_ZONE_ID).trim();
+  try {
+    const res = await fetch(`${base}/zones/${encodeURIComponent(zoneId)}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(8000),
+    });
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    const obj = (data && typeof data === 'object' ? data : {}) as CfCustomHostnamePayload;
+    if (res.ok && obj.success !== false) {
+      return { ok: true, status: res.status, data: obj };
+    }
+    return { ok: false, status: res.status, data: obj, error: cfErrorSummary(res.status, obj) };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, status: 0, data: {}, error: `request_failed: ${message}`.slice(0, 500) };
+  }
+}
+
+function mapCustomHostname(data: CfCustomHostnamePayload): {
+  id?: string;
+  status?: string;
+  ssl_status: string | null;
+  verification: unknown;
+} {
+  const result = data.result ?? {};
+  return {
+    ...(typeof result.id === 'string' ? { id: result.id } : {}),
+    ...(typeof result.status === 'string' ? { status: result.status } : {}),
+    ssl_status:
+      result.ssl && typeof result.ssl === 'object' && typeof result.ssl.status === 'string'
+        ? result.ssl.status
+        : null,
+    verification: result.ownership_verification ?? null,
+  };
+}
+
+export async function createCustomHostname(
+  env: Env,
+  hostname: string,
+): Promise<CustomHostnameResult> {
+  const res = await cfCustomHostnameRequest(env, 'POST', '/custom_hostnames', {
+    hostname,
+    ssl: { method: 'http', type: 'dv' },
+  });
+  if (!res.ok) return { ok: false, error: res.error || 'cloudflare_api_failed' };
+  const mapped = mapCustomHostname(res.data);
+  if (!mapped.id) return { ok: false, error: 'cloudflare_api_missing_id' };
+  return {
+    ok: true,
+    id: mapped.id,
+    status: mapped.status ?? 'pending',
+    ssl_status: mapped.ssl_status,
+    verification: mapped.verification,
+  };
+}
+
+export async function getCustomHostname(env: Env, id: string): Promise<CustomHostnameResult> {
+  const res = await cfCustomHostnameRequest(
+    env,
+    'GET',
+    `/custom_hostnames/${encodeURIComponent(id)}`,
+  );
+  if (!res.ok) return { ok: false, error: res.error || 'cloudflare_api_failed' };
+  const mapped = mapCustomHostname(res.data);
+  return {
+    ok: true,
+    ...(mapped.id ? { id: mapped.id } : {}),
+    ...(mapped.status ? { status: mapped.status } : {}),
+    ssl_status: mapped.ssl_status,
+    verification: mapped.verification,
+  };
+}
+
+export async function deleteCustomHostname(env: Env, id: string): Promise<CustomHostnameResult> {
+  const res = await cfCustomHostnameRequest(
+    env,
+    'DELETE',
+    `/custom_hostnames/${encodeURIComponent(id)}`,
+  );
+  if (!res.ok) return { ok: false, error: res.error || 'cloudflare_api_failed' };
+  return { ok: true };
 }

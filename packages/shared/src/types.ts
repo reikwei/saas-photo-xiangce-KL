@@ -17,6 +17,8 @@ export interface Tenant {
   trial_ends_at: string | null;
   period_ends_at: string | null;
   custom_domain: string | null;
+  custom_hostname_id: string | null;
+  custom_hostname_status: string | null;
   route_status: TenantRouteStatus;
   route_error: string | null;
   created_at: string;
@@ -106,6 +108,7 @@ export interface Invoice {
   id: string;
   tenant_id: string;
   plan_id: string;
+  cycle: string;
   amount: number;
   period_start: string;
   period_end: string;
@@ -346,6 +349,18 @@ export interface TelegramChat {
   created_at: string;
 }
 
+export interface TelegramBinding {
+  chat_id: string;
+  username: string | null;
+  first_name: string | null;
+  status: string;
+  fail_count: number;
+  last_error: string | null;
+  created_at: string;
+  last_ok_at: string | null;
+  unbound_at: string | null;
+}
+
 export interface TelegramWebhookInfo {
   url: string;
   pending_update_count: number;
@@ -355,7 +370,94 @@ export interface TelegramWebhookInfo {
 export interface AdminTelegramResponse {
   configured: boolean;
   webhook: TelegramWebhookInfo | null;
-  chats: TelegramChat[];
+  chats: TelegramBinding[];
+}
+
+export interface AdminInvoiceListItem {
+  id: string;
+  tenant_id: string;
+  tenant_name: string | null;
+  tenant_slug: string | null;
+  plan_id: string;
+  cycle: string;
+  amount: number;
+  period_start: string;
+  period_end: string;
+  status: InvoiceStatus;
+  method: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface AdminInvoiceListResponse {
+  items: AdminInvoiceListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminInvoiceMarkPaidResponse {
+  invoice: Invoice;
+  tenant: Tenant;
+}
+
+export interface AdminInvoiceVoidResponse {
+  invoice: Invoice;
+}
+
+export interface AdminDomainBindResponse {
+  ok: boolean;
+  manual_required?: boolean;
+  error?: string;
+  guidance?: string;
+  tenant?: Tenant;
+  custom_domain?: string | null;
+  custom_hostname_id?: string | null;
+  custom_hostname_status?: string | null;
+}
+
+export interface AdminDomainStatusResponse {
+  custom_domain: string | null;
+  custom_hostname_status: string | null;
+  ssl_status?: string | null;
+  verification?: unknown;
+}
+
+export interface AdminDomainRemoveResponse {
+  ok: true;
+  tenant: Tenant;
+}
+
+export interface PublicResolveResponse {
+  slug: string;
+}
+
+export interface AppTelegramResponse {
+  configured: boolean;
+  bot_username: string | null;
+  bindings: TelegramBinding[];
+}
+
+export interface AppTelegramBindLinkResponse {
+  url: string;
+  expires_in: number;
+}
+
+export interface AppTelegramBindResponse {
+  ok: true;
+  binding: TelegramBinding;
+}
+
+export interface AppTelegramTestResponse {
+  sent: number;
+}
+
+export interface LeadCreateResponse {
+  ok: true;
+}
+
+export interface AccountUpdateResponse {
+  user: SessionUser;
 }
 
 export interface TelegramSetupResponse {

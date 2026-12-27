@@ -26,7 +26,7 @@ import { findTenantBySlug } from '../lib/tenant';
 import { runInBackground } from '../lib/http';
 import { mediaUrl } from '../lib/media';
 import { loadPlan } from '../lib/plans';
-import { notifyTelegram } from '../lib/telegram';
+import { notifyTelegram, notifyTenant } from '../lib/telegram';
 import { parseJson } from '../lib/validate';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 
@@ -50,6 +50,19 @@ function getDefaultCache(): Cache | null {
   }
   return null;
 }
+
+publicRoutes.get('/resolve', async (c) => {
+  const raw = (c.req.query('host') ?? '').trim().toLowerCase();
+  const host = raw.replace(/:\d+$/, '').replace(/\.+$/, '');
+  if (!host) return c.json({ error: 'not_found' }, 404);
+  const row = await c.env.DB.prepare(
+    'SELECT slug FROM tenants WHERE lower(custom_domain) = ? LIMIT 1',
+  )
+    .bind(host)
+    .first<{ slug: string }>();
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  return c.json({ slug: row.slug });
+});
 
 publicRoutes.get('/:slug', async (c) => {
   const resolved = await loadPublicTenant(c);
@@ -245,7 +258,13 @@ publicRoutes.post('/:slug/report', async (c) => {
     `原因：${reason}`,
     `详情：${detail || '无'}`,
   ].join('\n');
-  runInBackground(c, notifyTelegram(c.env, reportNotice));
+  runInBackground(
+    c,
+    Promise.all([
+      notifyTelegram(c.env, reportNotice),
+      notifyTenant(c.env, tenant.id, reportNotice),
+    ]),
+  );
   return c.json({ ok: true });
 });
 

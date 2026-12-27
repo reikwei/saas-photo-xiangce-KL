@@ -129,7 +129,7 @@ function findStateDb(subdir) {
         continue;
       }
       const tg = db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'telegram_chats'")
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'telegram_bindings'")
         .get();
       if (!tg) {
         db.close();
@@ -248,6 +248,7 @@ let mockServer = null;
 
 function cleanupData() {
   try {
+    dbRun('DELETE FROM telegram_bindings');
     dbRun('DELETE FROM telegram_chats');
     const tenants = dbAll("SELECT id FROM tenants WHERE slug LIKE 'tg%' AND id != 'tn_demo'");
     for (const t of tenants) {
@@ -336,7 +337,7 @@ async function main() {
     eq('缺少 secret 仍返回 200 {ok:true}', [missingSecret.status, missingSecret.json], [200, { ok: true }]);
     await sleep(300);
     eq('错误/缺少 secret 不发送消息', sentMessages((b) => String(b.chat_id) === CHAT1).length, 0);
-    eq('错误/缺少 secret 不写入 chat', dbGet('SELECT chat_id FROM telegram_chats WHERE chat_id = ?', CHAT1), undefined);
+    eq('错误/缺少 secret 不写入 chat', dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1), undefined);
 
     const start = await webhook(messageUpdate(CHAT1, '/start', { username: 'smoke_user', first_name: '烟测' }));
     eq('/start 返回 200 {ok:true}', [start.status, start.json], [200, { ok: true }]);
@@ -346,10 +347,10 @@ async function main() {
     check('mock 收到 /start 回复', !!msgs, JSON.stringify(mock.requests));
     check('回复文本为 ✅ 相册通知机器人正常运转', msgs?.[0]?.body?.text === '✅ 相册通知机器人正常运转', msgs?.[0]?.body?.text);
     eq('sendMessage 带 disable_web_page_preview:true', msgs?.[0]?.body?.disable_web_page_preview, true);
-    const row = dbGet('SELECT * FROM telegram_chats WHERE chat_id = ?', CHAT1);
+    const row = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1);
     check(
-      'chat 入库（chat_id/username/first_name/created_at）',
-      row && row.username === 'smoke_user' && row.first_name === '烟测' && typeof row.created_at === 'string',
+      '平台绑定入库（tenant_id=\'\'/chat_id/username/first_name/status/fail_count/created_at）',
+      row && row.tenant_id === '' && row.username === 'smoke_user' && row.first_name === '烟测' && row.status === 'active' && row.fail_count === 0 && typeof row.created_at === 'string',
       JSON.stringify(row),
     );
 
@@ -359,13 +360,13 @@ async function main() {
       (b) => String(b.chat_id) === CHAT2 && String(b.text).includes('相册通知机器人正常运转'),
     );
     check('第二个 chat 收到 /start 回复', !!msgs2);
-    const row2 = dbGet('SELECT * FROM telegram_chats WHERE chat_id = ?', CHAT2);
+    const row2 = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT2);
     check('第二个 chat 入库', row2 && row2.username === 'user2' && row2.first_name === '二号');
 
     await webhook(messageUpdate(CHAT1, '/start', { username: 'smoke_user_new', first_name: '新名字' }));
     await sleep(300);
-    const rowUpdated = dbGet('SELECT * FROM telegram_chats WHERE chat_id = ?', CHAT1);
-    const count1 = dbGet('SELECT COUNT(*) AS c FROM telegram_chats WHERE chat_id = ?', CHAT1).c;
+    const rowUpdated = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1);
+    const count1 = dbGet("SELECT COUNT(*) AS c FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1).c;
     check(
       '/start 重复发送 upsert 更新资料',
       rowUpdated && rowUpdated.username === 'smoke_user_new' && rowUpdated.first_name === '新名字' && count1 === 1,
@@ -546,7 +547,7 @@ async function main() {
   {
     const res = await req('DELETE', `/api/admin/telegram/chats/${CHAT2}`, { cookie: adminCookie });
     eq('删除 chat 200', [res.status, res.json], [200, { ok: true }]);
-    eq('DB 中已删除', dbGet('SELECT chat_id FROM telegram_chats WHERE chat_id = ?', CHAT2), undefined);
+    eq('DB 中已删除', dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT2), undefined);
     const audit = dbGet(
       "SELECT * FROM audit_logs WHERE action = 'telegram.chat_delete' ORDER BY created_at DESC, id DESC LIMIT 1",
     );
@@ -566,7 +567,7 @@ async function main() {
     const before = sentMessages((b) => String(b.chat_id) === CHAT_NO_TOKEN).length;
     const res = await webhook(messageUpdate(CHAT_NO_TOKEN, '/start'), { base: BASE_NO_TOKEN });
     eq('无 token webhook 仍 200 {ok:true}', [res.status, res.json], [200, { ok: true }]);
-    const row = dbGet('SELECT * FROM telegram_chats WHERE chat_id = ?', CHAT_NO_TOKEN);
+    const row = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT_NO_TOKEN);
     check('无 token 仍写入 chat', !!row);
     await sleep(300);
     eq('无 token 不调用 sendMessage', sentMessages((b) => String(b.chat_id) === CHAT_NO_TOKEN).length, before);

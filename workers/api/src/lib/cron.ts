@@ -1,0 +1,274 @@
+import {
+  BACKUP_RETENTION_DAYS,
+  GRACE_DAYS,
+  REMINDER_DAYS,
+  parseDbTime,
+  type Tenant,
+} from '@kl-album/shared';
+import type { Env } from '../env';
+import { writeAudit } from './audit';
+import { notifyTelegram, notifyTenant } from './telegram';
+
+const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BACKUP_BATCH_SIZE = 500;
+const BACKUP_PREFIX = 'backups/';
+const BACKUP_KEY_RE = /^backups\/kl-album-(\d{4}-\d{2}-\d{2})\.json$/;
+
+const BACKUP_TABLES: Array<{ name: string; columns?: string[] }> = [
+  { name: 'tenants' },
+  {
+    name: 'users',
+    columns: ['id', 'tenant_id', 'email', 'name', 'role', 'staff_id', 'active', 'created_at'],
+  },
+  { name: 'zones' },
+  { name: 'staff' },
+  { name: 'media' },
+  { name: 'shop_settings' },
+  { name: 'channels' },
+  { name: 'plans' },
+  { name: 'invoices' },
+  { name: 'leads' },
+  { name: 'audit_logs' },
+  { name: 'telegram_chats' },
+  { name: 'telegram_bindings' },
+];
+
+export interface CronSummary {
+  ran_at: string;
+  date: string;
+  reminders: Array<{
+    tenant_id: string;
+    slug: string;
+    days: number;
+    date: string;
+    sent_platform: number;
+    sent_tenant: number;
+  }>;
+  suspended: Array<{
+    tenant_id: string;
+    slug: string;
+    date: string;
+    sent_platform: number;
+    sent_tenant: number;
+  }>;
+  backup: {
+    key: string;
+    size: number;
+    counts: Record<string, number>;
+    deleted: string[];
+  } | null;
+  errors: string[];
+}
+
+export function mytDate(ms: number): string {
+  return new Date(ms + MYT_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function mytDaysBetween(fromMs: number, toMs: number): number {
+  const from = Date.parse(`${mytDate(fromMs)}T00:00:00Z`);
+  const to = Date.parse(`${mytDate(toMs)}T00:00:00Z`);
+  return Math.round((to - from) / DAY_MS);
+}
+
+function tenantExpiry(tenant: Tenant): number {
+  const raw =
+    tenant.status === 'trial' ? (tenant.trial_ends_at ?? tenant.period_ends_at) : tenant.period_ends_at;
+  return parseDbTime(raw ?? null);
+}
+
+async function runRemindersAndSuspend(
+  env: Env,
+  now: number,
+  summary: CronSummary,
+): Promise<void> {
+  const rows = await env.DB.prepare(
+    "SELECT * FROM tenants WHERE status IN ('trial', 'active') ORDER BY created_at ASC, id ASC",
+  ).all<Tenant>();
+  const tenants = rows.results ?? [];
+
+  for (const tenant of tenants) {
+    const expiry = tenantExpiry(tenant);
+    if (!Number.isFinite(expiry)) continue;
+    const date = mytDate(expiry);
+    const daysLeft = mytDaysBetween(now, expiry);
+
+    if ((REMINDER_DAYS as readonly number[]).includes(daysLeft)) {
+      const kvKey = `remind:${tenant.id}:${date}:${daysLeft}`;
+      let alreadySent = false;
+      try {
+        alreadySent = (await env.KV.get(kvKey)) !== null;
+      } catch {
+        alreadySent = false;
+      }
+      if (!alreadySent) {
+        const text = `⏰ 到期提醒：${tenant.name}（${tenant.slug}）将于 ${date} 到期（剩余 ${daysLeft} 天，当前套餐 ${tenant.plan}）`;
+        const sentPlatform = await notifyTelegram(env, text);
+        const sentTenant = await notifyTenant(env, tenant.id, text);
+        try {
+          await env.KV.put(kvKey, '1', { expirationTtl: 30 * DAY_MS / 1000 });
+        } catch (err) {
+          summary.errors.push(`reminder kv put ${tenant.id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        await writeAudit(env, {
+          tenantId: tenant.id,
+          userId: null,
+          action: 'reminder.sent',
+          target: `tenant:${tenant.id}`,
+          detail: {
+            days: daysLeft,
+            date,
+            plan: tenant.plan,
+            sent_platform: sentPlatform,
+            sent_tenant: sentTenant,
+          },
+        });
+        summary.reminders.push({
+          tenant_id: tenant.id,
+          slug: tenant.slug,
+          days: daysLeft,
+          date,
+          sent_platform: sentPlatform,
+          sent_tenant: sentTenant,
+        });
+      }
+    }
+
+    if (expiry + GRACE_DAYS * DAY_MS < now) {
+      const res = await env.DB.prepare(
+        "UPDATE tenants SET status = 'suspended' WHERE id = ? AND status IN ('trial', 'active')",
+      )
+        .bind(tenant.id)
+        .run();
+      if ((res.meta?.changes ?? 0) > 0) {
+        const text = `⛔ 已自动停用：${tenant.name}（${tenant.slug}），到期日 ${date}，宽限期已过`;
+        const sentPlatform = await notifyTelegram(env, text);
+        const sentTenant = await notifyTenant(env, tenant.id, text);
+        await writeAudit(env, {
+          tenantId: tenant.id,
+          userId: null,
+          action: 'tenant.auto_suspend',
+          target: `tenant:${tenant.id}`,
+          detail: {
+            date,
+            previous_status: tenant.status,
+            sent_platform: sentPlatform,
+            sent_tenant: sentTenant,
+          },
+        });
+        summary.suspended.push({
+          tenant_id: tenant.id,
+          slug: tenant.slug,
+          date,
+          sent_platform: sentPlatform,
+          sent_tenant: sentTenant,
+        });
+      }
+    }
+  }
+}
+
+async function fetchTableRows(
+  env: Env,
+  table: { name: string; columns?: string[] },
+): Promise<unknown[]> {
+  const select = table.columns ? table.columns.join(', ') : '*';
+  const rows: unknown[] = [];
+  let offset = 0;
+  for (;;) {
+    const res = await env.DB.prepare(
+      `SELECT ${select} FROM ${table.name} LIMIT ? OFFSET ?`,
+    )
+      .bind(BACKUP_BATCH_SIZE, offset)
+      .all<Record<string, unknown>>();
+    const batch = res.results ?? [];
+    rows.push(...batch);
+    if (batch.length < BACKUP_BATCH_SIZE) break;
+    offset += BACKUP_BATCH_SIZE;
+  }
+  return rows;
+}
+
+async function runBackup(
+  env: Env,
+  now: number,
+  summary: CronSummary,
+): Promise<void> {
+  const date = mytDate(now);
+  const key = `${BACKUP_PREFIX}kl-album-${date}.json`;
+  const tables: Record<string, unknown[]> = {};
+  const counts: Record<string, number> = {};
+  for (const table of BACKUP_TABLES) {
+    try {
+      const rows = await fetchTableRows(env, table);
+      tables[table.name] = rows;
+      counts[table.name] = rows.length;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      summary.errors.push(`backup table ${table.name}: ${message}`);
+      tables[table.name] = [];
+      counts[table.name] = 0;
+    }
+  }
+  const payload = {
+    generated_at: new Date(now).toISOString(),
+    date,
+    tables,
+    counts,
+  };
+  const body = JSON.stringify(payload);
+  const size = new TextEncoder().encode(body).byteLength;
+  await env.R2.put(key, body, {
+    httpMetadata: { contentType: 'application/json' },
+  });
+
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const listed = await env.R2.list({ prefix: BACKUP_PREFIX, ...(cursor ? { cursor } : {}) });
+    for (const obj of listed.objects) keys.push(obj.key);
+    if (!listed.truncated) break;
+    cursor = listed.cursor;
+    if (!cursor) break;
+  }
+  const dated = keys
+    .map((k) => ({ key: k, date: BACKUP_KEY_RE.exec(k)?.[1] ?? null }))
+    .filter((entry): entry is { key: string; date: string } => entry.date !== null)
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.key < b.key ? 1 : -1));
+  const keep = new Set(dated.slice(0, BACKUP_RETENTION_DAYS).map((entry) => entry.key));
+  const deleted = dated.filter((entry) => !keep.has(entry.key)).map((entry) => entry.key);
+  for (const oldKey of deleted) {
+    await env.R2.delete(oldKey);
+  }
+
+  await writeAudit(env, {
+    tenantId: null,
+    userId: null,
+    action: 'system.backup',
+    target: `backup:${key}`,
+    detail: { key, size, counts, deleted },
+  });
+  summary.backup = { key, size, counts, deleted };
+}
+
+export async function runScheduled(env: Env, now: number = Date.now()): Promise<CronSummary> {
+  const summary: CronSummary = {
+    ran_at: new Date(now).toISOString(),
+    date: mytDate(now),
+    reminders: [],
+    suspended: [],
+    backup: null,
+    errors: [],
+  };
+  try {
+    await runRemindersAndSuspend(env, now, summary);
+  } catch (err) {
+    summary.errors.push(`reminders: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    await runBackup(env, now, summary);
+  } catch (err) {
+    summary.errors.push(`backup: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return summary;
+}

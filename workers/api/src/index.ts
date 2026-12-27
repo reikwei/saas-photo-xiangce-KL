@@ -8,8 +8,10 @@ import { adminRoutes } from './routes/admin';
 import { signupRoutes } from './routes/signup';
 import { telegramRoutes } from './routes/telegram';
 import { mediaRoutes } from './routes/media';
+import { leadsRoutes } from './routes/leads';
 import { securityHeaders } from './middleware/security';
 import { csrfProtection } from './middleware/csrf';
+import { runScheduled } from './lib/cron';
 
 const app = new Hono<AppEnv>();
 
@@ -22,6 +24,7 @@ app.route('/api/app', appRoutes);
 app.route('/api/admin', adminRoutes);
 app.route('/api/signup', signupRoutes);
 app.route('/api/telegram', telegramRoutes);
+app.route('/api/leads', leadsRoutes);
 app.route('/media', mediaRoutes);
 
 app.all('/api', (c) => c.json({ error: 'not_found' }, 404));
@@ -66,7 +69,8 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
-  async scheduled(_controller, _env, _ctx) {
-    // M1 占位：到期检查 / 备份由 M3 实现
+  async scheduled(_controller, env, _ctx) {
+    const summary = await runScheduled(env);
+    console.log('[cron] scheduled summary:', JSON.stringify(summary));
   },
 } satisfies ExportedHandler<Env>;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LEAD_STATUSES, STAFF_STATUSES, TENANT_STATUSES } from './constants';
+import { INVOICE_METHODS, LEAD_STATUSES, STAFF_STATUSES, TENANT_STATUSES } from './constants';
 
 const boolInt = z
   .union([z.boolean(), z.number().int().min(0).max(1)])
@@ -128,4 +128,50 @@ export const leadUpdateSchema = z.object({
 
 export const domainSchema = z.object({
   custom_domain: z.string().trim().toLowerCase().min(4).max(253),
+});
+
+export const invoiceMarkPaidSchema = z.object({
+  method: z.enum(INVOICE_METHODS).optional(),
+});
+
+const optionalTrimmed = (max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().max(max).optional(),
+  );
+
+export const leadCreateSchema = z.object({
+  shop_name: z.string().trim().min(1).max(100),
+  contact: z.string().trim().min(1).max(100),
+  phone: optionalTrimmed(40),
+  email: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(254)
+      .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'invalid_email')
+      .optional(),
+  ),
+  message: optionalTrimmed(1000),
+});
+
+export const appTelegramBindSchema = z.object({
+  chat_id: z
+    .union([z.string(), z.number()])
+    .transform((value) => String(value).trim())
+    .refine((value) => /^\d+$/.test(value), 'invalid_chat_id'),
+});
+
+export const accountUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(40).optional(),
+  email: emailSchema.optional(),
+  current_password: z.string().min(1).max(200),
+  new_password: z
+    .string()
+    .min(8, 'too_short')
+    .max(200, 'too_long')
+    .regex(/^(?=.*[A-Za-z])(?=.*\d)/, 'weak_password')
+    .optional(),
 });

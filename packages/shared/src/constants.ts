@@ -18,6 +18,15 @@ export type TenantRouteStatus = (typeof TENANT_ROUTE_STATUSES)[number];
 
 export const LEAD_STATUSES = ['new', 'contacted', 'converted', 'lost'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
+export const INVOICE_METHODS = ['bank_transfer', 'duitnow', 'stripe', 'cash'] as const;
+export type InvoiceMethod = (typeof INVOICE_METHODS)[number];
+export const REMINDER_DAYS = [7, 3, 1] as const;
+export const BACKUP_RETENTION_DAYS = 7;
+export const LEADS_RATE_LIMIT = 5;
+export const LEADS_RATE_WINDOW_SECONDS = 60 * 60;
+export const TELEGRAM_BIND_TTL_SECONDS = 600;
+export const TELEGRAM_UNBIND_FAILURES = 3;
+export const TELEGRAM_BOT_USERNAME_CACHE_TTL_SECONDS = 24 * 60 * 60;
 
 export const SLUG_MIN_LENGTH = 5;
 export const SLUG_MAX_LENGTH = 20;

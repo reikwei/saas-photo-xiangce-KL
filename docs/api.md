@@ -1,9 +1,10 @@
-# API 契约（M1 + M2）
+# API 契约（M1 + M2 + M3）
 
 > 实现位置：`workers/api/src`，类型与校验：`packages/shared/src`。
 > 本地地址：`http://127.0.0.1:8787`（`npm run dev:api`）；前端 Vite dev server 通过代理访问同源 `/api`、`/media`。
 > 所有接口返回 JSON（`Content-Type: application/json; charset=UTF-8`），媒体读取除外。
 > M2 新增：注册开通（`/api/signup`、`/api/signup/check-slug`）、总控后台（`/api/admin/*`）、代登录（`/api/auth/me` 的 `impersonated`）、`/admin` 与 `/signup` SPA shell。
+> M3 新增：Cron（到期提醒 7/3/1 天、宽限期后自动停用、每日备份到 R2 保留 7 天）、总控发票（列表 / 标记已付 / 作废）、官网线索 `POST /api/leads`、自定义域名（Cloudflare for SaaS + `GET /api/public/resolve`）、账号自助修改 `PATCH /api/auth/account`、商家 Telegram 绑定（`/api/app/telegram/*`、`/start <token>`、`/unbind`、发送失败 3 次自动解绑）。
 
 ## 通用约定
 
@@ -22,6 +23,10 @@
   - `409 { error: "code_exists" }` 技师编号重复；`409 { error: "email_exists" }` 邮箱已存在
   - `400 { error: "telegram_not_configured" }` 未配置 `TELEGRAM_TZ_BOT_KEY` 时调用 `POST /api/admin/telegram/setup`
   - `409 { error: "email_taken" }` 注册邮箱已被占用；`409 { error: "slug_taken" }` 注册 slug 已被占用；`409 { error: "domain_taken" }` 自定义域名已被其他租户占用
+  - `409 { error: "invalid_state" }` 发票不是 `unpaid` 时调用 `mark-paid` / `void`
+  - `400 { error: "wrong_password" }` `PATCH /api/auth/account` 的 `current_password` 校验失败（不用 401，避免前端误判为登录失效）
+  - `400 { error: "telegram_send_failed", description }` 商家手动绑定 Telegram 时测试消息发送失败（如用户未先给机器人发 `/start`、被拉黑）
+  - `503 { error: "telegram_unavailable" }` 无法获取机器人用户名（`getMe` 失败或未配置 token）时生成绑定链接
   - `413 { error: "file_too_large" }` 图片 > 5MB 或视频 > 20MB
   - `415 { error: "unsupported_type" }` 不支持的 MIME 类型
   - `429 { error: "rate_limited" }` 触发限流
@@ -165,6 +170,42 @@
 - **200**：`{ "ok": true }`
 - 错误：`400 invalid_request`；`404 not_found`；`403 suspended`；`429 rate_limited`。
 
+### GET `/api/public/resolve?host=<hostname>`（M3）
+
+供相册前端在**自定义域名**下解析租户 slug（`*.welotg.com` 子域名不需要它）。
+
+- `host`：查询参数，大小写不敏感，自动去掉端口与末尾点（如 `ALBUM.EXAMPLE.COM:443` → `album.example.com`）。
+- 按 `tenants.custom_domain`（不区分大小写）查租户。
+- **200**：`{ "slug": "kangle-kl" }`
+- 错误：`404 { "error": "not_found" }`（缺少 `host` 或未匹配到租户）。
+- 不检查租户停用状态；前端拿到 slug 后再调 `GET /api/public/:slug`（停用会返回 `403 suspended`）。
+
+### POST `/api/leads`（M3，官网线索，公开）
+
+**请求**
+
+```json
+{
+  "shop_name": "康乐养生馆",
+  "contact": "陈先生",
+  "phone": "60123456789",
+  "email": "owner@example.com",
+  "message": "想了解价格"
+}
+```
+
+- `shop_name`：必填，trim 后 1–100 字。
+- `contact`：必填，trim 后 1–100 字。
+- `phone`：可选，≤ 40 字；空字符串按未提供处理。
+- `email`：可选，≤ 254 字，提供时需为合法邮箱（trim + 小写）；空字符串按未提供处理。
+- `message`：可选，≤ 1000 字；空字符串按未提供处理。
+- 限流：同 IP 5 次/小时（KV，含校验失败的请求）→ 第 6 次 `429 rate_limited`。
+- 写入 `leads`（`id = ld_<ULID>`，`status = "new"`）。
+- 通过 `waitUntil` 给**平台绑定**（`telegram_bindings.tenant_id = '' AND status = 'active'`）发送：
+  `📩 新线索：{shop_name}｜{contact}｜{phone||'-'}｜{message||'-'}`
+- **201**：`{ "ok": true }`
+- 错误：`400 invalid_request`；`429 rate_limited`。
+
 ---
 
 ## 2. 认证接口
@@ -233,6 +274,30 @@
 - 普通 session：`"impersonated": false`（不返回 `impersonated_by`）。
 - 代登录 session（总控 `POST /api/admin/tenants/:id/impersonate` 创建）：`"impersonated": true`，并带 `"impersonated_by": "<平台管理员名称>"`（名称缺失时为邮箱或 `null`）。`user` 为被代登录租户的 owner，`tenant` / `plan` 为该租户；写操作照常可用（`tenant_id` 取自 session）。
 - 错误：`401 unauthorized`（无 Cookie / session 不存在 / 用户被禁用）。
+
+### PATCH `/api/auth/account`（M3，任何已登录用户）
+
+平台管理员与商家账号（owner / frontdesk / staff）通用，用于修改自己的名称、邮箱、密码。
+
+**请求**
+
+```json
+{
+  "name": "新名字",
+  "email": "new@example.com",
+  "current_password": "OldPass123",
+  "new_password": "NewPass123"
+}
+```
+
+- `current_password`：**必填**，校验当前密码；错误返回 `400 { "error": "wrong_password" }`（不用 401，避免前端误判登录失效）。缺失/空 → `400 invalid_request`（`issues[].path = "current_password"`）。
+- `name`：可选，trim 后 1–40 字。
+- `email`：可选，合法邮箱，trim + 小写；与其他用户重复 → `409 { "error": "email_taken" }`。
+- `new_password`：可选，8–200 位，至少包含一个字母和一个数字；不满足 → `400 invalid_request`（`issues[].path = "new_password"`，`message` 为 `too_short` / `too_long` / `weak_password`）。
+- 更新 `users` 行（邮箱小写、密码重新 PBKDF2）；写审计 `user.account_update`（`tenant_id` 取用户 `tenant_id`，平台管理员为 `NULL`；`detail = { changes: { name?: {from,to}, email?: {from,to}, password?: { changed: true } } }`，不含密码明文/哈希）。
+- 改密码后当前 session 保持有效（不清理 KV session）；其他 session 不处理。
+- **200**：`{ "user": { "id", "email", "name", "role", "tenant_id", "staff_id" } }`
+- 错误：`400 invalid_request`；`400 wrong_password`；`401 unauthorized`；`409 email_taken`。
 
 ---
 
@@ -540,6 +605,7 @@
       "id": "inv_01...",
       "tenant_id": "tn_demo",
       "plan_id": "pro",
+      "cycle": "month",
       "amount": 199,
       "period_start": "2027-12-31T23:59:59.000Z",
       "period_end": "2028-01-31T23:59:59.000Z",
@@ -557,11 +623,78 @@
 
 **请求**：`{ "cycle": "month" }` 或 `{ "cycle": "year" }`
 
-- 按当前套餐生成 `unpaid` invoice：`amount = price_month | price_year`。
+- 按当前套餐生成 `unpaid` invoice：`amount = price_month | price_year`；`cycle` 写入 `"month"` 或 `"year"`（M3，`migrations/0004_m3.sql` 新增列，默认 `month`）。
 - `period_start`：若当前 `period_ends_at` 在未来则从它开始，否则从 `now` 开始；`period_end` 为 `period_start` 加 1 个月 / 1 年（月末日期自动收敛，如 1/31 + 1 月 → 2/28）。
 - 不修改 `tenants.period_ends_at`（由总控标记已付后延长）。
 - **201**：`{ "invoice": { ... } }`
 - 错误：`403 forbidden`；`400 invalid_request`。
+
+### 3.6 商家 Telegram 通知绑定（M3）
+
+商家可在自己的后台绑定本店 Telegram，用于接收本店的到期提醒、自动停用通知与相册新举报。绑定数据存 `telegram_bindings`（`migrations/0005_telegram_bindings.sql`）；`tenant_id = ''` 为平台管理员订阅。
+
+- 权限：`GET /api/app/telegram` 允许 `owner` / `frontdesk`；其余写操作仅 `owner`（`frontdesk` → `403 forbidden`）。
+- 写操作在租户停用/到期超宽限时返回 `403 tenant_suspended`（沿用 `/api/app/*` 写保护）。
+
+#### GET `/api/app/telegram`
+
+**200**
+
+```json
+{
+  "configured": true,
+  "bot_username": "kl_album_bot",
+  "bindings": [
+    {
+      "chat_id": "123456",
+      "username": "owner",
+      "first_name": "陈店长",
+      "status": "active",
+      "fail_count": 0,
+      "last_error": null,
+      "created_at": "2026-12-27 14:00:00",
+      "last_ok_at": "2026-12-27T14:05:00.000Z",
+      "unbound_at": null
+    }
+  ]
+}
+```
+
+- `configured`：是否配置 `TELEGRAM_TZ_BOT_KEY`。
+- `bot_username`：调用 Telegram `getMe` 得到并缓存 KV `tg:bot_username` 1 天；失败或未配置为 `null`。
+- `bindings`：本租户全部绑定（含 `status = "unbound"`），按 `created_at ASC, id ASC`。
+
+#### POST `/api/app/telegram/bind-link`（仅 owner）
+
+- 生成 24 字节随机 hex token（48 位），存 KV `tg:bind:<token>`（值 `{ tenantId, userId }`，TTL 600 秒）。
+- 拿不到 `bot_username` → `503 { "error": "telegram_unavailable" }`。
+- **200**：`{ "url": "https://t.me/<bot_username>?start=<token>", "expires_in": 600 }`
+- 前端展示链接/二维码，引导商家在 Telegram 打开并点 Start；机器人收到 `/start <token>` 后完成绑定。
+
+#### POST `/api/app/telegram/bind`（仅 owner，手动填 chat id）
+
+**请求**：`{ "chat_id": "123456" }`（字符串或数字，trim 后必须为纯数字 `/^\d+$/`，否则 `400 invalid_request`）
+
+- 先向该 chat 发送测试消息 `✅ 已绑定「{shop_name}」相册通知`（`shop_name` 取 `shop_settings.shop_name`，缺失回退 `tenants.name`）。
+- 发送成功 → upsert 绑定（`status = "active"`、`fail_count = 0`、清 `last_error` / `unbound_at`）→ **200** `{ "ok": true, "binding": { ...同 GET bindings 单项 } }`。
+- 发送失败 → `400 { "error": "telegram_send_failed", "description": "<Telegram 错误描述>" }`（提示用户先给机器人发 `/start`）。
+
+#### DELETE `/api/app/telegram/bindings/:chatId`（仅 owner）
+
+- 删除本租户的该 chat 绑定（幂等）。
+- **200**：`{ "ok": true }`
+
+#### POST `/api/app/telegram/test`（仅 owner）
+
+- 给本租户 `status = "active"` 的绑定发送 `🔔 相册通知机器人测试消息`。
+- **200**：`{ "sent": 2 }`（无 token 或无 active 绑定为 `0`）。
+
+#### 发送失败自动解绑
+
+- 每次通过绑定发送通知（`notifyTelegram` / `notifyTenant` / 商家 `test`）：
+  - 成功 → `fail_count = 0`、`last_error = NULL`、`last_ok_at = now`。
+  - 失败（Telegram 返回 403 bot was blocked、400 chat not found、网络错误等）→ `fail_count + 1`、`last_error = description`；当 `fail_count >= 3` → `status = "unbound"`、`unbound_at = now`，之后不再向该绑定发送（`GET /api/app/telegram` 显示 `status: "unbound"`，前端显示「未绑定」）。
+- 未配置 `TELEGRAM_TZ_BOT_KEY` 时不计失败次数。
 
 ---
 
@@ -860,13 +993,85 @@
 - **200**：`{ "route_status": "active" }` 或 `{ "route_status": "failed", "route_error": "HTTP 403: ..." }` 或 `{ "route_status": "pending" }`。
 - 错误：`404 not_found`。
 
-### POST `/api/admin/tenants/:id/domain`
+### POST `/api/admin/tenants/:id/domain`（M3：Cloudflare for SaaS）
 
 **请求**：`{ "custom_domain": "album.example.com" }`
 
-- M2 仅校验域名格式与唯一性，写入 `tenants.custom_domain` 并写审计 `tenant.domain`；Cloudflare for SaaS Custom Hostname 绑定与证书签发在 M3 实现。
-- **200**：`{ "tenant": { ... } }`
-- 错误：`404 not_found`；`400 invalid_request`（`issues[].path = "custom_domain"`）；`409 domain_taken`。
+- 校验：trim + 小写；合法域名（含点、非通配符 `*`）；不能是 `welotg.com` 或 `*.welotg.com` 子域名（`ALBUM_BASE_DOMAIN` 可覆盖）；与其他租户重复 → `409 domain_taken`；非法 → `400 invalid_request`（`issues[].path = "custom_domain"`）。
+- 调用 Cloudflare API：`POST {CF_API_BASE}/zones/{CF_ZONE_ID}/custom_hostnames`，`Authorization: Bearer <CF_API_TOKEN>`，body `{ "hostname": "<custom_domain>", "ssl": { "method": "http", "type": "dv" } }`。
+- **成功**：保存 `tenants.custom_domain`、`custom_hostname_id`（响应 `result.id`）、`custom_hostname_status`（响应 `result.status`，如 `pending` / `active`）；写审计 `tenant.domain`（含 `custom_domain`、`custom_hostname_id`、`custom_hostname_status`、`ok: true`）。
+  - **200**：`{ "ok": true, "tenant": { ... }, "custom_domain": "album.example.com", "custom_hostname_id": "ch_...", "custom_hostname_status": "pending" }`
+  - 若该租户已有同一域名的 `custom_hostname_id`，则改为 `GET custom_hostnames/{id}` 刷新状态，不重复创建。
+- **失败**（未配置 token、token 无权限、未开通 Cloudflare for SaaS、网络错误等）：**仍保存 `custom_domain`**，`custom_hostname_id = NULL`，`custom_hostname_status = "manual_required"`；写审计 `tenant.domain`（`ok: false`、`error`、`custom_hostname_status: "manual_required"`）。
+  - **200**：`{ "ok": false, "manual_required": true, "error": "<错误摘要>", "guidance": "需在 Cloudflare 控制台为 welotg.com 开通 Cloudflare for SaaS 并设置回退源，然后重试" }`
+- 错误：`404 not_found`；`400 invalid_request`；`409 domain_taken`。
+
+### GET `/api/admin/tenants/:id/domain/status`（M3）
+
+- 若 `tenants.custom_hostname_id` 存在：调用 Cloudflare API `GET {CF_API_BASE}/zones/{CF_ZONE_ID}/custom_hostnames/{id}` 刷新状态；成功时更新 `tenants.custom_hostname_status`。
+- **200**：`{ "custom_domain": "album.example.com", "custom_hostname_status": "active", "ssl_status": "active", "verification": { ... } }`
+  - `ssl_status` 取 `result.ssl.status`；`verification` 取 `result.ownership_verification`（无则为省略）。
+  - 无 `custom_hostname_id` 或 Cloudflare API 失败时返回已存状态：`{ "custom_domain", "custom_hostname_status" }`（不报错）。
+- 错误：`404 not_found`。
+
+### DELETE `/api/admin/tenants/:id/domain`（M3）
+
+- 若 `custom_hostname_id` 存在：调用 Cloudflare API `DELETE .../custom_hostnames/{id}`（失败忽略）。
+- 清空 `custom_domain`、`custom_hostname_id`、`custom_hostname_status`；写审计 `tenant.domain_remove`。
+- **200**：`{ "ok": true, "tenant": { ... } }`
+- 错误：`404 not_found`。
+
+### GET `/api/admin/invoices?status=&tenant_id=&page=`（M3）
+
+- `status`：`unpaid | paid | void`（非法值忽略）；`tenant_id`：精确过滤；`page` 默认 1，每页 20。
+- 排序：`created_at DESC, id DESC`。
+- **200**
+
+```json
+{
+  "items": [
+    {
+      "id": "inv_01...",
+      "tenant_id": "tn_01...",
+      "tenant_name": "康乐养生馆",
+      "tenant_slug": "kangle-kl",
+      "plan_id": "pro",
+      "cycle": "month",
+      "amount": 199,
+      "period_start": "2027-12-31T23:59:59.000Z",
+      "period_end": "2028-01-31T23:59:59.000Z",
+      "status": "unpaid",
+      "method": null,
+      "paid_at": null,
+      "created_at": "2026-12-27 14:00:00"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+### POST `/api/admin/invoices/:id/mark-paid`（M3）
+
+**请求**：`{ "method": "bank_transfer" }`（可选；`bank_transfer | duitnow | stripe | cash`，默认 `bank_transfer`；空 body 按默认处理）
+
+- 仅 `status = "unpaid"` 可标记，否则 `409 { "error": "invalid_state" }`。
+- 设发票 `status = "paid"`、`paid_at = now`（ISO）、`method`；并按发票 `cycle` 计算实际周期：
+  - `period_start = (tenant.period_ends_at 且在未来) ? tenant.period_ends_at : now`
+  - `period_end = period_start + cycle`（`month` → +1 个月，`year` → +1 年，按 UTC 日期加，月末溢出取当月最后一天，如 1/31 + 1 月 → 2/28）
+  - 同步更新发票的 `period_start` / `period_end` 为实际生效周期。
+- 更新租户：`period_ends_at = period_end`、`status = "active"`。
+- 写审计 `invoice.mark_paid`（`tenant_id`、`target = "invoice:<id>"`、`detail = { invoice_id, method, period_start, period_end }`）。
+- **200**：`{ "invoice": { ... }, "tenant": { ... } }`
+- 错误：`404 not_found`；`409 invalid_state`；`400 invalid_request`（非法 method）。
+
+### POST `/api/admin/invoices/:id/void`（M3）
+
+- 仅 `status = "unpaid"` 可作废，否则 `409 { "error": "invalid_state" }`。
+- 设 `status = "void"`；写审计 `invoice.void`（`tenant_id`、`target = "invoice:<id>"`、`detail = { invoice_id }`）。
+- **200**：`{ "invoice": { ... } }`
+- 错误：`404 not_found`；`409 invalid_state`。
 
 ### GET `/api/admin/plans`
 
@@ -924,9 +1129,11 @@
 
 ---
 
-## 7. Telegram 通知机器人（M2 追加）
+## 7. Telegram 通知机器人（M2 追加，M3 改为绑定表）
 
-平台通知通过 Telegram 机器人发送（替代邮件；邮件逻辑保留为可选）。Bot Token 存 Worker 机密 `TELEGRAM_TZ_BOT_KEY`（不写入仓库）；`TELEGRAM_API_BASE` 在 `wrangler.toml` `[vars]` 中（默认 `https://api.telegram.org`，本地 smoke 可覆盖为 mock）；可选 `TELEGRAM_WEBHOOK_SECRET` 用于校验 webhook 请求头。
+平台通知与商家通知统一通过 Telegram 机器人发送（替代邮件；邮件逻辑保留为可选）。Bot Token 存 Worker 机密 `TELEGRAM_TZ_BOT_KEY`（不写入仓库）；`TELEGRAM_API_BASE` 在 `wrangler.toml` `[vars]` 中（默认 `https://api.telegram.org`，本地 smoke 可覆盖为 mock）；可选 `TELEGRAM_WEBHOOK_SECRET` 用于校验 webhook 请求头。
+
+**绑定表 `telegram_bindings`**（`migrations/0005_telegram_bindings.sql`）：`id, tenant_id, chat_id, username, first_name, status, fail_count, last_error, created_at, last_ok_at, unbound_at`，`UNIQUE(tenant_id, chat_id)`。`tenant_id = ''` 表示平台管理员订阅；其他值为商家租户绑定。迁移会把旧 `telegram_chats` 的行迁入平台绑定（`tenant_id = ''`）；`telegram_chats` 表保留但不再使用。
 
 ### POST `/api/telegram/webhook`（公开）
 
@@ -935,7 +1142,11 @@ Telegram Bot API webhook 入口，无需登录。
 - 若配置了 `TELEGRAM_WEBHOOK_SECRET`，校验请求头 `X-Telegram-Bot-Api-Secret-Token`；不匹配时忽略该更新（仍返回 200）。
 - **始终快速返回 `200 { "ok": true }`**；回复消息通过 `waitUntil` 异步发送。
 - 处理 `message.text`（命令支持 `/cmd@botname` 形式）：
-  - `/start`：upsert `telegram_chats`（`chat_id`、`username`、`first_name`）→ 回复 `✅ 相册通知机器人正常运转`。
+  - `/start`（无参数）：upsert 平台绑定（`tenant_id = ''`、`status = 'active'`、`fail_count = 0`、清 `last_error` / `unbound_at`，更新 `username` / `first_name`）→ 回复 `✅ 相册通知机器人正常运转`。
+  - `/start <token>`：查 KV `tg:bind:<token>`（`{ tenantId, userId }`，TTL 10 分钟）并确认租户存在：
+    - 有效 → upsert 该租户绑定（`tenant_id = tenantId`、`status = 'active'`、`fail_count = 0`、清 `last_error` / `unbound_at`）→ 回复 `✅ 已绑定「{tenant.name}」相册通知：到期提醒、新举报会推送到这里。发送 /unbind 可解除绑定。`
+    - 无效/过期 → 回复 `绑定链接已过期，请回到商家后台重新获取。`（不建绑定）。
+  - `/unbind`：删除该 chat 的所有**租户**绑定（`tenant_id != ''`，平台绑定不受影响）→ 有删除回复 `已解除相册通知绑定。`，没有则回复 `当前没有绑定。`。
   - `/status`：回复平台概况：
     ```
     📊 平台概况
@@ -947,9 +1158,10 @@ Telegram Bot API webhook 入口，无需登录。
   - 其他文本：回复 `发送 /start 开启相册通知；/status 查看平台概况`。
 - 未配置 `TELEGRAM_TZ_BOT_KEY` 时不发送消息（no-op），仍返回 200。
 
-### 通知触发（waitUntil，不阻塞主响应）
+### 通知路由与发送失败计数
 
-- 注册成功 `POST /api/signup` → 给 `telegram_chats` 所有 chat 发送：
+- **平台通知** `notifyTelegram(env, text)`：发给 `tenant_id = '' AND status = 'active'` 的平台绑定。
+  - 新店注册 `POST /api/signup` → 平台绑定：
 
 ```text
 🎉 新店注册
@@ -959,7 +1171,8 @@ Telegram Bot API webhook 入口，无需登录。
 套餐：pro（14 天试用）
 ```
 
-- 公开举报 `POST /api/public/:slug/report` → 给所有 chat 发送：
+  - 官网新线索 `POST /api/leads` → 平台绑定：`📩 新线索：{shop_name}｜{contact}｜{phone||'-'}｜{message||'-'}`
+  - 公开举报 `POST /api/public/:slug/report` → 平台绑定 + 该租户绑定（同时发）：
 
 ```text
 🚩 新举报
@@ -969,7 +1182,13 @@ Telegram Bot API webhook 入口，无需登录。
 ```
 
 （未提供 `detail` 时显示 `详情：无`。）
-
+  - Cron 到期提醒（7/3/1 天）→ 平台绑定 + 该租户绑定：`⏰ 到期提醒：{name}（{slug}）将于 {YYYY-MM-DD} 到期（剩余 N 天，当前套餐 {plan}）`
+  - Cron 宽限期后自动停用 → 平台绑定 + 该租户绑定：`⛔ 已自动停用：{name}（{slug}），到期日 {YYYY-MM-DD}，宽限期已过`
+- **租户通知** `notifyTenant(env, tenantId, text)`：发给 `tenant_id = tenantId AND status = 'active'` 的绑定（该租户的到期提醒、自动停用、相册新举报、商家测试消息）。
+- **失败计数**：每次通过绑定发送（`notifyTelegram` / `notifyTenant` / 商家 `test`）：
+  - 成功 → `fail_count = 0`、`last_error = NULL`、`last_ok_at = now`。
+  - 失败（Telegram 返回 403 bot was blocked、400 chat not found、网络错误等）→ `fail_count + 1`、`last_error = description`；当 `fail_count >= 3` → `status = 'unbound'`、`unbound_at = now`，之后不再向该绑定发送。
+  - 未配置 `TELEGRAM_TZ_BOT_KEY` 时不计失败次数。
 - 无 token 或发送失败只 `console.error`，不影响主流程。
 
 ### GET `/api/admin/telegram`
@@ -988,7 +1207,12 @@ Telegram Bot API webhook 入口，无需登录。
       "chat_id": "123456",
       "username": "owner",
       "first_name": "陈店长",
-      "created_at": "2026-12-27 14:00:00"
+      "status": "active",
+      "fail_count": 0,
+      "last_error": null,
+      "created_at": "2026-12-27 14:00:00",
+      "last_ok_at": "2026-12-27T14:05:00.000Z",
+      "unbound_at": null
     }
   ]
 }
@@ -996,7 +1220,7 @@ Telegram Bot API webhook 入口，无需登录。
 
 - `configured`：是否配置 `TELEGRAM_TZ_BOT_KEY`；未配置时 `webhook` 为 `null`。
 - `webhook`：调用 Telegram `getWebhookInfo` 得到 `{ url, pending_update_count, last_error_message? }`；调用失败时 `url: ""`、`last_error_message` 为错误描述。
-- `chats`：`telegram_chats` 全部记录，按 `created_at ASC, chat_id ASC`。
+- `chats`：平台绑定（`telegram_bindings.tenant_id = ''`，含 `unbound` 状态），按 `created_at ASC, chat_id ASC`；不包含商家租户绑定。
 
 ### POST `/api/admin/telegram/setup`
 
@@ -1014,15 +1238,44 @@ Telegram Bot API webhook 入口，无需登录。
 
 ### POST `/api/admin/telegram/test`
 
-仅 platform。给所有 chat 发送 `🔔 相册通知机器人测试消息`；审计 `telegram.test`（`detail = { sent }`）。
+仅 platform。给平台 `active` 绑定发送 `🔔 相册通知机器人测试消息`（失败按上节计数）；审计 `telegram.test`（`detail = { sent }`）。
 
-**200**：`{ "sent": 2 }`（无 token 或无 chat 时为 `0`）。
+**200**：`{ "sent": 2 }`（无 token 或无 active 平台绑定时为 `0`）。
 
 ### DELETE `/api/admin/telegram/chats/:chatId`
 
-仅 platform。删除订阅 chat；审计 `telegram.chat_delete`（`target = "telegram_chat:<chatId>"`）。
+仅 platform。删除平台绑定（`tenant_id = '' AND chat_id = ?`）；审计 `telegram.chat_delete`（`target = "telegram_chat:<chatId>"`）。
 
 **200**：`{ "ok": true }`；不存在 → `404 not_found`。
+
+---
+
+## 7.5 Cron 定时任务与备份（M3）
+
+`wrangler.toml` 的 `[triggers] crons = ["0 18 * * *"]`（每天 02:00 MYT）触发 Worker 的 `scheduled` 处理器（`workers/api/src/lib/cron.ts` 的 `runScheduled`）。所有日期按 **MYT（UTC+8）** 计算；每次运行输出摘要 `console.log('[cron] scheduled summary:', ...)`。
+
+### 到期提醒（7 / 3 / 1 天）
+
+- 对象：`tenants.status IN ('trial', 'active')`；到期时间：`trial` 取 `trial_ends_at ?? period_ends_at`，`active` 取 `period_ends_at`。
+- 按 MYT 日历日计算 `daysLeft`（到期日 − 今天）；`daysLeft ∈ {7, 3, 1}` 时触发。
+- 消息：`⏰ 到期提醒：{name}（{slug}）将于 {YYYY-MM-DD} 到期（剩余 N 天，当前套餐 {plan}）`（日期为到期日的 MYT 日期）。
+- 同时发给平台绑定（`notifyTelegram`）与该租户绑定（`notifyTenant`）。
+- KV 去重：`remind:{tenantId}:{YYYY-MM-DD}:{days}`（TTL 30 天）；同一天重复触发不重复发送。
+- 审计：`reminder.sent`（`tenant_id`、`target = "tenant:<id>"`、`detail = { days, date, plan, sent_platform, sent_tenant }`）。
+
+### 宽限期后自动停用
+
+- 条件：`到期时间 + 3 天宽限 < now` 且 `status IN ('trial', 'active')`。
+- 更新 `tenants.status = 'suspended'`；审计 `tenant.auto_suspend`（`detail = { date, previous_status, sent_platform, sent_tenant }`）。
+- 通知平台绑定 + 该租户绑定：`⛔ 已自动停用：{name}（{slug}），到期日 {YYYY-MM-DD}，宽限期已过`。
+- 宽限期内（到期后 ≤ 3 天）不提醒也不停用；公开接口仍可访问，后台只读（见「租户状态」）。
+
+### 每日备份到 R2
+
+- 导出全部表：`tenants`、`users`（**不含 `password_hash`**）、`zones`、`staff`、`media`、`shop_settings`、`channels`、`plans`、`invoices`、`leads`、`audit_logs`、`telegram_chats`、`telegram_bindings`；每表按 `LIMIT 500 OFFSET` 分批读取。
+- 写入 R2：`backups/kl-album-YYYY-MM-DD.json`（MYT 日期），`Content-Type: application/json`；内容 `{ generated_at, date, tables, counts }`。
+- 保留最近 7 天：列出 `backups/` 下匹配 `kl-album-YYYY-MM-DD.json` 的对象，按日期倒序保留 7 个（含今日），删除更早的。
+- 审计：`system.backup`（`tenant_id = NULL`、`target = "backup:<key>"`、`detail = { key, size, counts, deleted }`）。
 
 ---
 
@@ -1056,6 +1309,14 @@ Telegram Bot API webhook 入口，无需登录。
 17. **总控写操作返回**：`PATCH /api/admin/tenants/:id`、`suspend`、`resume`、`extend-trial`、`domain` 均返回 `{ tenant }`；`PATCH /api/admin/plans/:id` 返回 `{ plan }`；`PATCH /api/admin/leads/:id` 返回 `{ lead }`；`provision-route` 返回 `{ route_status, route_error? }`；`impersonate` 返回 `{ ok: true, redirect: "/app/" }`（同时 `Set-Cookie`）。
 18. **总控列表分页**：租户/线索每页 20，审计每页 50；响应含 `page`、`page_size`、`total`。`search` 同时匹配 slug、店名与 owner 邮箱。
 19. **总控 Telegram 通知页**：`GET /api/admin/telegram` 返回 `{ configured, webhook, chats }`；`configured=false` 时提示需在 Cloudflare 配置机密 `TELEGRAM_TZ_BOT_KEY`；`configured=true` 时提供「设置 Webhook」按钮调 `POST /api/admin/telegram/setup`（返回 `{ ok, url, description }`）、「发送测试消息」调 `POST /api/admin/telegram/test`（返回 `{ sent }`）、chat 列表每行可删除 `DELETE /api/admin/telegram/chats/:chatId`。`webhook.url` 为空表示尚未设置 webhook；`last_error_message` 存在时展示告警。用户需在 Telegram 里给机器人发 `/start` 才会出现在 `chats` 中。
+
+20. **M3 总控发票**：`GET /api/admin/invoices?status=&tenant_id=&page=` 返回 `{ items, total, page, page_size: 20 }`，列表项含 `tenant_name` / `tenant_slug` / `cycle`；`POST /api/admin/invoices/:id/mark-paid` body `{ method? }`（默认 `bank_transfer`；可选 `bank_transfer | duitnow | stripe | cash`）返回 `{ invoice, tenant }`；`POST /api/admin/invoices/:id/void` 返回 `{ invoice }`。非 `unpaid` 状态返回 `409 invalid_state`，前端应提示并刷新列表。
+21. **M3 官网线索**：官网联系/试用表单可直接 `POST /api/leads`（`{ shop_name, contact, phone?, email?, message? }`），成功 `201 { ok: true }`；同 IP 5 次/小时，超限 `429 rate_limited`；校验失败 `400 invalid_request`（`issues` 定位字段）。
+22. **M3 自定义域名**：总控绑定域名 `POST /api/admin/tenants/:id/domain` 成功返回 `{ ok: true, tenant, custom_domain, custom_hostname_id, custom_hostname_status }`；Cloudflare 失败时仍返回 200 `{ ok: false, manual_required: true, error, guidance }`，前端应展示 `guidance` 并提示按文档在 Cloudflare 控制台开通 Cloudflare for SaaS 后重试。`GET /api/admin/tenants/:id/domain/status` 返回 `{ custom_domain, custom_hostname_status, ssl_status?, verification? }`；`DELETE /api/admin/tenants/:id/domain` 返回 `{ ok: true, tenant }`。相册前端在自定义域名下先调 `GET /api/public/resolve?host=<location.hostname>` 取 `slug`（404 时显示未找到/暂停页）。
+23. **M3 商家 Telegram 绑定**：商家后台「Telegram 通知」设置区用 `GET /api/app/telegram` 展示 `configured` / `bot_username` / `bindings`（`status === 'unbound'` 显示「未绑定」，可展示 `last_error`）；「连接 Telegram 机器人」按钮调 `POST /api/app/telegram/bind-link` 拿 `url`（`https://t.me/<bot>?start=<token>`，600 秒内有效）并展示链接/二维码；手动填 chat id 调 `POST /api/app/telegram/bind`（失败 `400 telegram_send_failed` + `description`，提示先给机器人发 `/start`）；「发送测试」调 `POST /api/app/telegram/test` 返回 `{ sent }`；解绑调 `DELETE /api/app/telegram/bindings/:chatId`。写操作仅 owner（frontdesk 403），停用租户写操作 403 `tenant_suspended`。
+24. **M3 账号自助修改**：总控左下角/商家后台账号设置可调 `PATCH /api/auth/account`（`{ name?, email?, current_password, new_password? }`）；`current_password` 必填，错误返回 `400 wrong_password`（不要按 401 处理跳登录）；改邮箱重复 `409 email_taken`；改密码后当前 session 保持有效；成功返回 `{ user }`，前端更新本地用户信息。
+25. **M3 总控 Telegram 页**：`GET /api/admin/telegram` 的 `chats` 现为平台绑定（含 `status` / `fail_count` / `last_error` / `last_ok_at` / `unbound_at`）；`unbound` 的绑定可展示为「已解绑/发送失败」并允许删除；`DELETE /api/admin/telegram/chats/:chatId` 只删平台绑定。
+26. **M3 Cron 通知文案**：到期提醒 `⏰ 到期提醒：...`、自动停用 `⛔ 已自动停用：...`、新线索 `📩 新线索：...`；商家绑定的 Telegram 会收到本店到期提醒/自动停用/新举报，平台绑定收到全部平台通知。
 
 ---
 
@@ -1106,3 +1367,25 @@ Telegram Bot API webhook 入口，无需登录。
 - **`GET /api/admin/telegram`**：未配置 token 时 `webhook: null`；`getWebhookInfo` 失败时返回 `{ url: "", pending_update_count: 0, last_error_message }`。
 - **`wrangler.toml`**：`workers_dev = false`、`preview_urls = false`（只用自定义域名 `p.welotg.com` / `{slug}.welotg.com`）；`[vars]` 增加 `TELEGRAM_API_BASE = "https://api.telegram.org"`。`TELEGRAM_TZ_BOT_KEY` 为 Worker 机密（用户已在 Cloudflare 控制台添加，不写入仓库）；`TELEGRAM_WEBHOOK_SECRET` 为可选机密。
 - **本地 Telegram smoke**：使用独立端口 18895（带 mock token）/ 18896（无 token）与独立 state 目录 `.wrangler/state-tg`，mock Telegram API 监听 `127.0.0.1:18798`；命令见 README。
+
+### M3 补充 / 偏差
+
+- **迁移**：`migrations/0004_m3.sql`（`invoices.cycle TEXT NOT NULL DEFAULT 'month'`、`tenants.custom_hostname_id`、`tenants.custom_hostname_status`）；`migrations/0005_telegram_bindings.sql`（`telegram_bindings` 表 + 把旧 `telegram_chats` 行迁为平台绑定 `tenant_id = ''`）。`telegram_chats` 表保留但不再读写。
+- **`POST /api/app/billing/renew`**：新增写入 `invoices.cycle`（`month` / `year`）；`GET /api/app/billing` 与总控发票列表返回的发票均含 `cycle`。
+- **`mark-paid` 的发票周期**：除更新租户外，同步把发票的 `period_start` / `period_end` 更新为实际生效周期（以标记已付时的租户 `period_ends_at` 为准）；`paid_at` 为 ISO 8601 UTC 字符串。
+- **`mark-paid` 空 body**：允许不带 body 或空 body（默认 `bank_transfer`）；非法 JSON → `400 invalid_request`；非法 `method` → `400 invalid_request`（`issues[].path = "method"`）。
+- **`void` 审计**：`detail = { invoice_id }`；`tenant_id` 取发票所属租户。
+- **Cron 日期口径**：到期日、`daysLeft`、备份文件名均按 MYT（UTC+8）日历日；自动停用按精确时间 `到期时间 + 3 天 < now`（与 `isTenantSuspended` 一致）。
+- **Cron 提醒去重**：KV key `remind:{tenantId}:{YYYY-MM-DD}:{days}`，TTL 30 天；提醒同时发平台绑定与租户绑定，审计 `detail` 记录 `sent_platform` / `sent_tenant`。
+- **Cron 备份**：`users` 导出列不含 `password_hash`；额外包含 `telegram_bindings`；保留策略为按日期倒序保留最近 7 个 `backups/kl-album-YYYY-MM-DD.json`（含今日），删除更早的；`system.backup` 审计 `detail` 含 `key` / `size` / `counts` / `deleted`。
+- **`wrangler.toml`**：`run_worker_first` 增加 `"/__scheduled"`，使 `wrangler dev --test-scheduled` 的 `/__scheduled` 中间件能拦截到请求（生产环境该路径仍回退到 SPA shell，无副作用）。
+- **`POST /api/leads`**：限流在参数校验之前计数（与 `/api/signup` 一致）；可选字段空字符串按未提供处理；`email` 提供时校验格式。
+- **自定义域名**：`POST /api/admin/tenants/:id/domain` 成功响应为 `{ ok: true, tenant, custom_domain, custom_hostname_id, custom_hostname_status }`（保留 `tenant` 兼容 M2 前端）；失败降级响应严格为 `{ ok: false, manual_required: true, error, guidance }`。同域名且已有 `custom_hostname_id` 时改为 GET 刷新，不重复创建；更换域名时尽力删除旧 custom hostname（失败忽略）。`GET domain/status` 刷新成功会回写 `tenants.custom_hostname_status`；失败返回已存状态。`DELETE domain` 返回 `{ ok: true, tenant }`。
+- **`GET /api/public/resolve`**：仅按 `custom_domain` 匹配（不解析 `*.welotg.com` 子域名）；`host` 自动去端口/末尾点并转小写；不检查租户停用状态。
+- **`PATCH /api/auth/account`**：`current_password` 始终必填（即使只改名称）；错误密码返回 `400 wrong_password`（非 401）；校验错误统一 `400 invalid_request` + `issues`（`new_password` 的 `message` 为 `too_short` / `too_long` / `weak_password`）；审计 `detail.changes.password = { changed: true }`，不记录密码明文或哈希。
+- **Telegram 绑定**：`sendTelegramMessage` 返回 `{ ok, error_code?, description? }`；`notifyTelegram` 只发平台绑定（`tenant_id = ''`），`notifyTenant` 发租户绑定；发送失败计数与 3 次自动 `unbound` 仅针对通过绑定的通知发送（webhook 直接回复不计入绑定失败次数）；未配置 token 时不计失败次数。`GET /api/app/telegram` 的 `bot_username` 通过 `getMe` 获取并缓存 KV `tg:bot_username` 1 天（失败不缓存，返回 `null`）。
+- **`POST /api/app/telegram/bind`**：`chat_id` 接受字符串或数字，trim 后必须纯数字；先发测试消息成功才 upsert 绑定；失败返回 `400 { error: "telegram_send_failed", description }`。
+- **`DELETE /api/app/telegram/bindings/:chatId`**：幂等，始终 `200 { ok: true }`（不存在也返回 ok）。
+- **`GET /api/admin/telegram`**：`chats` 改为平台绑定（`telegram_bindings.tenant_id = ''`，含 `status` / `fail_count` / `last_error` / `last_ok_at` / `unbound_at`）；`DELETE /api/admin/telegram/chats/:chatId` 只删除平台绑定，不存在仍 `404 not_found`。
+- **举报通知**：同时发平台绑定与该租户绑定（`Promise.all`，`waitUntil`）。
+- **`scripts/smoke-m3.mjs`**：自包含脚本，会自行应用本地迁移、启动 mock Telegram（18798）/ mock CF（18799）/ `wrangler dev --test-scheduled`（18895，state `.wrangler/state-tg`），结束时清理测试数据、备份对象并停止 dev/workerd 与 mock 进程。
