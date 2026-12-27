@@ -7,10 +7,11 @@ interface StaffCardProps {
   item: PublicStaffItem;
   now: number;
   dict: Dict;
+  watermark?: string;
   onOpen: (id: string) => void;
 }
 
-export function StaffCard({ item, now, dict, onOpen }: StaffCardProps) {
+export function StaffCard({ item, now, dict, watermark, onOpen }: StaffCardProps) {
   const name = item.name?.trim() || item.code;
   const cover = item.media[0];
   const ds = getDisplayStatus(item, now);
@@ -51,6 +52,11 @@ export function StaffCard({ item, now, dict, onOpen }: StaffCardProps) {
             <span class="ph-char">{name.charAt(0)}</span>
             <span class="ph-code">{item.code}</span>
           </div>
+        )}
+        {cover?.type === 'image' && watermark && (
+          <span class="wm wm-card" aria-hidden="true">
+            {watermark}
+          </span>
         )}
         {cover?.type === 'video' && (
           <span class="play-hint" aria-hidden="true">

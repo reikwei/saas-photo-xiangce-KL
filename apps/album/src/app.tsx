@@ -108,6 +108,10 @@ export function App() {
   const chanRef = useRef<string | null>(null);
 
   const dict = dictFor(lang);
+  const watermarkText =
+    shopData && shopData.shop.watermark === 1
+      ? (shopData.shop.watermark_text ?? '').trim() || shopData.shop.name
+      : '';
   const availableLangs = useMemo<Lang[]>(
     () => (shopData ? parseLanguages(shopData.plan.languages) : ['zh']),
     [shopData],
@@ -487,6 +491,7 @@ export function App() {
                   item={item}
                   now={now}
                   dict={dict}
+                  watermark={watermarkText}
                   onOpen={setSelectedId}
                 />
               ))}
@@ -511,6 +516,7 @@ export function App() {
         <StaffDrawer
           item={selected}
           shop={shopData.shop}
+          watermark={watermarkText}
           lang={lang}
           dict={dict}
           now={now}

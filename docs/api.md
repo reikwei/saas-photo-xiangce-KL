@@ -62,6 +62,7 @@
     "hours": "10:00 - 02:00",
     "theme": "dark",
     "watermark": 0,
+    "watermark_text": null,
     "lang": "zh,en"
   },
   "zones": [
@@ -477,6 +478,7 @@
     "hours": "10:00 - 02:00",
     "theme": "dark",
     "watermark": 0,
+    "watermark_text": null,
     "lang": "zh,en",
     "updated_at": "2026-12-27T12:45:57.000Z"
   },
@@ -504,6 +506,7 @@
 - `telegram`：店铺 Telegram 账号（可带或不带 `@`，5–32 位字母/数字/下划线，字母开头）；存储时去掉 `@`，空字符串归一化为 `null`；相册页展示为 `https://t.me/<username>` 链接。
 - `theme`：`dark | light`。
 - `watermark`：`0 | 1` 或布尔。
+- `watermark_text`：照片水印自定义文字，最多 16 个字符；空字符串归一化为 `null`（相册端回退显示店铺名）。仅在 `watermark = 1` 时显示在照片左下角，视频不加水印。
 - `lang`：逗号分隔的 `zh` / `en` / `ms`，如 `zh,en`、`zh,en,ms`。
 - 更新时写 `updated_at`（ISO）。
 - **200**：`{ "shop": { ... } }`
@@ -917,7 +920,7 @@
 {
   "tenant": { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "plan": "pro", "status": "trial", "trial_ends_at": "...", "period_ends_at": null, "custom_domain": null, "route_status": "active", "route_error": null, "created_at": "..." },
   "plan": { "id": "pro", "name": "专业版", "price_month": 199, "price_year": 1990, "staff_max": 40, "photo_max": 10, "video_max": 3, "zone_max": 8, "custom_domain": 1, "staff_portal": 1, "languages": "zh,en" },
-  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "hours": null, "theme": "dark", "watermark": 0, "lang": "zh,en", "updated_at": "..." },
+  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "updated_at": "..." },
   "owner": { "id": "us_01...", "email": "owner@example.com", "name": "陈店长" },
   "users": [
     { "id": "us_01...", "email": "owner@example.com", "name": "陈店长", "role": "owner", "active": 1, "staff_id": null, "created_at": "..." }

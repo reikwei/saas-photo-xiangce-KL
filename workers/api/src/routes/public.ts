@@ -90,6 +90,7 @@ publicRoutes.get('/:slug', async (c) => {
       hours: shopRow?.hours ?? null,
       theme: shopRow?.theme ?? 'dark',
       watermark: shopRow?.watermark ?? 0,
+      watermark_text: shopRow?.watermark_text ?? null,
       lang: shopRow?.lang ?? 'zh,en',
     },
     zones: zones.results ?? [],

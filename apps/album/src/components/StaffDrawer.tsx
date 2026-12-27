@@ -12,6 +12,7 @@ import {
 interface StaffDrawerProps {
   item: PublicStaffItem;
   shop: PublicShop;
+  watermark?: string;
   lang: Lang;
   dict: Dict;
   now: number;
@@ -22,6 +23,7 @@ interface StaffDrawerProps {
 export function StaffDrawer({
   item,
   shop,
+  watermark,
   lang,
   dict,
   now,
@@ -90,7 +92,14 @@ export function StaffDrawer({
                   preload="metadata"
                 />
               ) : (
-                <img key={current.id} class="carousel-media" src={current.url} alt={name} />
+                <div class="carousel-img-wrap">
+                  <img key={current.id} class="carousel-media" src={current.url} alt={name} />
+                  {watermark && (
+                    <span class="wm" aria-hidden="true">
+                      {watermark}
+                    </span>
+                  )}
+                </div>
               )
             ) : (
               <div class="carousel-ph" style={{ background: gradientFor(`${item.code}${name}`) }}>

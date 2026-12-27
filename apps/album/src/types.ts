@@ -19,6 +19,7 @@ export interface PublicShop {
   hours: string | null;
   theme: string;
   watermark: number;
+  watermark_text: string | null;
   lang: string;
 }
 

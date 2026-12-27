@@ -141,6 +141,7 @@ export interface ShopSettings {
   hours: string | null;
   theme: string;
   watermark: number;
+  watermark_text: string | null;
   lang: string;
   updated_at: string | null;
 }

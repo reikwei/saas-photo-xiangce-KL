@@ -53,6 +53,7 @@ export const shopUpdateSchema = z.object({
   hours: z.string().trim().max(100).nullable().optional(),
   theme: z.enum(['dark', 'light']).optional(),
   watermark: boolInt.optional(),
+  watermark_text: z.string().trim().max(16, 'invalid_watermark_text').nullable().optional(),
   lang: z
     .string()
     .trim()
