@@ -8,14 +8,22 @@ export class ApiError extends Error {
   code: string;
   resource?: string;
   issues?: ApiErrorIssue[];
+  fields?: Record<string, string>;
 
-  constructor(status: number, code: string, resource?: string, issues?: ApiErrorIssue[]) {
+  constructor(
+    status: number,
+    code: string,
+    resource?: string,
+    issues?: ApiErrorIssue[],
+    fields?: Record<string, string>,
+  ) {
     super(code);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.resource = resource;
     this.issues = issues;
+    this.fields = fields;
   }
 }
 
@@ -53,11 +61,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   if (!res.ok) {
-    const body = (data ?? {}) as { error?: string; resource?: string; issues?: ApiErrorIssue[] };
+    const body = (data ?? {}) as {
+      error?: string;
+      resource?: string;
+      issues?: ApiErrorIssue[];
+      fields?: Record<string, string>;
+    };
     const code = body.error || `http_${res.status}`;
     if (res.status === 401 && !skipAuthRedirect) unauthorizedHandler?.();
     if (res.status === 403 && code === 'tenant_suspended') suspendedHandler?.();
-    throw new ApiError(res.status, code, body.resource, body.issues);
+    throw new ApiError(res.status, code, body.resource, body.issues, body.fields);
   }
 
   return data as T;
@@ -118,6 +131,20 @@ export function errorMessage(err: unknown): string {
         return '技师编号已存在，请换一个编号';
       case 'email_exists':
         return '该邮箱已被使用';
+      case 'email_taken':
+        return '该邮箱已注册，请直接登录或换一个邮箱';
+      case 'slug_taken':
+        return '该子域名已被占用，请换一个';
+      case 'domain_taken':
+        return '该自定义域名已被其他租户使用';
+      case 'owner_not_found':
+        return '该租户没有可用的店长账号，无法代登录';
+      case 'validation_failed':
+        return '提交内容有误，请检查后重试';
+      case 'invalid_credentials':
+        return '邮箱或密码错误，请重新输入';
+      case 'account_disabled':
+        return '账号已被停用，请联系平台管理员';
       case 'invalid_zone':
         return '所选分区不存在，请刷新后重试';
       case 'invalid_staff':

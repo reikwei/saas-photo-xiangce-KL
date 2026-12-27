@@ -118,6 +118,36 @@ function UserFooter({ onLogout }: { onLogout: () => void }) {
   );
 }
 
+function ImpersonationBanner() {
+  const { auth, logout } = useAuth();
+  if (!auth?.impersonated) return null;
+  const handleExit = async () => {
+    await logout();
+    window.location.assign('/admin');
+  };
+  return (
+    <div
+      data-testid="impersonation-banner"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-amber-300 bg-amber-100 px-4 py-2.5 text-sm text-amber-950 sm:px-6"
+    >
+      <ShieldIcon className="h-4.5 w-4.5 shrink-0 text-amber-700" />
+      <span className="flex-1">
+        平台管理员
+        {auth.impersonatedBy ? `「${auth.impersonatedBy}」` : ''}
+        正在代登录此店铺，所有操作会记入审计日志。
+      </span>
+      <button
+        type="button"
+        onClick={() => void handleExit()}
+        data-testid="exit-impersonation-btn"
+        className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-amber-700"
+      >
+        退出代登录
+      </button>
+    </div>
+  );
+}
+
 function SuspendedBanner() {
   const { suspended, isOwner } = useAuth();
   if (!suspended) return null;
@@ -188,7 +218,12 @@ export function Layout() {
   }, [location.pathname]);
 
   const handleLogout = async () => {
+    const wasImpersonated = Boolean(auth?.impersonated);
     await logout();
+    if (wasImpersonated) {
+      window.location.assign('/admin');
+      return;
+    }
     navigate('/login', { replace: true });
   };
 
@@ -277,6 +312,7 @@ export function Layout() {
           </div>
         </header>
 
+        <ImpersonationBanner />
         <SuspendedBanner />
         <ExpiryBanner />
 

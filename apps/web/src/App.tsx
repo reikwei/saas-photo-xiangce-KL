@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ConfirmProvider } from './context/ConfirmContext';
 import { ToastProvider } from './context/ToastContext';
 import { Layout } from './components/Layout';
+import { AdminLayout } from './components/AdminLayout';
 import { FullScreenLoader } from './components/UI';
 import { AlertCircle } from './components/Icons';
 import { LoginPage } from './pages/Login';
@@ -15,11 +16,21 @@ import { ShopPage } from './pages/Shop';
 import { TeamPage } from './pages/Team';
 import { BillingPage } from './pages/Billing';
 import { SettingsPage } from './pages/Settings';
+import { SignupPage } from './pages/Signup';
+import { AdminLoginPage, AdminForbidden } from './pages/admin/AdminLogin';
+import { AdminOverviewPage } from './pages/admin/AdminOverview';
+import { AdminTenantsPage } from './pages/admin/AdminTenants';
+import { AdminTenantDetailPage } from './pages/admin/AdminTenantDetail';
+import { AdminPlansPage } from './pages/admin/AdminPlans';
+import { AdminLeadsPage } from './pages/admin/AdminLeads';
+import { AdminAuditPage } from './pages/admin/AdminAudit';
+import { AdminTelegramPage } from './pages/admin/AdminTelegram';
 
 function ForbiddenAccount() {
   const { auth, logout } = useAuth();
   const navigate = useNavigate();
   const isStaff = auth?.user.role === 'staff';
+  const isPlatform = auth?.user.role === 'platform';
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4">
       <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-sm">
@@ -32,12 +43,21 @@ function ForbiddenAccount() {
             ? '技师账号暂不支持登录商家后台（M1 仅支持店长与前台账号）。'
             : '平台管理员请使用总控后台；商家后台仅支持店长与前台账号。'}
         </p>
+        {isPlatform ? (
+          <button
+            type="button"
+            onClick={() => window.location.assign('/admin')}
+            className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
+          >
+            前往总控后台
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => {
             void logout().then(() => navigate('/login', { replace: true }));
           }}
-          className="mt-4 w-full rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
+          className="mt-2 w-full rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
         >
           退出并切换账号
         </button>
@@ -65,46 +85,85 @@ function OwnerRoute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-export function App() {
+function MerchantRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<DashboardPage />} />
+        <Route path="staff" element={<StaffListPage />} />
+        <Route path="staff/new" element={<StaffEditPage />} />
+        <Route path="staff/:id" element={<StaffEditPage />} />
+        <Route path="zones" element={<ZonesPage />} />
+        <Route path="shop" element={<ShopPage />} />
+        <Route
+          path="team"
+          element={
+            <OwnerRoute>
+              <TeamPage />
+            </OwnerRoute>
+          }
+        />
+        <Route
+          path="billing"
+          element={
+            <OwnerRoute>
+              <BillingPage />
+            </OwnerRoute>
+          }
+        />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
+
+function AdminGate() {
+  const { auth, loading } = useAuth();
+  if (loading) return <FullScreenLoader label="正在检查登录状态…" />;
+  if (!auth) return <AdminLoginPage />;
+  if (auth.user.role !== 'platform') return <AdminForbidden />;
+  return <Outlet />;
+}
+
+function AdminRoutes() {
+  return (
+    <Routes>
+      <Route element={<AdminGate />}>
+        <Route element={<AdminLayout />}>
+          <Route index element={<AdminOverviewPage />} />
+          <Route path="tenants" element={<AdminTenantsPage />} />
+          <Route path="tenants/:id" element={<AdminTenantDetailPage />} />
+          <Route path="plans" element={<AdminPlansPage />} />
+          <Route path="leads" element={<AdminLeadsPage />} />
+          <Route path="audit" element={<AdminAuditPage />} />
+          <Route path="telegram" element={<AdminTelegramPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Route>
+    </Routes>
+  );
+}
+
+export function App({ basename = '/app' }: { basename?: string }) {
   return (
     <ToastProvider>
       <ConfirmProvider>
         <AuthProvider>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route
-              element={
-                <RequireAuth>
-                  <Layout />
-                </RequireAuth>
-              }
-            >
-              <Route index element={<DashboardPage />} />
-              <Route path="staff" element={<StaffListPage />} />
-              <Route path="staff/new" element={<StaffEditPage />} />
-              <Route path="staff/:id" element={<StaffEditPage />} />
-              <Route path="zones" element={<ZonesPage />} />
-              <Route path="shop" element={<ShopPage />} />
-              <Route
-                path="team"
-                element={
-                  <OwnerRoute>
-                    <TeamPage />
-                  </OwnerRoute>
-                }
-              />
-              <Route
-                path="billing"
-                element={
-                  <OwnerRoute>
-                    <BillingPage />
-                  </OwnerRoute>
-                }
-              />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
+          {basename === '/admin' ? (
+            <AdminRoutes />
+          ) : basename === '/signup' ? (
+            <SignupPage />
+          ) : (
+            <MerchantRoutes />
+          )}
         </AuthProvider>
       </ConfirmProvider>
     </ToastProvider>

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { AlertCircle, SpinnerIcon } from './Icons';
 
 export function Spinner({ className = 'h-5 w-5' }: { className?: string }) {
@@ -93,12 +93,13 @@ export function ProgressBar({
 export function Card({
   children,
   className = '',
+  ...rest
 }: {
   children: ReactNode;
   className?: string;
-}) {
+} & HTMLAttributes<HTMLElement>) {
   return (
-    <section className={`rounded-2xl border border-zinc-200 bg-white shadow-sm ${className}`}>
+    <section className={`rounded-2xl border border-zinc-200 bg-white shadow-sm ${className}`} {...rest}>
       {children}
     </section>
   );

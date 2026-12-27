@@ -1,0 +1,627 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, api, errorMessage } from '../lib/api';
+import { formatDate } from '../lib/format';
+import { useAuth } from '../context/AuthContext';
+import type { SignupResponse, SlugCheckResponse } from '../types';
+import {
+  AlertCircle,
+  CheckCircle2,
+  EyeIcon,
+  EyeOffIcon,
+  SpinnerIcon,
+} from '../components/Icons';
+import { RouteStatusBadge } from '../components/AdminUI';
+import { btnPrimary, btnSecondary, Card, inputClass } from '../components/UI';
+
+const FIELD_ERROR_TEXT: Record<string, Record<string, string>> = {
+  shop_name: { required: '请输入店名', too_long: '店名不能超过 60 个字' },
+  contact_name: { required: '请输入联系人', too_long: '联系人不能超过 40 个字' },
+  whatsapp: {
+    required: '请输入 WhatsApp 号码',
+    invalid_whatsapp: '请输入马来西亚号码（60 开头，如 +60 12-345 6789）',
+  },
+  email: { required: '请输入邮箱', invalid_email: '邮箱格式不正确' },
+  password: {
+    required: '请输入密码',
+    too_short: '密码至少 8 位',
+    too_long: '密码过长',
+    weak_password: '密码需同时包含字母和数字',
+  },
+  slug: {
+    invalid_slug: '子域名需为 5–20 位小写字母/数字，可含连字符（不能开头/结尾/连续）',
+    reserved_slug: '该子域名为系统保留词，请换一个',
+  },
+};
+
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function randomSlug(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const arr = new Uint32Array(6);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (n) => chars[n % chars.length]).join('');
+}
+
+interface SlugCheckState {
+  state: 'idle' | 'checking' | 'available' | 'unavailable';
+  reason?: string;
+  checkedSlug?: string;
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="mt-1.5 text-xs text-red-600">
+      {message}
+    </p>
+  );
+}
+
+export function SignupPage() {
+  const { auth } = useAuth();
+  const [shopName, setShopName] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [slug, setSlug] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [slugCheck, setSlugCheck] = useState<SlugCheckState>({ state: 'idle' });
+  const slugSeq = useRef(0);
+
+  const [result, setResult] = useState<SignupResponse | null>(null);
+  const [countdown, setCountdown] = useState(5);
+
+  useEffect(() => {
+    document.title = '免费注册试用 · KL Album 相册';
+  }, []);
+
+  useEffect(() => {
+    const raw = slug.trim().toLowerCase();
+    const seq = ++slugSeq.current;
+    if (!raw) {
+      setSlugCheck({ state: 'idle' });
+      return;
+    }
+    setSlugCheck({ state: 'checking' });
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api.get<SlugCheckResponse>(
+          `/api/signup/check-slug?slug=${encodeURIComponent(raw)}`,
+        );
+        if (seq !== slugSeq.current) return;
+        if (res.available) {
+          setSlugCheck({ state: 'available', checkedSlug: raw });
+        } else {
+          setSlugCheck({
+            state: 'unavailable',
+            reason: res.reason ?? 'invalid',
+            checkedSlug: raw,
+          });
+        }
+      } catch {
+        if (seq !== slugSeq.current) return;
+        setSlugCheck({ state: 'idle' });
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [slug]);
+
+  useEffect(() => {
+    if (!result) return;
+    if (countdown <= 0) {
+      window.location.assign('/app/');
+      return;
+    }
+    const id = window.setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [result, countdown]);
+
+  const clearFieldError = (key: string) => {
+    setFormError(null);
+    setFieldErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const validateForm = (): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    const shop = shopName.trim();
+    if (!shop) errs.shop_name = FIELD_ERROR_TEXT.shop_name.required;
+    else if (shop.length > 60) errs.shop_name = FIELD_ERROR_TEXT.shop_name.too_long;
+
+    const contact = contactName.trim();
+    if (!contact) errs.contact_name = FIELD_ERROR_TEXT.contact_name.required;
+    else if (contact.length > 40) errs.contact_name = FIELD_ERROR_TEXT.contact_name.too_long;
+
+    const wa = whatsapp.trim();
+    if (!wa) errs.whatsapp = FIELD_ERROR_TEXT.whatsapp.required;
+    else {
+      const digits = wa.replace(/[\s\-+]/g, '');
+      if (!/^60\d{7,10}$/.test(digits)) errs.whatsapp = FIELD_ERROR_TEXT.whatsapp.invalid_whatsapp;
+    }
+
+    const em = email.trim().toLowerCase();
+    if (!em) errs.email = FIELD_ERROR_TEXT.email.required;
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) errs.email = FIELD_ERROR_TEXT.email.invalid_email;
+
+    if (!password) errs.password = FIELD_ERROR_TEXT.password.required;
+    else if (password.length < 8) errs.password = FIELD_ERROR_TEXT.password.too_short;
+    else if (password.length > 200) errs.password = FIELD_ERROR_TEXT.password.too_long;
+    else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      errs.password = FIELD_ERROR_TEXT.password.weak_password;
+    }
+
+    const s = slug.trim().toLowerCase();
+    if (s) {
+      if (s.length < 5 || s.length > 20) {
+        errs.slug = '子域名需为 5–20 位';
+      } else if (!SLUG_RE.test(s)) {
+        errs.slug = FIELD_ERROR_TEXT.slug.invalid_slug;
+      }
+    }
+    return errs;
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    const errs = validateForm();
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setFormError('请检查表单中标红的字段');
+      return;
+    }
+    setFieldErrors({});
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const payload: Record<string, string> = {
+        shop_name: shopName.trim(),
+        contact_name: contactName.trim(),
+        whatsapp: whatsapp.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+      };
+      const s = slug.trim().toLowerCase();
+      if (s) payload.slug = s;
+      const res = await api.post<SignupResponse>('/api/signup', payload);
+      setResult(res);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'validation_failed' && err.fields) {
+          const mapped: Record<string, string> = {};
+          for (const [key, code] of Object.entries(err.fields)) {
+            mapped[key] = FIELD_ERROR_TEXT[key]?.[code] ?? `校验失败（${code}）`;
+          }
+          setFieldErrors(mapped);
+          setFormError('请检查表单中标红的字段');
+        } else if (err.code === 'email_taken') {
+          setFieldErrors({ email: '该邮箱已注册，请直接登录或换一个邮箱' });
+          setFormError('该邮箱已注册');
+        } else if (err.code === 'slug_taken') {
+          setFieldErrors({ slug: '该子域名已被占用，请换一个' });
+          setFormError('该子域名已被占用');
+        } else if (err.code === 'rate_limited') {
+          setFormError('注册请求过于频繁，请 1 小时后再试');
+        } else {
+          setFormError(errorMessage(err));
+        }
+      } else {
+        setFormError(errorMessage(err));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (result) {
+    const { tenant, album_url, route_status } = result;
+    const fallbackUrl = `${window.location.origin}/${tenant.slug}`;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-10">
+        <div className="w-full max-w-lg" data-testid="signup-success">
+          <div className="mb-6 flex items-center justify-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-base font-bold text-white shadow-lg shadow-emerald-600/20">
+              相
+            </div>
+            <div>
+              <p className="text-base font-semibold text-zinc-900">KL Album 相册</p>
+              <p className="text-xs text-zinc-500">吉隆坡商家技师相册</p>
+            </div>
+          </div>
+
+          <Card className="p-6 sm:p-8">
+            <div className="text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+                <CheckCircle2 className="h-7 w-7" />
+              </div>
+              <h1 className="text-xl font-bold tracking-tight text-zinc-900">注册成功！</h1>
+              <p className="mt-1.5 text-sm text-zinc-500">
+                「{tenant.name}」已创建，14 天免费试用已开始，已自动登录店长账号。
+              </p>
+            </div>
+
+            <dl className="mt-6 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-zinc-500">店铺子域名</dt>
+                <dd className="font-mono text-xs font-medium text-zinc-800">{tenant.slug}</dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-zinc-500">相册地址</dt>
+                <dd className="break-all text-right">
+                  <a
+                    href={album_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-xs text-emerald-700 hover:underline"
+                  >
+                    {album_url}
+                  </a>
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-zinc-500">路径兜底地址</dt>
+                <dd className="break-all text-right">
+                  <a
+                    href={fallbackUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-xs text-emerald-700 hover:underline"
+                  >
+                    {fallbackUrl}
+                  </a>
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-zinc-500">试用到期</dt>
+                <dd className="text-xs text-zinc-700">{formatDate(tenant.trial_ends_at)}</dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-zinc-500">子域名路由</dt>
+                <dd>
+                  <RouteStatusBadge status={route_status} />
+                </dd>
+              </div>
+            </dl>
+
+            {route_status === 'active' ? (
+              <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
+                子域名已开通，相册可立即访问。
+              </p>
+            ) : route_status === 'pending' ? (
+              <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm leading-6 text-amber-900">
+                子域名路由正在开通中，稍候生效；可先使用路径兜底地址{' '}
+                <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
+              </p>
+            ) : (
+              <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm leading-6 text-red-800">
+                子域名自动开通失败，请联系平台处理；可先使用路径兜底地址{' '}
+                <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
+              </p>
+            )}
+
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                data-testid="signup-enter-app"
+                onClick={() => window.location.assign('/app/')}
+                className={`${btnPrimary} flex-1 py-2.5`}
+              >
+                进入商家后台
+              </button>
+              <a
+                href={album_url}
+                target="_blank"
+                rel="noreferrer"
+                className={`${btnSecondary} flex-1 py-2.5`}
+              >
+                打开相册
+              </a>
+            </div>
+            <p className="mt-3 text-center text-xs text-zinc-400">
+              {countdown > 0 ? `${countdown} 秒后自动进入商家后台…` : '正在进入商家后台…'}
+            </p>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  const slugPreview = slug.trim().toLowerCase() || 'your-shop';
+  const slugHint = (() => {
+    if (slugCheck.state === 'checking') {
+      return <p className="mt-1.5 text-xs text-zinc-500">正在检查子域名可用性…</p>;
+    }
+    if (slugCheck.state === 'available') {
+      return (
+        <p data-testid="slug-status" className="mt-1.5 text-xs text-emerald-600">
+          ✓ 子域名可用
+        </p>
+      );
+    }
+    if (slugCheck.state === 'unavailable') {
+      const text =
+        slugCheck.reason === 'reserved'
+          ? '该子域名为系统保留词，请换一个'
+          : slugCheck.reason === 'taken'
+            ? '该子域名已被占用，请换一个'
+            : '格式不合法：5–20 位小写字母/数字，可含连字符（不能开头/结尾/连续）';
+      return (
+        <p data-testid="slug-status" className="mt-1.5 text-xs text-red-600">
+          {text}
+        </p>
+      );
+    }
+    return (
+      <p className="mt-1.5 text-xs text-zinc-400">
+        留空将自动生成 6 位子域名；也可手动填写 5–20 位小写字母/数字。
+      </p>
+    );
+  })();
+
+  return (
+    <div className="min-h-screen bg-zinc-50">
+      <header className="border-b border-zinc-200 bg-white/85 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-sm font-bold text-white shadow-lg shadow-emerald-600/20">
+              相
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-zinc-900">KL Album 相册</p>
+              <p className="text-[11px] text-zinc-500">吉隆坡商家技师相册</p>
+            </div>
+          </div>
+          <a
+            href="/app/login"
+            className="text-sm font-medium text-emerald-600 transition hover:underline"
+          >
+            已有账号？登录商家后台 →
+          </a>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-5 lg:py-12">
+        <div className="hidden lg:col-span-2 lg:block">
+          <div className="sticky top-8 overflow-hidden rounded-3xl bg-zinc-900 p-8 text-white">
+            <div className="absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-500/20 blur-3xl" />
+            <div className="absolute -bottom-20 -left-12 h-56 w-56 rounded-full bg-teal-500/15 blur-3xl" />
+            <div className="relative">
+              <p className="text-xs font-medium uppercase tracking-wider text-emerald-300">
+                14 天免费试用 · 无需信用卡
+              </p>
+              <h1 className="mt-3 text-2xl font-bold leading-snug tracking-tight">
+                3 分钟上线
+                <br />
+                你的技师相册
+              </h1>
+              <ul className="mt-6 space-y-3 text-sm leading-6 text-zinc-300">
+                <li>· 专属子域名相册，顾客扫码即可查看在岗技师</li>
+                <li>· 实时状态：空闲 / 上钟 / 等待，一目了然</li>
+                <li>· 商家后台管理技师、照片、分区与团队账号</li>
+                <li>· 注册即自动开通，无需等待人工配置</li>
+              </ul>
+              <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4 text-xs leading-5 text-zinc-300">
+                <p className="font-medium text-white">注册后你将获得</p>
+                <p className="mt-1.5">
+                  专业版全部功能试用 14 天：40 位技师、8 个分区、照片与视频上传、双语相册。
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-3">
+          <Card className="p-5 sm:p-7">
+            <h2 className="text-xl font-bold tracking-tight text-zinc-900">免费注册试用</h2>
+            <p className="mt-1.5 text-sm text-zinc-500">
+              填写店铺与账号信息，立即开通 14 天专业版试用
+            </p>
+
+            {auth ? (
+              <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs leading-5 text-sky-800">
+                当前已登录为 {auth.user.email}，提交注册后将切换到新店铺的店长账号。
+              </div>
+            ) : null}
+
+            <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+              {formError ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-700"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              ) : null}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="signup-shop-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                    店名 <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="signup-shop-name"
+                    type="text"
+                    value={shopName}
+                    onChange={(e) => {
+                      setShopName(e.target.value);
+                      clearFieldError('shop_name');
+                    }}
+                    placeholder="如：康乐养生馆"
+                    maxLength={60}
+                    className={inputClass}
+                  />
+                  <FieldError message={fieldErrors.shop_name} />
+                </div>
+                <div>
+                  <label htmlFor="signup-contact-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                    联系人 <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="signup-contact-name"
+                    type="text"
+                    value={contactName}
+                    onChange={(e) => {
+                      setContactName(e.target.value);
+                      clearFieldError('contact_name');
+                    }}
+                    placeholder="如：陈店长"
+                    maxLength={40}
+                    className={inputClass}
+                  />
+                  <FieldError message={fieldErrors.contact_name} />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="signup-whatsapp" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                    WhatsApp 号码 <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="signup-whatsapp"
+                    type="tel"
+                    value={whatsapp}
+                    onChange={(e) => {
+                      setWhatsapp(e.target.value);
+                      clearFieldError('whatsapp');
+                    }}
+                    placeholder="如：+60 12-345 6789"
+                    className={inputClass}
+                  />
+                  <FieldError message={fieldErrors.whatsapp} />
+                  {!fieldErrors.whatsapp ? (
+                    <p className="mt-1.5 text-xs text-zinc-400">
+                      马来西亚号码，60 开头（如 +60 12-345 6789）
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <label htmlFor="signup-email" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                    登录邮箱 <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="signup-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      clearFieldError('email');
+                    }}
+                    placeholder="owner@example.com"
+                    className={inputClass}
+                  />
+                  <FieldError message={fieldErrors.email} />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="signup-password" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  登录密码 <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    id="signup-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearFieldError('password');
+                    }}
+                    placeholder="至少 8 位，包含字母和数字"
+                    className={`${inputClass} pr-10`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-400 transition hover:text-zinc-600"
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                  >
+                    {showPassword ? (
+                      <EyeOffIcon className="h-4.5 w-4.5" />
+                    ) : (
+                      <EyeIcon className="h-4.5 w-4.5" />
+                    )}
+                  </button>
+                </div>
+                <FieldError message={fieldErrors.password} />
+                {!fieldErrors.password ? (
+                  <p className="mt-1.5 text-xs text-zinc-400">8–200 位，至少包含一个字母和一个数字</p>
+                ) : null}
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label htmlFor="signup-slug" className="block text-sm font-medium text-zinc-700">
+                    店铺子域名（可选）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSlug(randomSlug());
+                      clearFieldError('slug');
+                    }}
+                    className="text-xs font-medium text-emerald-600 transition hover:underline"
+                  >
+                    随机生成
+                  </button>
+                </div>
+                <div className="flex items-center rounded-lg border border-zinc-300 bg-white shadow-sm transition focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20">
+                  <span className="pl-3 text-xs text-zinc-400">https://</span>
+                  <input
+                    id="signup-slug"
+                    type="text"
+                    value={slug}
+                    onChange={(e) => {
+                      setSlug(e.target.value);
+                      clearFieldError('slug');
+                    }}
+                    placeholder="留空自动生成"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm text-zinc-900 outline-none placeholder:text-zinc-400"
+                  />
+                  <span className="pr-3 text-xs text-zinc-400">.welotg.com</span>
+                </div>
+                {fieldErrors.slug ? (
+                  <FieldError message={fieldErrors.slug} />
+                ) : (
+                  slugHint
+                )}
+                <p className="mt-1.5 break-all text-xs text-zinc-400">
+                  相册预览：<span className="font-mono">https://{slugPreview}.welotg.com</span>
+                  {' · '}兜底：<span className="font-mono">{window.location.origin}/{slugPreview}</span>
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                data-testid="signup-submit"
+                disabled={submitting}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {submitting ? <SpinnerIcon className="h-4 w-4" /> : null}
+                {submitting ? '正在开通店铺…' : '免费注册，开始 14 天试用'}
+              </button>
+              <p className="text-center text-xs leading-5 text-zinc-400">
+                注册即表示同意平台服务条款；试用 14 天，无需信用卡。
+              </p>
+            </form>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

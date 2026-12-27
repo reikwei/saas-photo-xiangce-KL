@@ -1,4 +1,4 @@
-import type { LoginTenant, Role, StaffStatus, TenantStatus } from '../types';
+import type { LoginTenant, Role, StaffStatus, TenantRouteStatus, TenantStatus } from '../types';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const GRACE_DAYS = 3;
@@ -110,6 +110,50 @@ export const INVOICE_STATUS_LABEL: Record<string, string> = {
   paid: '已付款',
   void: '已作废',
 };
+
+export const ROUTE_STATUS_LABEL: Record<TenantRouteStatus, string> = {
+  active: '已开通',
+  pending: '待开通',
+  failed: '开通失败',
+};
+
+export const LEAD_STATUS_LABEL: Record<string, string> = {
+  new: '新线索',
+  contacted: '已联系',
+  converted: '已转化',
+  lost: '已流失',
+};
+
+export const AUDIT_ACTION_LABEL: Record<string, string> = {
+  'tenant.signup': '租户注册',
+  'tenant.update': '更新租户',
+  'tenant.suspend': '停用租户',
+  'tenant.resume': '恢复租户',
+  'tenant.extend_trial': '延长试用',
+  'tenant.impersonate': '代登录',
+  'tenant.provision_route': '开通路由',
+  'tenant.domain': '保存域名',
+  'plan.update': '更新套餐',
+  'lead.update': '更新线索',
+  'telegram.setup': '设置 Webhook',
+  'telegram.test': '发送测试消息',
+  'telegram.chat_delete': '删除订阅 chat',
+};
+
+export function toDateTimeInput(value: string | null | undefined): string {
+  if (!value) return '';
+  const t = parseTime(value);
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function fromDateTimeInput(value: string): string | null {
+  if (!value) return null;
+  const t = new Date(value).getTime();
+  if (!Number.isFinite(t)) return null;
+  return new Date(t).toISOString();
+}
 
 export function todayLabel(now: number = Date.now()): string {
   const d = new Date(now);

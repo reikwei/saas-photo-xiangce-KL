@@ -66,10 +66,19 @@ export function LoginPage() {
             当前登录账号（{auth.user.email}）的角色为
             {auth.user.role === 'staff' ? '技师' : '平台管理员'}，商家后台仅支持店长与前台账号。
           </p>
+          {auth.user.role === 'platform' ? (
+            <button
+              type="button"
+              onClick={() => window.location.assign('/admin')}
+              className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
+            >
+              前往总控后台
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => void logout()}
-            className="mt-4 w-full rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
+            className="mt-2 w-full rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
           >
             退出并切换账号
           </button>
@@ -198,6 +207,13 @@ export function LoginPage() {
               {submitting ? '登录中…' : '登录'}
             </button>
           </form>
+
+          <p className="mt-5 text-center text-sm text-zinc-500">
+            还没有账号？{' '}
+            <a href="/signup" className="font-medium text-emerald-600 hover:underline">
+              免费注册试用（14 天）
+            </a>
+          </p>
 
           {import.meta.env.DEV ? (
             <div className="mt-6 rounded-xl border border-dashed border-zinc-300 bg-white px-3.5 py-3 text-xs leading-5 text-zinc-500">

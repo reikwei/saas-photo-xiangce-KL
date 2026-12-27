@@ -7,14 +7,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { apiRequest, setApiHandlers } from '../lib/api';
+import { ApiError, apiRequest, setApiHandlers } from '../lib/api';
 import { isTenantSuspended } from '../lib/format';
-import type { AuthResponse, LoginTenant, Plan, SessionUser } from '../types';
+import type { AuthResponse, LoginTenant, Plan, Role, SessionUser } from '../types';
 
 interface AuthState {
   user: SessionUser;
   tenant: LoginTenant | null;
   plan: Plan | null;
+  impersonated: boolean;
+  impersonatedBy: string | null;
 }
 
 interface AuthContextValue {
@@ -23,12 +25,26 @@ interface AuthContextValue {
   readOnly: boolean;
   suspended: boolean;
   isOwner: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (
+    email: string,
+    password: string,
+    options?: { role?: Role },
+  ) => Promise<AuthResponse>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function toAuthState(res: AuthResponse): AuthState {
+  return {
+    user: res.user,
+    tenant: res.tenant,
+    plan: res.plan,
+    impersonated: Boolean(res.impersonated),
+    impersonatedBy: res.impersonated_by ?? null,
+  };
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -38,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const res = await apiRequest<AuthResponse>('/api/auth/me', { skipAuthRedirect: true });
-      setAuth({ user: res.user, tenant: res.tenant, plan: res.plan });
+      setAuth(toAuthState(res));
       setSuspendedFlag(false);
     } catch {
       setAuth(null);
@@ -51,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const res = await apiRequest<AuthResponse>('/api/auth/me', { skipAuthRedirect: true });
         if (!cancelled) {
-          setAuth({ user: res.user, tenant: res.tenant, plan: res.plan });
+          setAuth(toAuthState(res));
           setSuspendedFlag(false);
         }
       } catch {
@@ -75,16 +91,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await apiRequest<AuthResponse>('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-      skipAuthRedirect: true,
-    });
-    setAuth({ user: res.user, tenant: res.tenant, plan: res.plan });
-    setSuspendedFlag(false);
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string, options?: { role?: Role }) => {
+      const res = await apiRequest<AuthResponse>('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+        skipAuthRedirect: true,
+      });
+      if (options?.role && res.user.role !== options.role) {
+        try {
+          await apiRequest('/api/auth/logout', { method: 'POST', skipAuthRedirect: true });
+        } catch {
+          // ignore logout failure; the mismatch error is what matters
+        }
+        throw new ApiError(403, 'role_mismatch');
+      }
+      setAuth(toAuthState(res));
+      setSuspendedFlag(false);
+      return res;
+    },
+    [],
+  );
 
   const logout = useCallback(async () => {
     try {
