@@ -38,6 +38,17 @@ app.all('/signup', (c) => serveAppShell(c));
 
 app.all('*', async (c) => {
   const host = new URL(c.req.url).hostname.toLowerCase();
+  const path = c.req.path;
+  const isReserved =
+    path === '/api' ||
+    path.startsWith('/api/') ||
+    path === '/media' ||
+    path.startsWith('/media/') ||
+    path === '/app' ||
+    path.startsWith('/app/');
+  if (host === 'photo.welotg.com' && !isReserved) {
+    return serveAppShell(c);
+  }
   if (host === 'p.welotg.com' && c.req.path === '/' && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
     return c.redirect('/app/', 302);
   }

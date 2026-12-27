@@ -44,6 +44,10 @@ function publicBase(slug: string): string {
   return `/api/public/${encodeURIComponent(slug)}`;
 }
 
+export function resolveHost(host: string): Promise<{ slug: string }> {
+  return request<{ slug: string }>(`/api/public/resolve?host=${encodeURIComponent(host)}`);
+}
+
 export function fetchShop(slug: string): Promise<PublicShopResponse> {
   return request<PublicShopResponse>(publicBase(slug));
 }

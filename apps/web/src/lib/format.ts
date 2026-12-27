@@ -106,9 +106,21 @@ export const TENANT_STATUS_LABEL: Record<TenantStatus, string> = {
 };
 
 export const INVOICE_STATUS_LABEL: Record<string, string> = {
-  unpaid: '待付款',
-  paid: '已付款',
-  void: '已作废',
+  unpaid: '未付',
+  paid: '已付',
+  void: '作废',
+};
+
+export const CYCLE_LABEL: Record<string, string> = {
+  month: '月付',
+  year: '年付',
+};
+
+export const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  bank_transfer: '银行转账',
+  duitnow: 'DuitNow',
+  stripe: 'Stripe',
+  cash: '现金',
 };
 
 export const ROUTE_STATUS_LABEL: Record<TenantRouteStatus, string> = {
@@ -132,9 +144,16 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'tenant.extend_trial': '延长试用',
   'tenant.impersonate': '代登录',
   'tenant.provision_route': '开通路由',
-  'tenant.domain': '保存域名',
+  'tenant.domain': '绑定自定义域名',
+  'tenant.domain_remove': '移除自定义域名',
   'plan.update': '更新套餐',
   'lead.update': '更新线索',
+  'invoice.mark_paid': '标记发票已付',
+  'invoice.void': '作废发票',
+  'user.account_update': '修改账号资料',
+  'reminder.sent': '发送到期提醒',
+  'tenant.auto_suspend': '自动停用租户',
+  'system.backup': '每日备份',
   'telegram.setup': '设置 Webhook',
   'telegram.test': '发送测试消息',
   'telegram.chat_delete': '删除订阅 chat',

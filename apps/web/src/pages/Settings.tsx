@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import type { AppShopResponse, ShopSettings, ShopTenant } from '../types';
 import { AlbumLinks } from '../components/AlbumLinks';
+import { TelegramSettingsCard } from '../components/TelegramSettings';
+import { AccountSettingsCard } from '../components/AccountSettings';
 import { AlertTriangleIcon, FlagIcon, LinkIcon } from '../components/Icons';
 import {
   Card,
@@ -88,7 +90,7 @@ export function SettingsPage() {
   if (loading && !shop) {
     return (
       <>
-        <PageHeader title="设置" description="相册链接、语言与举报入口" />
+        <PageHeader title="设置" description="相册链接、语言、Telegram 通知与账号设置" />
         <LoadingBlock label="正在加载设置…" />
       </>
     );
@@ -97,7 +99,7 @@ export function SettingsPage() {
   if (error && !shop) {
     return (
       <>
-        <PageHeader title="设置" description="相册链接、语言与举报入口" />
+        <PageHeader title="设置" description="相册链接、语言、Telegram 通知与账号设置" />
         <ErrorBlock message={error} onRetry={() => void load()} />
       </>
     );
@@ -107,7 +109,7 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="设置" description="相册链接、语言与举报入口" />
+      <PageHeader title="设置" description="相册链接、语言、Telegram 通知与账号设置" />
 
       {readOnly ? (
         <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -206,6 +208,10 @@ export function SettingsPage() {
             </p>
           </div>
         </Card>
+
+        <TelegramSettingsCard />
+
+        <AccountSettingsCard accent="emerald" />
       </div>
     </>
   );

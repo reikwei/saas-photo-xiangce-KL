@@ -1,14 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   BuildingIcon,
+  CardIcon,
   ClipboardIcon,
   HomeIcon,
   InboxIcon,
   LogoutIcon,
   MenuIcon,
   PackageIcon,
+  SettingsIcon,
   TelegramIcon,
   XIcon,
 } from './Icons';
@@ -23,6 +25,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: '平台概览', icon: <HomeIcon className="h-4.5 w-4.5" />, end: true },
   { to: '/tenants', label: '租户管理', icon: <BuildingIcon className="h-4.5 w-4.5" /> },
+  { to: '/invoices', label: '发票管理', icon: <CardIcon className="h-4.5 w-4.5" /> },
   { to: '/plans', label: '套餐配置', icon: <PackageIcon className="h-4.5 w-4.5" /> },
   { to: '/leads', label: '官网线索', icon: <InboxIcon className="h-4.5 w-4.5" /> },
   { to: '/audit', label: '审计日志', icon: <ClipboardIcon className="h-4.5 w-4.5" /> },
@@ -33,6 +36,8 @@ function pageTitle(pathname: string): string {
   if (pathname === '/' || pathname === '') return '平台概览';
   if (pathname === '/tenants') return '租户管理';
   if (pathname.startsWith('/tenants/')) return '租户详情';
+  if (pathname === '/invoices') return '发票管理';
+  if (pathname === '/account') return '账号设置';
   if (pathname === '/plans') return '套餐配置';
   if (pathname === '/leads') return '官网线索';
   if (pathname === '/audit') return '审计日志';
@@ -80,21 +85,25 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function UserFooter({ onLogout }: { onLogout: () => void }) {
+function UserFooter({ onLogout, onNavigate }: { onLogout: () => void; onNavigate?: () => void }) {
   const { auth } = useAuth();
   if (!auth) return null;
   const displayName = auth.user.name || auth.user.email;
   return (
     <div className="border-t border-white/10 p-3">
-      <div className="flex items-center gap-2.5 rounded-xl px-2 py-2">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/30 text-xs font-semibold text-indigo-100">
-          {displayName.slice(0, 1).toUpperCase()}
-        </div>
+      <Link
+        to="/account"
+        onClick={onNavigate}
+        data-testid="admin-account-link"
+        title="账号设置"
+        className="flex items-center gap-2 rounded-xl px-3 py-2.5 transition hover:bg-white/5"
+      >
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-zinc-100">{displayName}</p>
           <p className="truncate text-[11px] text-zinc-400">{auth.user.email}</p>
         </div>
-      </div>
+        <SettingsIcon className="h-4 w-4 shrink-0 text-zinc-500" />
+      </Link>
       <button
         type="button"
         onClick={onLogout}
@@ -155,7 +164,7 @@ export function AdminLayout() {
               </button>
             </div>
             <NavList onNavigate={() => setDrawerOpen(false)} />
-            <UserFooter onLogout={() => void handleLogout()} />
+            <UserFooter onLogout={() => void handleLogout()} onNavigate={() => setDrawerOpen(false)} />
           </div>
         </div>
       ) : null}
@@ -182,16 +191,11 @@ export function AdminLayout() {
               <span className="hidden items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 sm:inline-flex">
                 平台管理员
               </span>
-              <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700">
-                  {displayName.slice(0, 1).toUpperCase()}
-                </div>
-                <div className="hidden leading-tight sm:block">
-                  <p className="max-w-[140px] truncate text-xs font-medium text-zinc-800">
-                    {displayName}
-                  </p>
-                  <p className="text-[10px] text-zinc-500">{auth?.user.email}</p>
-                </div>
+              <div className="hidden leading-tight sm:block">
+                <p className="max-w-[140px] truncate text-xs font-medium text-zinc-800">
+                  {displayName}
+                </p>
+                <p className="text-[10px] text-zinc-500">{auth?.user.email}</p>
               </div>
               <button
                 type="button"

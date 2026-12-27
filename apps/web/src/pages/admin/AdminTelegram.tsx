@@ -5,7 +5,7 @@ import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import type {
   AdminTelegramResponse,
-  TelegramChat,
+  TelegramBinding,
   TelegramSetupResponse,
   TelegramTestResponse,
 } from '../../types';
@@ -117,10 +117,10 @@ export function AdminTelegramPage() {
     setBusy('test');
     try {
       const res = await api.post<TelegramTestResponse>('/api/admin/telegram/test');
-      if (res.sent) {
-        toast.success('测试消息已发送，请在 Telegram 中查看');
+      if (res.sent > 0) {
+        toast.success(`测试消息已发送（${res.sent} 条），请在 Telegram 中查看`);
       } else {
-        toast.error('测试消息未发送：请确认机器人已配置且至少有一个订阅 chat');
+        toast.error('测试消息未发送：请确认机器人已配置且至少有一个 active 平台绑定');
       }
     } catch (err) {
       toast.error(telegramErrorMessage(err));
@@ -129,7 +129,7 @@ export function AdminTelegramPage() {
     }
   };
 
-  const handleDeleteChat = async (chat: TelegramChat) => {
+  const handleDeleteChat = async (chat: TelegramBinding) => {
     if (busy) return;
     const label = chat.username ? `@${chat.username}` : chat.first_name || String(chat.chat_id);
     const ok = await confirm({
@@ -294,9 +294,9 @@ export function AdminTelegramPage() {
           <Card>
             <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3.5 sm:px-5">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900">已订阅 chat</h2>
+                <h2 className="text-sm font-semibold text-zinc-900">平台绑定 chat</h2>
                 <p className="mt-0.5 text-xs text-zinc-500">
-                  共 {data.chats.length} 个订阅；在 Telegram 给机器人发送 /start 即可订阅
+                  共 {data.chats.length} 个平台绑定（含已解绑）；在 Telegram 给机器人发送 /start 即可订阅，连续发送失败 3 次会自动解绑
                 </p>
               </div>
             </div>
@@ -310,47 +310,80 @@ export function AdminTelegramPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-left text-sm">
+                <table className="w-full min-w-[920px] text-left text-sm">
                   <thead>
                     <tr className="border-b border-zinc-100 text-xs text-zinc-500">
                       <th className="px-4 py-3 font-medium sm:px-5">chat_id</th>
                       <th className="px-3 py-3 font-medium">username</th>
                       <th className="px-3 py-3 font-medium">first_name</th>
+                      <th className="px-3 py-3 font-medium">状态</th>
+                      <th className="px-3 py-3 font-medium">失败次数</th>
+                      <th className="px-3 py-3 font-medium">最近错误</th>
+                      <th className="px-3 py-3 font-medium">最近成功</th>
                       <th className="px-3 py-3 font-medium">订阅时间</th>
                       <th className="px-4 py-3 text-right font-medium sm:px-5">操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
-                    {data.chats.map((chat) => (
-                      <tr key={String(chat.chat_id)} data-testid={`telegram-chat-${chat.chat_id}`}>
-                        <td className="px-4 py-3 font-mono text-xs text-zinc-700 sm:px-5">
-                          {String(chat.chat_id)}
-                        </td>
-                        <td className="px-3 py-3 text-xs text-zinc-600">
-                          {chat.username ? `@${chat.username}` : '—'}
-                        </td>
-                        <td className="px-3 py-3 text-xs text-zinc-600">{chat.first_name || '—'}</td>
-                        <td className="px-3 py-3 text-xs text-zinc-500">
-                          {formatDateTime(chat.created_at)}
-                        </td>
-                        <td className="px-4 py-3 text-right sm:px-5">
-                          <button
-                            type="button"
-                            data-testid={`telegram-delete-${chat.chat_id}`}
-                            onClick={() => void handleDeleteChat(chat)}
-                            disabled={busy !== null}
-                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {busy === `delete:${chat.chat_id}` ? (
-                              <Spinner className="h-3.5 w-3.5" />
-                            ) : (
-                              <TrashIcon className="h-3.5 w-3.5" />
-                            )}
-                            删除
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {data.chats.map((chat) => {
+                      const active = chat.status === 'active';
+                      return (
+                        <tr
+                          key={String(chat.chat_id)}
+                          data-testid={`telegram-chat-${chat.chat_id}`}
+                          className={active ? undefined : 'bg-red-50/40'}
+                        >
+                          <td className="px-4 py-3 font-mono text-xs text-zinc-700 sm:px-5">
+                            {String(chat.chat_id)}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-zinc-600">
+                            {chat.username ? `@${chat.username}` : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-zinc-600">{chat.first_name || '—'}</td>
+                          <td className="px-3 py-3">
+                            <span
+                              data-testid={`telegram-status-${chat.chat_id}`}
+                              title={chat.unbound_at ? `解绑时间：${formatDateTime(chat.unbound_at)}` : undefined}
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
+                                active
+                                  ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/20'
+                                  : 'bg-red-50 text-red-700 ring-red-600/20'
+                              }`}
+                            >
+                              {active ? '正常' : '已解绑/发送失败'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-xs tabular-nums text-zinc-600">
+                            {chat.fail_count}
+                          </td>
+                          <td className="max-w-[200px] break-all px-3 py-3 text-xs text-red-600">
+                            {chat.last_error || '—'}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-zinc-500">
+                            {chat.last_ok_at ? formatDateTime(chat.last_ok_at) : '—'}
+                          </td>
+                          <td className="px-3 py-3 text-xs text-zinc-500">
+                            {formatDateTime(chat.created_at)}
+                          </td>
+                          <td className="px-4 py-3 text-right sm:px-5">
+                            <button
+                              type="button"
+                              data-testid={`telegram-delete-${chat.chat_id}`}
+                              onClick={() => void handleDeleteChat(chat)}
+                              disabled={busy !== null}
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {busy === `delete:${chat.chat_id}` ? (
+                                <Spinner className="h-3.5 w-3.5" />
+                              ) : (
+                                <TrashIcon className="h-3.5 w-3.5" />
+                              )}
+                              删除
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

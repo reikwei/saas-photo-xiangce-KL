@@ -32,6 +32,7 @@ interface AuthContextValue {
   ) => Promise<AuthResponse>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  updateUser: (user: SessionUser) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -114,6 +115,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const updateUser = useCallback((user: SessionUser) => {
+    setAuth((prev) => (prev ? { ...prev, user } : prev));
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await apiRequest('/api/auth/logout', { method: 'POST', skipAuthRedirect: true });
@@ -135,8 +140,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       logout,
       refresh,
+      updateUser,
     };
-  }, [auth, loading, suspendedFlag, login, logout, refresh]);
+  }, [auth, loading, suspendedFlag, login, logout, refresh, updateUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

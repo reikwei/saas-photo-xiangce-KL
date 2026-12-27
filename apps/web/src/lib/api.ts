@@ -9,6 +9,7 @@ export class ApiError extends Error {
   resource?: string;
   issues?: ApiErrorIssue[];
   fields?: Record<string, string>;
+  description?: string;
 
   constructor(
     status: number,
@@ -16,6 +17,7 @@ export class ApiError extends Error {
     resource?: string,
     issues?: ApiErrorIssue[],
     fields?: Record<string, string>,
+    description?: string,
   ) {
     super(code);
     this.name = 'ApiError';
@@ -24,6 +26,7 @@ export class ApiError extends Error {
     this.resource = resource;
     this.issues = issues;
     this.fields = fields;
+    this.description = description;
   }
 }
 
@@ -66,11 +69,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       resource?: string;
       issues?: ApiErrorIssue[];
       fields?: Record<string, string>;
+      description?: string;
     };
     const code = body.error || `http_${res.status}`;
     if (res.status === 401 && !skipAuthRedirect) unauthorizedHandler?.();
     if (res.status === 403 && code === 'tenant_suspended') suspendedHandler?.();
-    throw new ApiError(res.status, code, body.resource, body.issues, body.fields);
+    throw new ApiError(res.status, code, body.resource, body.issues, body.fields, body.description);
   }
 
   return data as T;
@@ -132,7 +136,15 @@ export function errorMessage(err: unknown): string {
       case 'email_exists':
         return '该邮箱已被使用';
       case 'email_taken':
-        return '该邮箱已注册，请直接登录或换一个邮箱';
+        return '该邮箱已被使用，请换一个邮箱';
+      case 'wrong_password':
+        return '当前密码不正确';
+      case 'invalid_state':
+        return '当前状态不允许此操作，请刷新后重试';
+      case 'telegram_send_failed':
+        return '发送测试消息失败，请先在 Telegram 里给机器人发送 /start';
+      case 'telegram_unavailable':
+        return '暂时无法获取机器人信息，请稍后重试';
       case 'slug_taken':
         return '该子域名已被占用，请换一个';
       case 'domain_taken':

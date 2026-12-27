@@ -3,6 +3,9 @@ import { Link, useParams } from 'react-router-dom';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import {
   AUDIT_ACTION_LABEL,
+  CYCLE_LABEL,
+  INVOICE_STATUS_LABEL,
+  PAYMENT_METHOD_LABEL,
   ROLE_LABEL,
   TENANT_STATUS_LABEL,
   daysUntil,
@@ -15,6 +18,9 @@ import {
 import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import type {
+  AdminDomainBindResponse,
+  AdminDomainRemoveResponse,
+  AdminDomainStatusResponse,
   AdminPlanListResponse,
   AdminTenantDetailResponse,
   ImpersonateResponse,
@@ -38,6 +44,7 @@ import {
   RouteStatusBadge,
   TenantStatusBadge,
 } from '../../components/AdminUI';
+import { InvoiceActions } from '../../components/InvoiceActions';
 import {
   btnDanger,
   btnPrimary,
@@ -59,6 +66,25 @@ interface EditForm {
 }
 
 const STATUS_OPTIONS: TenantStatus[] = ['trial', 'active', 'suspended', 'cancelled'];
+
+const invoiceStatusBadge: Record<string, string> = {
+  unpaid: 'bg-amber-50 text-amber-800 ring-amber-600/25',
+  paid: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+  void: 'bg-zinc-100 text-zinc-500 ring-zinc-500/20',
+};
+
+function domainStatusMeta(status: string | null | undefined): { label: string; cls: string } {
+  switch (status) {
+    case 'active':
+      return { label: '已生效', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' };
+    case 'pending':
+      return { label: '待验证', cls: 'bg-amber-50 text-amber-800 ring-amber-600/25' };
+    case 'manual_required':
+      return { label: '需手动配置', cls: 'bg-red-50 text-red-700 ring-red-600/20' };
+    default:
+      return { label: status || '未绑定', cls: 'bg-zinc-100 text-zinc-600 ring-zinc-500/20' };
+  }
+}
 
 function issueMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -93,6 +119,8 @@ export function AdminTenantDetailPage() {
   const [editError, setEditError] = useState<string | null>(null);
   const [domainInput, setDomainInput] = useState('');
   const [domainError, setDomainError] = useState<string | null>(null);
+  const [domainGuidance, setDomainGuidance] = useState<string | null>(null);
+  const [domainStatus, setDomainStatus] = useState<AdminDomainStatusResponse | null>(null);
   const [extendDays, setExtendDays] = useState('10');
 
   const load = useCallback(
@@ -114,7 +142,6 @@ export function AdminTenantDetailPage() {
         setInitialForm(nextForm);
         setDomainInput(res.tenant.custom_domain ?? '');
         setEditError(null);
-        setDomainError(null);
       } catch (err) {
         setError(errorMessage(err));
       } finally {
@@ -293,12 +320,23 @@ export function AdminTenantDetailPage() {
       return;
     }
     setDomainError(null);
+    setDomainGuidance(null);
     setBusy('domain');
     try {
-      await api.post(`/api/admin/tenants/${data.tenant.id}/domain`, {
-        custom_domain: domain,
-      });
-      toast.success('自定义域名已保存');
+      const res = await api.post<AdminDomainBindResponse>(
+        `/api/admin/tenants/${data.tenant.id}/domain`,
+        { custom_domain: domain },
+      );
+      if (res.ok) {
+        setDomainStatus(null);
+        toast.success(`自定义域名已绑定（状态：${res.custom_hostname_status ?? 'pending'}）`);
+      } else {
+        setDomainGuidance(
+          res.guidance || '需在 Cloudflare 控制台为 welotg.com 开通 Cloudflare for SaaS 并设置回退源，然后重试',
+        );
+        setDomainError(res.error ? `Cloudflare 绑定失败：${res.error}` : 'Cloudflare 绑定失败');
+        toast.info('已保存域名，但需要手动完成 Cloudflare for SaaS 配置');
+      }
       await load(true);
     } catch (err) {
       const msg = issueMessage(err);
@@ -309,19 +347,45 @@ export function AdminTenantDetailPage() {
     }
   };
 
-  const handleClearDomain = async () => {
+  const handleRefreshDomain = async () => {
+    if (!data || busy) return;
+    setBusy('domain-status');
+    try {
+      const res = await api.get<AdminDomainStatusResponse>(
+        `/api/admin/tenants/${data.tenant.id}/domain/status`,
+      );
+      setDomainStatus(res);
+      setDomainGuidance(null);
+      setDomainError(null);
+      toast.success(
+        `域名状态：${res.custom_hostname_status ?? '未知'}${res.ssl_status ? `（SSL：${res.ssl_status}）` : ''}`,
+      );
+      await load(true);
+    } catch (err) {
+      toast.error(issueMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRemoveDomain = async () => {
     if (!data || busy) return;
     const ok = await confirm({
-      title: '清除自定义域名？',
-      message: '将清空该租户已保存的自定义域名（M2 仅保存字段，不影响子域名访问）。',
-      confirmText: '确认清除',
+      title: '移除自定义域名？',
+      message:
+        '将删除 Cloudflare Custom Hostname（如已创建）并清空该租户的自定义域名配置；{slug}.welotg.com 子域名访问不受影响。',
+      confirmText: '确认移除',
       danger: true,
     });
     if (!ok) return;
     setBusy('domain');
     try {
-      await api.patch(`/api/admin/tenants/${data.tenant.id}`, { custom_domain: null });
-      toast.success('已清除自定义域名');
+      await api.delete<AdminDomainRemoveResponse>(`/api/admin/tenants/${data.tenant.id}/domain`);
+      setDomainStatus(null);
+      setDomainGuidance(null);
+      setDomainError(null);
+      setDomainInput('');
+      toast.success('已移除自定义域名');
       await load(true);
     } catch (err) {
       toast.error(issueMessage(err));
@@ -673,16 +737,21 @@ export function AdminTenantDetailPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveDomain} className="space-y-2" noValidate>
+              <form onSubmit={handleSaveDomain} className="space-y-2.5" noValidate>
                 <label htmlFor="tenant-domain" className="block text-sm font-medium text-zinc-700">
-                  自定义域名（M2 仅保存字段，绑定与证书留 M3）
+                  自定义域名（Cloudflare for SaaS）
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     id="tenant-domain"
+                    data-testid="domain-input"
                     type="text"
                     value={domainInput}
-                    onChange={(e) => setDomainInput(e.target.value)}
+                    onChange={(e) => {
+                      setDomainInput(e.target.value);
+                      setDomainError(null);
+                      setDomainGuidance(null);
+                    }}
                     placeholder="album.example.com"
                     className={`${inputClass} min-w-[220px] flex-1`}
                   />
@@ -693,27 +762,98 @@ export function AdminTenantDetailPage() {
                     className={btnPrimary}
                   >
                     {busy === 'domain' ? <Spinner className="h-4 w-4" /> : null}
-                    保存域名
+                    绑定域名
                   </button>
                   {tenant.custom_domain ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleClearDomain()}
-                      disabled={busy !== null}
-                      className={btnSecondary}
-                    >
-                      清除
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        data-testid="domain-refresh-btn"
+                        onClick={() => void handleRefreshDomain()}
+                        disabled={busy !== null}
+                        className={btnSecondary}
+                      >
+                        {busy === 'domain-status' ? (
+                          <Spinner className="h-4 w-4" />
+                        ) : (
+                          <RefreshIcon className="h-4 w-4" />
+                        )}
+                        刷新状态
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="domain-remove-btn"
+                        onClick={() => void handleRemoveDomain()}
+                        disabled={busy !== null}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-sm font-medium text-red-600 shadow-sm transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        移除域名
+                      </button>
+                    </>
                   ) : null}
                 </div>
-                {domainError ? <p className="text-xs text-red-600">{domainError}</p> : null}
-                {tenant.custom_domain ? (
-                  <p className="text-xs text-zinc-500">
-                    当前已保存：<span className="font-mono">{tenant.custom_domain}</span>
+                {domainError ? (
+                  <p data-testid="domain-error" className="text-xs text-red-600">
+                    {domainError}
                   </p>
+                ) : null}
+                {domainGuidance ? (
+                  <div
+                    data-testid="domain-guidance"
+                    className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-900"
+                  >
+                    <p className="font-medium">需要手动完成 Cloudflare for SaaS 配置</p>
+                    <p className="mt-0.5">{domainGuidance}</p>
+                    <p className="mt-1 text-amber-800">
+                      完成配置后点击「绑定域名」或「刷新状态」重试。
+                    </p>
+                  </div>
+                ) : null}
+                {tenant.custom_domain ? (
+                  <div className="space-y-1.5 rounded-xl border border-zinc-200 bg-zinc-50/60 px-3.5 py-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600">
+                      <span>当前域名：</span>
+                      <span className="font-mono text-zinc-800">{tenant.custom_domain}</span>
+                      {(() => {
+                        const status = domainStatus?.custom_hostname_status ?? tenant.custom_hostname_status;
+                        const meta = domainStatusMeta(status);
+                        return (
+                          <span
+                            data-testid="domain-status"
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${meta.cls}`}
+                          >
+                            {meta.label}
+                            {status ? `（${status}）` : ''}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    {domainStatus?.ssl_status ? (
+                      <p className="text-xs text-zinc-500">
+                        SSL 状态：<span className="font-mono">{domainStatus.ssl_status}</span>
+                      </p>
+                    ) : null}
+                    {domainStatus?.verification ? (
+                      <div className="text-xs text-zinc-500">
+                        <p>域名验证信息：</p>
+                        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-white p-2 font-mono text-[11px] text-zinc-700">
+                          {JSON.stringify(domainStatus.verification, null, 2)}
+                        </pre>
+                      </div>
+                    ) : null}
+                    {tenant.custom_hostname_id ? (
+                      <p className="text-[11px] text-zinc-400">
+                        Custom Hostname ID：<span className="font-mono">{tenant.custom_hostname_id}</span>
+                      </p>
+                    ) : null}
+                  </div>
                 ) : (
                   <p className="text-xs text-zinc-400">尚未设置自定义域名</p>
                 )}
+                <p className="text-[11px] leading-4 text-zinc-400">
+                  商家在域名商处添加 CNAME 指向回退源后，点击「刷新状态」查看证书与验证进度；绑定后相册会通过
+                  GET /api/public/resolve?host= 自动解析到该租户。
+                </p>
               </form>
             </div>
           </Card>
@@ -780,21 +920,27 @@ export function AdminTenantDetailPage() {
               <p className="px-4 py-6 text-center text-sm text-zinc-500 sm:px-5">暂无发票</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-sm">
+                <table className="w-full min-w-[860px] text-left text-sm">
                   <thead>
                     <tr className="border-b border-zinc-100 text-xs text-zinc-500">
                       <th className="px-4 py-2.5 font-medium sm:px-5">套餐</th>
-                      <th className="px-3 py-2.5 font-medium">金额</th>
                       <th className="px-3 py-2.5 font-medium">周期</th>
+                      <th className="px-3 py-2.5 font-medium">金额</th>
+                      <th className="px-3 py-2.5 font-medium">期间</th>
                       <th className="px-3 py-2.5 font-medium">状态</th>
-                      <th className="px-4 py-2.5 font-medium sm:px-5">创建时间</th>
+                      <th className="px-3 py-2.5 font-medium">付款方式</th>
+                      <th className="px-3 py-2.5 font-medium">支付时间</th>
+                      <th className="px-4 py-2.5 text-right font-medium sm:px-5">操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
                     {invoices.map((inv) => (
-                      <tr key={inv.id}>
+                      <tr key={inv.id} data-testid={`tenant-invoice-${inv.id}`}>
                         <td className="px-4 py-2.5 font-mono text-xs text-zinc-600 sm:px-5">
                           {inv.plan_id}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-zinc-700">
+                          {CYCLE_LABEL[inv.cycle] ?? inv.cycle ?? '月付'}
                         </td>
                         <td className="px-3 py-2.5 text-xs font-medium text-zinc-800">
                           {formatMoney(inv.amount)}
@@ -802,9 +948,23 @@ export function AdminTenantDetailPage() {
                         <td className="px-3 py-2.5 text-xs text-zinc-500">
                           {formatDate(inv.period_start)} ~ {formatDate(inv.period_end)}
                         </td>
-                        <td className="px-3 py-2.5 text-xs text-zinc-600">{inv.status}</td>
-                        <td className="px-4 py-2.5 text-xs text-zinc-500 sm:px-5">
-                          {formatDateTime(inv.created_at)}
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
+                              invoiceStatusBadge[inv.status] ?? invoiceStatusBadge.void
+                            }`}
+                          >
+                            {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-zinc-600">
+                          {inv.method ? (PAYMENT_METHOD_LABEL[inv.method] ?? inv.method) : '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-zinc-500">
+                          {inv.paid_at ? formatDateTime(inv.paid_at) : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right sm:px-5">
+                          <InvoiceActions invoice={inv} onChanged={() => load(true)} />
                         </td>
                       </tr>
                     ))}

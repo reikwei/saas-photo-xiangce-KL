@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ApiError, fetchShop, fetchStaff, fetchStatus, postTrack } from './api';
+import { ApiError, fetchShop, fetchStaff, fetchStatus, postTrack, resolveHost } from './api';
 import type {
   Lang,
   PublicShopResponse,
@@ -74,9 +74,11 @@ function LoadingShell() {
 
 export function App() {
   const route = useMemo(() => resolveRoute(), []);
-  const slug = route.slug;
+  const [slug, setSlug] = useState(route.slug);
 
-  const [pageState, setPageState] = useState<PageState>(() => (slug ? 'loading' : 'notfound'));
+  const [pageState, setPageState] = useState<PageState>(() =>
+    route.customHost || route.slug ? 'loading' : 'notfound',
+  );
   const [reloadToken, setReloadToken] = useState(0);
   const [shopData, setShopData] = useState<PublicShopResponse | null>(null);
   const [staff, setStaff] = useState<PublicStaffItem[]>([]);
@@ -187,6 +189,24 @@ export function App() {
       void reloadCurrentStaff();
     }
   }
+
+  useEffect(() => {
+    if (!route.customHost) return;
+    let cancelled = false;
+    setPageState('loading');
+    resolveHost(route.customHost)
+      .then((res) => {
+        if (!cancelled) setSlug(res.slug);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 404) setPageState('notfound');
+        else setPageState('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [route.customHost, reloadToken]);
 
   useEffect(() => {
     if (!slug) return;

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '../lib/api';
 import {
+  CYCLE_LABEL,
   daysUntil,
   formatDate,
   formatDateTime,
   formatMoney,
   INVOICE_STATUS_LABEL,
+  PAYMENT_METHOD_LABEL,
   TENANT_STATUS_LABEL,
 } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
@@ -130,6 +132,9 @@ export function BillingPage() {
   if (!data) return null;
 
   const { plan, tenant, invoices, plans } = data;
+  const highlightedInvoice = highlightId
+    ? (invoices.find((inv) => inv.id === highlightId) ?? null)
+    : null;
   const expiry = tenant.status === 'trial' ? (tenant.trial_ends_at ?? tenant.period_ends_at) : tenant.period_ends_at;
   const days = daysUntil(expiry);
   const expiryText =
@@ -247,6 +252,37 @@ export function BillingPage() {
         </Card>
       </div>
 
+      {highlightedInvoice ? (
+        <Card className="mt-5 border-emerald-200 bg-emerald-50/40 p-4 sm:p-5" data-testid="payment-instructions">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-emerald-900">付款说明</h2>
+              <p className="mt-1 text-sm text-emerald-800">
+                已生成{CYCLE_LABEL[highlightedInvoice.cycle] ?? highlightedInvoice.cycle}账单{' '}
+                <span className="font-semibold">{formatMoney(highlightedInvoice.amount)}</span>
+                （账单编号 <span className="font-mono text-xs">{highlightedInvoice.id}</span>）。
+              </p>
+            </div>
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
+              待付款
+            </span>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5">
+              <p className="text-xs font-medium text-zinc-500">付款方式 1</p>
+              <p className="mt-0.5 text-sm font-semibold text-zinc-900">银行转账（Bank Transfer）</p>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5">
+              <p className="text-xs font-medium text-zinc-500">付款方式 2</p>
+              <p className="mt-0.5 text-sm font-semibold text-zinc-900">DuitNow</p>
+            </div>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-emerald-900">
+            请按账单金额通过银行转账或 DuitNow 付款，并联系平台确认收款；平台在总控标记已付后，会自动延长租户有效期。
+          </p>
+        </Card>
+      ) : null}
+
       <Card className="mt-5">
         <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3.5 sm:px-5">
           <h2 className="text-sm font-semibold text-zinc-900">发票记录</h2>
@@ -262,15 +298,17 @@ export function BillingPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left text-sm">
+            <table className="w-full min-w-[860px] text-left text-sm">
               <thead>
                 <tr className="border-b border-zinc-100 text-xs text-zinc-500">
                   <th className="px-4 py-2.5 font-medium sm:px-5">账单编号</th>
                   <th className="px-3 py-2.5 font-medium">套餐</th>
+                  <th className="px-3 py-2.5 font-medium">周期</th>
                   <th className="px-3 py-2.5 font-medium">金额</th>
-                  <th className="px-3 py-2.5 font-medium">服务周期</th>
+                  <th className="px-3 py-2.5 font-medium">服务期间</th>
                   <th className="px-3 py-2.5 font-medium">状态</th>
-                  <th className="px-4 py-2.5 font-medium sm:px-5">创建时间</th>
+                  <th className="px-3 py-2.5 font-medium">付款方式</th>
+                  <th className="px-4 py-2.5 font-medium sm:px-5">支付时间</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
@@ -280,12 +318,16 @@ export function BillingPage() {
                   return (
                     <tr
                       key={inv.id}
+                      data-testid={`billing-invoice-${inv.id}`}
                       className={highlighted ? 'bg-emerald-50/60' : undefined}
                     >
                       <td className="px-4 py-3 font-mono text-xs text-zinc-600 sm:px-5" title={inv.id}>
                         {inv.id.length > 14 ? `${inv.id.slice(0, 14)}…` : inv.id}
                       </td>
                       <td className="px-3 py-3 text-zinc-800">{planName}</td>
+                      <td className="px-3 py-3 text-xs text-zinc-700">
+                        {CYCLE_LABEL[inv.cycle] ?? inv.cycle ?? '月付'}
+                      </td>
                       <td className="px-3 py-3 font-semibold tabular-nums text-zinc-900">
                         {formatMoney(inv.amount)}
                       </td>
@@ -301,8 +343,11 @@ export function BillingPage() {
                           {INVOICE_STATUS_LABEL[inv.status] ?? inv.status}
                         </span>
                       </td>
+                      <td className="px-3 py-3 text-xs text-zinc-600">
+                        {inv.method ? (PAYMENT_METHOD_LABEL[inv.method] ?? inv.method) : '—'}
+                      </td>
                       <td className="px-4 py-3 text-xs text-zinc-500 sm:px-5">
-                        {formatDateTime(inv.created_at)}
+                        {inv.paid_at ? formatDateTime(inv.paid_at) : '—'}
                       </td>
                     </tr>
                   );

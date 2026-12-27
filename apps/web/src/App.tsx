@@ -25,6 +25,9 @@ import { AdminPlansPage } from './pages/admin/AdminPlans';
 import { AdminLeadsPage } from './pages/admin/AdminLeads';
 import { AdminAuditPage } from './pages/admin/AdminAudit';
 import { AdminTelegramPage } from './pages/admin/AdminTelegram';
+import { AdminInvoicesPage } from './pages/admin/AdminInvoices';
+import { AdminAccountPage } from './pages/admin/AdminAccount';
+import { SiteApp } from './site/SiteApp';
 
 function ForbiddenAccount() {
   const { auth, logout } = useAuth();
@@ -157,6 +160,8 @@ function AdminRoutes() {
           <Route index element={<AdminOverviewPage />} />
           <Route path="tenants" element={<AdminTenantsPage />} />
           <Route path="tenants/:id" element={<AdminTenantDetailPage />} />
+          <Route path="invoices" element={<AdminInvoicesPage />} />
+          <Route path="account" element={<AdminAccountPage />} />
           <Route path="plans" element={<AdminPlansPage />} />
           <Route path="leads" element={<AdminLeadsPage />} />
           <Route path="audit" element={<AdminAuditPage />} />
@@ -168,7 +173,8 @@ function AdminRoutes() {
   );
 }
 
-export function App({ basename = '/app' }: { basename?: string }) {
+export function App({ basename = '/app', website = false }: { basename?: string; website?: boolean }) {
+  if (website) return <SiteApp />;
   return (
     <ToastProvider>
       <ConfirmProvider>
