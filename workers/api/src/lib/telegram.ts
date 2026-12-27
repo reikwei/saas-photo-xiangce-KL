@@ -90,6 +90,7 @@ export async function sendTelegramMessage(
   env: Env,
   chatId: string | number,
   text: string,
+  options?: { parse_mode?: 'HTML' },
 ): Promise<TelegramSendResult> {
   if (!telegramConfigured(env)) return { ok: false, description: 'not_configured' };
   try {
@@ -97,6 +98,7 @@ export async function sendTelegramMessage(
       chat_id: chatId,
       text,
       disable_web_page_preview: true,
+      ...(options?.parse_mode ? { parse_mode: options.parse_mode } : {}),
     });
     if (!res.ok) {
       console.error('[telegram] sendMessage failed:', res.description);

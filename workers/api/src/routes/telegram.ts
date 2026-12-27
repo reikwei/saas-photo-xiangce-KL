@@ -11,6 +11,20 @@ import {
 export const telegramRoutes = new Hono<AppEnv>();
 
 const START_REPLY = '✅ 相册通知机器人正常运转';
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function startReply(chatId: string): string {
+  return [
+    START_REPLY,
+    '',
+    `👉🏻 你的 chat id 是：<code>${escapeHtml(chatId)}</code>（点击可复制）`,
+    '',
+    '‼️ 到商家后台「设置 → Telegram 通知」手动填写 chat id 即可绑定。',
+  ].join('\n');
+}
 const HELP_TEXT = '发送 /start 开启相册通知；/status 查看平台概况';
 const BIND_EXPIRED_REPLY = '绑定链接已过期，请回到商家后台重新获取。';
 const UNBOUND_REPLY = '已解除相册通知绑定。';
@@ -95,7 +109,7 @@ telegramRoutes.post('/webhook', async (c) => {
     } catch (err) {
       console.error('[telegram] platform upsert failed:', err instanceof Error ? err.message : String(err));
     }
-    runInBackground(c, sendTelegramMessage(c.env, chatId, START_REPLY));
+    runInBackground(c, sendTelegramMessage(c.env, chatId, startReply(chatId), { parse_mode: 'HTML' }));
     return c.json({ ok: true });
   }
 
