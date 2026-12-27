@@ -6,6 +6,7 @@ import {
   AlertTriangleIcon,
   CardIcon,
   HomeIcon,
+  Info,
   LogoutIcon,
   MenuIcon,
   SettingsIcon,
@@ -132,9 +133,8 @@ function ImpersonationBanner() {
     >
       <ShieldIcon className="h-4.5 w-4.5 shrink-0 text-amber-700" />
       <span className="flex-1">
-        平台管理员
-        {auth.impersonatedBy ? `「${auth.impersonatedBy}」` : ''}
-        正在代登录此店铺，所有操作会记入审计日志。
+        正在以「{auth.tenant?.name ?? '当前店铺'}」店长身份代登录（操作人：
+        {auth.impersonatedBy || '平台管理员'}），所有操作会记入审计日志。
       </span>
       <button
         type="button"
@@ -143,6 +143,48 @@ function ImpersonationBanner() {
         className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-amber-700"
       >
         退出代登录
+      </button>
+    </div>
+  );
+}
+
+function SignupRouteNoticeBanner() {
+  const [notice, setNotice] = useState<{ slug: string; route_status: string } | null>(null);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('kl_signup_route_notice');
+      if (!raw) return;
+      sessionStorage.removeItem('kl_signup_route_notice');
+      const parsed = JSON.parse(raw) as { slug?: unknown; route_status?: unknown };
+      if (
+        typeof parsed.slug === 'string' &&
+        typeof parsed.route_status === 'string' &&
+        parsed.route_status !== 'active'
+      ) {
+        setNotice({ slug: parsed.slug, route_status: parsed.route_status });
+      }
+    } catch {
+      // ignore malformed or unavailable sessionStorage
+    }
+  }, []);
+  if (!notice) return null;
+  return (
+    <div
+      data-testid="signup-route-notice"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900 sm:px-6"
+    >
+      <Info className="h-4.5 w-4.5 shrink-0 text-sky-600" />
+      <span className="flex-1">
+        {notice.route_status === 'failed'
+          ? `子域名 https://${notice.slug}.welotg.com 自动开通失败，请联系平台处理；可先用 https://p.welotg.com/${notice.slug} 访问相册。`
+          : `子域名 https://${notice.slug}.welotg.com 正在开通中，稍候生效；可先用 https://p.welotg.com/${notice.slug} 访问相册。`}
+      </span>
+      <button
+        type="button"
+        onClick={() => setNotice(null)}
+        className="rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-sky-700"
+      >
+        知道了
       </button>
     </div>
   );
@@ -312,6 +354,7 @@ export function Layout() {
           </div>
         </header>
 
+        <SignupRouteNoticeBanner />
         <ImpersonationBanner />
         <SuspendedBanner />
         <ExpiryBanner />

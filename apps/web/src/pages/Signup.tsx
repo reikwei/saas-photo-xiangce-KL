@@ -111,14 +111,29 @@ export function SignupPage() {
     return () => window.clearTimeout(timer);
   }, [slug]);
 
+  const enterApp = () => {
+    if (result && result.route_status !== 'active') {
+      try {
+        sessionStorage.setItem(
+          'kl_signup_route_notice',
+          JSON.stringify({ slug: result.tenant.slug, route_status: result.route_status }),
+        );
+      } catch {
+        // ignore unavailable sessionStorage
+      }
+    }
+    window.location.assign('/app/');
+  };
+
   useEffect(() => {
     if (!result) return;
     if (countdown <= 0) {
-      window.location.assign('/app/');
+      enterApp();
       return;
     }
     const id = window.setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, countdown]);
 
   const clearFieldError = (key: string) => {
@@ -312,7 +327,7 @@ export function SignupPage() {
               <button
                 type="button"
                 data-testid="signup-enter-app"
-                onClick={() => window.location.assign('/app/')}
+                onClick={enterApp}
                 className={`${btnPrimary} flex-1 py-2.5`}
               >
                 进入商家后台

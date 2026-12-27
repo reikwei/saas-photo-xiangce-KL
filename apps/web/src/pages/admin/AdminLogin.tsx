@@ -11,7 +11,7 @@ function adminLoginErrorMessage(err: unknown): string {
     if (err.code === 'rate_limited') return '尝试次数过多，请 1 分钟后再试';
     if (err.code === 'account_disabled') return '账号已被停用，请联系平台负责人';
     if (err.code === 'invalid_request') return '请输入有效的邮箱和密码';
-    if (err.code === 'role_mismatch') return '该账号不是平台管理员，请使用平台管理员账号登录';
+    if (err.code === 'role_mismatch') return '仅平台管理员可登录总控，请使用平台管理员账号';
   }
   return errorMessage(err);
 }

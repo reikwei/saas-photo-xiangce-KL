@@ -127,15 +127,31 @@ function MerchantRoutes() {
 
 function AdminGate() {
   const { auth, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <FullScreenLoader label="正在检查登录状态…" />;
-  if (!auth) return <AdminLoginPage />;
+  if (!auth) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
   if (auth.user.role !== 'platform') return <AdminForbidden />;
   return <Outlet />;
+}
+
+function AdminLoginRoute() {
+  const { auth, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <FullScreenLoader label="正在检查登录状态…" />;
+  if (auth) {
+    if (auth.user.role !== 'platform') return <AdminForbidden />;
+    const from = (location.state as { from?: string } | null)?.from;
+    return <Navigate to={from && from !== '/login' ? from : '/'} replace />;
+  }
+  return <AdminLoginPage />;
 }
 
 function AdminRoutes() {
   return (
     <Routes>
+      <Route path="login" element={<AdminLoginRoute />} />
       <Route element={<AdminGate />}>
         <Route element={<AdminLayout />}>
           <Route index element={<AdminOverviewPage />} />

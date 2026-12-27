@@ -888,7 +888,7 @@ export function AdminTenantDetailPage() {
                   </button>
                 </div>
                 <div className="mt-2 flex gap-1.5">
-                  {[7, 10, 30].map((d) => (
+                  {[7, 14, 30].map((d) => (
                     <button
                       key={d}
                       type="button"
