@@ -4,6 +4,9 @@ compatibility_date = "2026-12-01"
 account_id = "3d939a560ce8ddc37027cc40eef08fc2"
 workers_dev = true
 
+[vars]
+MEDIA_BASE_URL = "https://pimg.welotg.com"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "kl-album"

@@ -104,9 +104,9 @@ npm run smoke
 
 - D1：`kl-album` → `10da7a79-2b3d-4617-a6c5-c693f02b7886`
 - KV：`kl-album-kv` → `f18d38104567490fa405fa989f802fdc`
-- R2：`kl-album-media`（bucket 名已配置；账号 B 尚未开通 R2，本地 `wrangler dev` 使用本地模拟 R2 不受影响；开通后即可 `wrangler deploy`）
+- R2：`kl-album-media`（已建；自定义域 `pimg.welotg.com` 已连接，`[vars] MEDIA_BASE_URL = "https://pimg.welotg.com"`；本地 `wrangler dev` 使用本地模拟 R2，`MEDIA_BASE_URL` 为空时媒体走相对路径 `/media/<key>`）
 - Cron：`0 18 * * *`（每天 02:00 MYT，M1 为占位 `scheduled` 处理器）
-- 尚未配置 `routes`（等域名）；`[assets]` 托管根 `dist/`，`run_worker_first` 为 `/api`、`/api/*`、`/media/*`、`/app`、`/app/*`。
+- Worker 路由（zone `welotg.com`，精确路由）：`demo.welotg.com/*`、`p.welotg.com/*` → `kl-album-api`；`[assets]` 托管根 `dist/`，`run_worker_first` 为 `/`、`/api`、`/api/*`、`/media/*`、`/app`、`/app/*`。
 
 > 本机 wrangler 当前激活 profile 为 `account-b`；如需显式指定：`wrangler --profile account-b <命令>`。不要使用账号 A 的资源。
 
@@ -136,6 +136,13 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 | API 示例 | https://kl-album-api.welotelegram.workers.dev/api/public/demo |
 
 > 新增租户时，在 zone `welotg.com` 为 `{slug}.welotg.com/*` 添加指向 `kl-album-api` 的精确 Worker 路由（`*.welotg.com` A 记录已代理泛解析）。
+
+### 媒体域名（pimg.welotg.com）
+
+- R2 桶 `kl-album-media` 已连接自定义域 `pimg.welotg.com`（在 Cloudflare 控制台 R2 → 桶 → Settings → Custom Domains 连接）。
+- `wrangler.toml` 的 `[vars] MEDIA_BASE_URL = "https://pimg.welotg.com"`：接口返回的媒体 url 为 `https://pimg.welotg.com/<r2_key>`（如 `https://pimg.welotg.com/t/tn_demo/s/st_a01/<ULID>.png`）。
+- 本地开发或未配置时 `MEDIA_BASE_URL = ""`，媒体 url 为相对路径 `/media/<r2_key>`；Worker 的 `/media/*` 路由始终保留作为兜底（`https://p.welotg.com/media/<r2_key>` 也可读取）。
+- 修改 `MEDIA_BASE_URL` 后需重新 `npm run deploy`；若 `pimg.welotg.com` 尚未连接，请保持空值，避免图片 404。
 
 ## 安全要点
 

@@ -23,6 +23,7 @@ import {
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { findTenantBySlug } from '../lib/tenant';
+import { mediaUrl } from '../lib/media';
 import { loadPlan } from '../lib/plans';
 import { parseJson } from '../lib/validate';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
@@ -137,7 +138,7 @@ publicRoutes.get('/:slug/staff', async (c) => {
       .all<Pick<Media, 'id' | 'staff_id' | 'r2_key' | 'type' | 'sort'>>();
     for (const m of mediaRows.results ?? []) {
       const list = mediaByStaff.get(m.staff_id) ?? [];
-      list.push({ id: m.id, type: m.type, url: `/media/${m.r2_key}`, sort: m.sort });
+      list.push({ id: m.id, type: m.type, url: mediaUrl(c.env, m.r2_key), sort: m.sort });
       mediaByStaff.set(m.staff_id, list);
     }
   }

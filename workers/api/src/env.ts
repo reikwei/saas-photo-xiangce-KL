@@ -6,6 +6,7 @@ export interface Env {
   R2: R2Bucket;
   ASSETS: Fetcher;
   ENVIRONMENT?: string;
+  MEDIA_BASE_URL?: string;
 }
 
 export interface AppVariables {

@@ -36,6 +36,7 @@ import {
   type Zone,
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
+import { mediaUrl } from '../lib/media';
 import { hashPassword } from '../lib/password';
 import { addMonthsClamped, addYearsClamped } from '../lib/time';
 import { parseJson } from '../lib/validate';
@@ -82,7 +83,7 @@ async function loadStaffItem(
     media: (mediaRows.results ?? []).map((m) => ({
       id: m.id,
       type: m.type,
-      url: `/media/${m.r2_key}`,
+      url: mediaUrl(c.env, m.r2_key),
       sort: m.sort,
     })),
   };
@@ -147,7 +148,7 @@ appRoutes.get('/staff', async (c) => {
   const mediaByStaff = new Map<string, MediaItem[]>();
   for (const m of mediaRows.results ?? []) {
     const list = mediaByStaff.get(m.staff_id) ?? [];
-    list.push({ id: m.id, type: m.type, url: `/media/${m.r2_key}`, sort: m.sort });
+    list.push({ id: m.id, type: m.type, url: mediaUrl(c.env, m.r2_key), sort: m.sort });
     mediaByStaff.set(m.staff_id, list);
   }
 
@@ -421,7 +422,7 @@ appRoutes.post('/staff/:id/media', async (c) => {
     .bind(mediaId, tenant.id, id, r2Key, mediaType, sort)
     .run();
 
-  return c.json({ media: { id: mediaId, type: mediaType, url: `/media/${r2Key}`, sort } }, 201);
+  return c.json({ media: { id: mediaId, type: mediaType, url: mediaUrl(c.env, r2Key), sort } }, 201);
 });
 
 appRoutes.delete('/media/:id', async (c) => {
