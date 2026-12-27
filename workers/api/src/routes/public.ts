@@ -23,8 +23,10 @@ import {
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { findTenantBySlug } from '../lib/tenant';
+import { runInBackground } from '../lib/http';
 import { mediaUrl } from '../lib/media';
 import { loadPlan } from '../lib/plans';
+import { notifyTelegram } from '../lib/telegram';
 import { parseJson } from '../lib/validate';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 
@@ -236,6 +238,14 @@ publicRoutes.post('/:slug/report', async (c) => {
   )
     .bind(id, tenant.name, contact, message)
     .run();
+
+  const reportNotice = [
+    '🚩 新举报',
+    `店铺：${tenant.name}（${tenant.slug}）`,
+    `原因：${reason}`,
+    `详情：${detail || '无'}`,
+  ].join('\n');
+  runInBackground(c, notifyTelegram(c.env, reportNotice));
   return c.json({ ok: true });
 });
 

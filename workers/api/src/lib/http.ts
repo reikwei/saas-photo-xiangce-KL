@@ -9,3 +9,14 @@ export function fail(
 ) {
   return c.json({ error, ...(extra ?? {}) }, status);
 }
+
+export function runInBackground(c: Context, promise: Promise<unknown>): void {
+  const safe = promise.catch((err) => {
+    console.error('[background] task failed:', err instanceof Error ? err.message : String(err));
+  });
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    void safe;
+  }
+}

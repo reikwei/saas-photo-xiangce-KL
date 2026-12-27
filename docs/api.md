@@ -20,6 +20,7 @@
   - `404 { error: "not_found" }` 资源不存在（含未知 `/api/*` 路由）
   - `404 { error: "owner_not_found" }` 代登录时该租户没有可用的 `owner` 账号
   - `409 { error: "code_exists" }` 技师编号重复；`409 { error: "email_exists" }` 邮箱已存在
+  - `400 { error: "telegram_not_configured" }` 未配置 `TELEGRAM_TZ_BOT_KEY` 时调用 `POST /api/admin/telegram/setup`
   - `409 { error: "email_taken" }` 注册邮箱已被占用；`409 { error: "slug_taken" }` 注册 slug 已被占用；`409 { error: "domain_taken" }` 自定义域名已被其他租户占用
   - `413 { error: "file_too_large" }` 图片 > 5MB 或视频 > 20MB
   - `415 { error: "unsupported_type" }` 不支持的 MIME 类型
@@ -923,7 +924,109 @@
 
 ---
 
-## 7. 静态资源与占位路由
+## 7. Telegram 通知机器人（M2 追加）
+
+平台通知通过 Telegram 机器人发送（替代邮件；邮件逻辑保留为可选）。Bot Token 存 Worker 机密 `TELEGRAM_TZ_BOT_KEY`（不写入仓库）；`TELEGRAM_API_BASE` 在 `wrangler.toml` `[vars]` 中（默认 `https://api.telegram.org`，本地 smoke 可覆盖为 mock）；可选 `TELEGRAM_WEBHOOK_SECRET` 用于校验 webhook 请求头。
+
+### POST `/api/telegram/webhook`（公开）
+
+Telegram Bot API webhook 入口，无需登录。
+
+- 若配置了 `TELEGRAM_WEBHOOK_SECRET`，校验请求头 `X-Telegram-Bot-Api-Secret-Token`；不匹配时忽略该更新（仍返回 200）。
+- **始终快速返回 `200 { "ok": true }`**；回复消息通过 `waitUntil` 异步发送。
+- 处理 `message.text`（命令支持 `/cmd@botname` 形式）：
+  - `/start`：upsert `telegram_chats`（`chat_id`、`username`、`first_name`）→ 回复 `✅ 相册通知机器人正常运转`。
+  - `/status`：回复平台概况：
+    ```
+    📊 平台概况
+    租户总数：{tenants_total}
+    活跃：{active}
+    试用中：{trial}
+    新线索：{leads_new}
+    ```
+  - 其他文本：回复 `发送 /start 开启相册通知；/status 查看平台概况`。
+- 未配置 `TELEGRAM_TZ_BOT_KEY` 时不发送消息（no-op），仍返回 200。
+
+### 通知触发（waitUntil，不阻塞主响应）
+
+- 注册成功 `POST /api/signup` → 给 `telegram_chats` 所有 chat 发送：
+
+```text
+🎉 新店注册
+店名：{shop_name}
+相册：https://{slug}.{ALBUM_BASE_DOMAIN}
+联系人：{contact_name} {whatsapp} {email}
+套餐：pro（14 天试用）
+```
+
+- 公开举报 `POST /api/public/:slug/report` → 给所有 chat 发送：
+
+```text
+🚩 新举报
+店铺：{tenant.name}（{slug}）
+原因：{reason}
+详情：{detail}
+```
+
+（未提供 `detail` 时显示 `详情：无`。）
+
+- 无 token 或发送失败只 `console.error`，不影响主流程。
+
+### GET `/api/admin/telegram`
+
+仅 platform。**200 示例**
+
+```json
+{
+  "configured": true,
+  "webhook": {
+    "url": "https://p.welotg.com/api/telegram/webhook",
+    "pending_update_count": 0
+  },
+  "chats": [
+    {
+      "chat_id": "123456",
+      "username": "owner",
+      "first_name": "陈店长",
+      "created_at": "2026-12-27 14:00:00"
+    }
+  ]
+}
+```
+
+- `configured`：是否配置 `TELEGRAM_TZ_BOT_KEY`；未配置时 `webhook` 为 `null`。
+- `webhook`：调用 Telegram `getWebhookInfo` 得到 `{ url, pending_update_count, last_error_message? }`；调用失败时 `url: ""`、`last_error_message` 为错误描述。
+- `chats`：`telegram_chats` 全部记录，按 `created_at ASC, chat_id ASC`。
+
+### POST `/api/admin/telegram/setup`
+
+仅 platform。调用 Telegram `setWebhook`：
+
+- `url = {APP_BASE_URL}/api/telegram/webhook`（默认 `https://p.welotg.com/api/telegram/webhook`）
+- `allowed_updates = ["message"]`
+- 若配置了 `TELEGRAM_WEBHOOK_SECRET` 则带 `secret_token`。
+
+审计：`telegram.setup`（`tenant_id = NULL`，`target = "telegram:webhook"`，`detail = { url, ok, description }`）。
+
+**200**：`{ "ok": true, "url": "https://p.welotg.com/api/telegram/webhook", "description": "Webhook was set" }`（Telegram 返回失败时 `ok: false` + `description`）。
+
+错误：未配置 token → `400 { "error": "telegram_not_configured" }`。
+
+### POST `/api/admin/telegram/test`
+
+仅 platform。给所有 chat 发送 `🔔 相册通知机器人测试消息`；审计 `telegram.test`（`detail = { sent }`）。
+
+**200**：`{ "sent": 2 }`（无 token 或无 chat 时为 `0`）。
+
+### DELETE `/api/admin/telegram/chats/:chatId`
+
+仅 platform。删除订阅 chat；审计 `telegram.chat_delete`（`target = "telegram_chat:<chatId>"`）。
+
+**200**：`{ "ok": true }`；不存在 → `404 not_found`。
+
+---
+
+## 8. 静态资源与占位路由
 
 - `/app` 与 `/app/*`：由 Worker 处理。`/app/assets/*` 或最后一段带文件扩展名 → 直接取静态文件（不存在返回 JSON 404）；其余路径返回 `/app/index.html`（商家后台 SPA 回退）。
 - `/admin`、`/admin/*`、`/signup`：由 Worker 处理，与 `/app` 相同的 `serveAppShell` 逻辑（返回 `/app/index.html`；`/admin/assets/*` 或带扩展名路径直接取静态文件）。`wrangler.toml` 的 `run_worker_first` 已包含 `"/admin"`、`"/admin/*"`、`"/signup"`。
@@ -932,7 +1035,7 @@
 
 ---
 
-## 8. 给前端线程的注意事项
+## 9. 给前端线程的注意事项
 
 1. **同源请求**：生产环境前端与 API 同源；本地 Vite 已代理 `/api`、`/media` 到 `http://127.0.0.1:8787`（`changeOrigin: false`）。Cookie 为 `SameSite=Lax`，同源 fetch 默认携带；如用 `fetch` 显式配置，请加 `credentials: "same-origin"`。
 2. **登录态**：页面加载先调 `GET /api/auth/me`；401 跳 `/app/login`。登录成功响应已含 `user/tenant/plan`，可直接写入状态。
@@ -952,10 +1055,11 @@
 16. **总控租户详情**：`GET /api/admin/tenants/:id` 的 `tenant.route_status`（`active | pending | failed`）与 `tenant.route_error` 用于展示子域名路由状态；`failed`/`pending` 时提供「重新开通路由」按钮调 `POST /api/admin/tenants/:id/provision-route`。`audit[].detail` 是 JSON 字符串，展示前需 `JSON.parse`。
 17. **总控写操作返回**：`PATCH /api/admin/tenants/:id`、`suspend`、`resume`、`extend-trial`、`domain` 均返回 `{ tenant }`；`PATCH /api/admin/plans/:id` 返回 `{ plan }`；`PATCH /api/admin/leads/:id` 返回 `{ lead }`；`provision-route` 返回 `{ route_status, route_error? }`；`impersonate` 返回 `{ ok: true, redirect: "/app/" }`（同时 `Set-Cookie`）。
 18. **总控列表分页**：租户/线索每页 20，审计每页 50；响应含 `page`、`page_size`、`total`。`search` 同时匹配 slug、店名与 owner 邮箱。
+19. **总控 Telegram 通知页**：`GET /api/admin/telegram` 返回 `{ configured, webhook, chats }`；`configured=false` 时提示需在 Cloudflare 配置机密 `TELEGRAM_TZ_BOT_KEY`；`configured=true` 时提供「设置 Webhook」按钮调 `POST /api/admin/telegram/setup`（返回 `{ ok, url, description }`）、「发送测试消息」调 `POST /api/admin/telegram/test`（返回 `{ sent }`）、chat 列表每行可删除 `DELETE /api/admin/telegram/chats/:chatId`。`webhook.url` 为空表示尚未设置 webhook；`last_error_message` 存在时展示告警。用户需在 Telegram 里给机器人发 `/start` 才会出现在 `chats` 中。
 
 ---
 
-## 9. 与 brief 的已知偏差 / 补充
+## 10. 与 brief 的已知偏差 / 补充
 
 - `wrangler.toml` 的 `run_worker_first` 额外包含 `"/api"`（精确路径），使 `GET /api` 也返回 JSON 404 而不是落入相册 SPA。
 - `[[d1_databases]]` 增加 `migrations_dir = "migrations"` 与 `migrations_pattern = "migrations/[0-9]*.sql"`，避免 `wrangler d1 migrations apply` 把 `seed.sql` 当成迁移执行；seed 通过 `npm run db:seed:local` 单独执行。
@@ -989,3 +1093,16 @@
 - **`PATCH /api/admin/plans/:id`**：`custom_domain` / `staff_portal` 同时接受 `0/1` 与布尔值。
 - **`/admin`、`/admin/*`、`/signup` SPA shell**：返回 `/app/index.html`；`/admin/assets/*` 与带扩展名路径直接取静态文件（不存在 JSON 404）。
 - **`scripts/smoke.mjs`**：媒体 URL 断言兼容 `MEDIA_BASE_URL`（`https://pimg.welotg.com/...`）与相对 `/media/...` 两种形式；原 `/api/admin/*`、`/api/signup` 的 501 占位断言已更新为 M2 行为。
+
+### M2 追加（Telegram + 关闭 workers.dev）
+
+- **`migrations/0003_telegram.sql`**：`telegram_chats(chat_id PK, username, first_name, created_at)`（`IF NOT EXISTS`）。
+- **Telegram 通知**：注册成功与公开举报通过 `waitUntil` 给 `telegram_chats` 所有 chat 发通知；无 `TELEGRAM_TZ_BOT_KEY` 或发送失败只记日志，不影响主流程。邮件逻辑保留为可选（有 `RESEND_API_KEY` 才发）。
+- **Webhook**：`POST /api/telegram/webhook` 始终返回 `200 { ok: true }`；配置 `TELEGRAM_WEBHOOK_SECRET` 时校验 `X-Telegram-Bot-Api-Secret-Token`，不匹配时忽略更新（仍 200）。`/start` 会 upsert chat（重复 `/start` 更新 username/first_name）；`/status` 不 upsert。
+- **举报通知详情**：`detail` 为空时显示 `详情：无`。
+- **`POST /api/admin/telegram/setup`**：未配置 token 返回 `400 telegram_not_configured`；Telegram API 失败时仍返回 200 `{ ok: false, url, description }` 并写审计。
+- **`POST /api/admin/telegram/test`**：无 token 或无 chat 时返回 `{ sent: 0 }`（不报错）。
+- **`DELETE /api/admin/telegram/chats/:chatId`**：chat 不存在返回 `404 not_found`。
+- **`GET /api/admin/telegram`**：未配置 token 时 `webhook: null`；`getWebhookInfo` 失败时返回 `{ url: "", pending_update_count: 0, last_error_message }`。
+- **`wrangler.toml`**：`workers_dev = false`、`preview_urls = false`（只用自定义域名 `p.welotg.com` / `{slug}.welotg.com`）；`[vars]` 增加 `TELEGRAM_API_BASE = "https://api.telegram.org"`。`TELEGRAM_TZ_BOT_KEY` 为 Worker 机密（用户已在 Cloudflare 控制台添加，不写入仓库）；`TELEGRAM_WEBHOOK_SECRET` 为可选机密。
+- **本地 Telegram smoke**：使用独立端口 18895（带 mock token）/ 18896（无 token）与独立 state 目录 `.wrangler/state-tg`，mock Telegram API 监听 `127.0.0.1:18798`；命令见 README。

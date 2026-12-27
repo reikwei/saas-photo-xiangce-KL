@@ -16,20 +16,22 @@
 ├─ workers/
 │  └─ api/              # Hono API（Workers）
 │     └─ src/
-│        ├─ routes/     # public / auth / app / media / admin(M2) / signup(M2)
+│        ├─ routes/     # public / auth / app / media / admin(M2) / signup(M2) / telegram(M2)
 │        ├─ middleware/ # auth / tenant / role / rateLimit / csrf / security
-│        └─ lib/        # password / session / plans / tenant / time / validate / audit / cf / email
+│        └─ lib/        # password / session / plans / tenant / time / validate / audit / cf / email / telegram / http
 ├─ packages/
 │  └─ shared/           # 类型、zod 校验、套餐定义、常量、RESERVED_SLUGS、slug 校验、effectiveStatus、ULID
 ├─ migrations/
 │  ├─ 0001_init.sql     # D1 表结构 + 索引
 │  ├─ 0002_m2.sql       # M2：tenants.route_status / route_error
+│  ├─ 0003_telegram.sql # M2 追加：telegram_chats
 │  └─ seed.sql          # 演示租户 tn_demo（可重复执行）
 ├─ scripts/
 │  ├─ assemble-dist.mjs # 合并前端产物到根 dist/（缺失时写占位页）
 │  ├─ hash-password.mjs # 生成 PBKDF2 密码哈希（与 Worker 校验一致）
 │  ├─ smoke.mjs         # M1 本地接口 smoke 测试（fetch + 断言）
-│  └─ smoke-m2.mjs      # M2 注册开通 + 总控后台 + mock CF API smoke 测试
+│  ├─ smoke-m2.mjs      # M2 注册开通 + 总控后台 + mock CF API smoke 测试
+│  └─ smoke-telegram.mjs # Telegram 通知机器人 smoke 测试（mock Telegram API）
 ├─ docs/
 │  ├─ saas-dev-handbook.md
 │  └─ api.md
@@ -79,6 +81,10 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | `npm run dev:api` | 启动本地 Worker（127.0.0.1:8787）；`predev:api` 会先执行 `assemble-dist` |
 | `npm run dev:api:m2` | 启动本地 Worker（8787），注入 `CF_API_BASE=http://127.0.0.1:8799`、`CF_API_TOKEN=smoke-token`，配合 `smoke:m2` 的 mock CF API |
 | `npm run dev:api:notoken` | 启动本地 Worker（8788），不配置 `CF_API_TOKEN`，用于验证注册 `route_status=pending` 路径 |
+| `npm run dev:api:telegram` | 启动本地 Worker（18895，`--persist-to .wrangler/state-tg`），注入 mock Telegram 变量（`TELEGRAM_API_BASE=http://127.0.0.1:18798`、`TELEGRAM_TZ_BOT_KEY=test-token`、`TELEGRAM_WEBHOOK_SECRET=smoke-secret`） |
+| `npm run dev:api:telegram-notoken` | 启动本地 Worker（18896，`--persist-to .wrangler/state-tg`），不配置 `TELEGRAM_TZ_BOT_KEY`，验证无 token no-op |
+| `npm run db:migrate:tg` | 对 `.wrangler/state-tg` 本地 D1 应用迁移（0001–0003） |
+| `npm run db:seed:tg` | 对 `.wrangler/state-tg` 本地 D1 执行 seed |
 | `npm run dev:album` | 启动相册 H5 Vite dev server（5173） |
 | `npm run dev:web` | 启动商家后台 Vite dev server（5174，base `/app/`） |
 | `npm run build` | 构建 `apps/album` 与 `apps/web`，并合并到根 `dist/`（`dist/index.html` + `dist/app/`） |
@@ -89,6 +95,7 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | `npm run db:seed:remote` | 对账号 B 远程 D1 执行 `migrations/seed.sql`（幂等） |
 | `npm run smoke` | 对已启动的本地服务跑 M1 接口 smoke（会重置并恢复演示数据） |
 | `npm run smoke:m2` | 对已启动的 8787（带 mock CF 变量）与 8788（无 token）跑 M2 smoke（自动起 mock CF API 并清理测试数据） |
+| `npm run smoke:telegram` | 对已启动的 18895（带 mock token）与 18896（无 token）跑 Telegram smoke（自动起 mock Telegram API 并清理测试数据） |
 | `npm run hash-password -- <密码>` | 生成 `pbkdf2$100000$<salt_b64>$<hash_b64>` |
 | `npm run deploy` | `build` + `wrangler --profile account-b deploy`（部署到账号 B） |
 
@@ -116,6 +123,22 @@ npm run smoke:m2
 
 `scripts/smoke-m2.mjs` 会在 `127.0.0.1:8799` 启动本地 mock Cloudflare API（校验 `Authorization: Bearer smoke-token`、zone id、pattern/script；pattern 含 `fail` 返回 403；重复 pattern 返回错误码 10020），覆盖：`check-slug`（合法 / 保留词 / 太短 / 太长 / 非法字符 / 连字符 / 已占用 / 限流）、注册校验失败（字段错误码）、注册成功（tenant / owner / 默认分区 A区 / shop_settings / channels / audit 落库、自动登录 Cookie、`/api/auth/me`、`/api/app/*`、公开相册、mock CF 路由）、自动生成 slug、重复 slug/email 409、注册限流（5 次/小时）、CF 路由失败不阻塞注册、平台管理员登录与权限（非 platform 403）、stats、租户列表搜索/筛选/分页、详情、PATCH 套餐/状态/日期/名称/域名、suspend → 公开 403 suspended → resume → 200、extend-trial（含 suspended 试用恢复 trial）、impersonate → Cookie → `/me impersonated:true` → `/api/app/*` 读写 → logout、provision-route（mock 成功→active / 已存在 10020→active / 失败→failed / 无 token→pending）、plans GET/PATCH、leads GET/PATCH、audit 列表与筛选、`/admin` `/admin/*` `/signup` SPA shell。结束时自动清理测试租户/线索/审计并恢复套餐配置。
 
+### Telegram 通知 smoke（独立端口 18895/18896 + `.wrangler/state-tg`）
+
+```bash
+# 首次初始化独立 state
+npm run db:migrate:tg
+npm run db:seed:tg
+# 终端 1：带 mock Telegram 变量（18895）
+npm run dev:api:telegram
+# 终端 2：不带 TELEGRAM_TZ_BOT_KEY（18896）
+npm run dev:api:telegram-notoken
+# 终端 3
+npm run smoke:telegram
+```
+
+`scripts/smoke-telegram.mjs` 会在 `127.0.0.1:18798` 启动本地 mock Telegram API（记录 `sendMessage` / `setWebhook` / `getWebhookInfo` 请求并校验 bot token），覆盖：webhook secret 校验（错误/缺少 secret 忽略更新）、`/start`（回复「✅ 相册通知机器人正常运转」+ chat 入库 + 重复 `/start` upsert）、`/start@botname`、`/status`（平台概况）、其他文本帮助、注册成功 → 新店注册通知（所有 chat）、公开举报 → 新举报通知（含无 detail 显示「详情：无」）、总控鉴权（未登录 401 / owner 403）、`GET /api/admin/telegram`（configured / webhook / chats）、`POST /api/admin/telegram/setup`（mock 收到 `setWebhook`，url 为 `https://p.welotg.com/api/telegram/webhook`、`allowed_updates:["message"]`、`secret_token`）、`POST /api/admin/telegram/test`（`{sent:2}`）、`DELETE /api/admin/telegram/chats/:chatId`、无 token 实例（webhook 仍 200 且不调用 Telegram、`configured:false`、`webhook:null`、setup 400、test `{sent:0}`）、`telegram.*` 审计日志。结束时自动清理测试数据。
+
 ## 注册开通与总控后台（M2）
 
 ### 注册流程
@@ -125,7 +148,7 @@ npm run smoke:m2
 3. 单事务创建：`tenant`（`plan=pro`、`status=trial`、14 天试用、`route_status=pending`）+ `owner` 账号 + 默认分区「A区」+ `shop_settings`（店名、WhatsApp、`lang=zh,en`、`theme=dark`）+ 默认渠道（`S`=WhatsApp 群、`X`=小红书）+ 审计 `tenant.signup`。
 4. 自动登录（KV session + `kl_session` Cookie）。
 5. 子域名路由开通：有 `CF_API_TOKEN` 时调用 Cloudflare API 添加精确路由 `{slug}.welotg.com/*` → `kl-album-api`（成功或已存在 → `route_status=active`；失败 → `failed` + `route_error`，不阻塞注册）；无 token 保持 `pending`。
-6. 有 `RESEND_API_KEY` 时异步发送欢迎邮件（后台地址、相册地址、3 步引导）；失败只记日志。
+6. 通知：通过 Telegram 机器人给 `telegram_chats` 中所有订阅 chat 发送「🎉 新店注册」通知（`waitUntil`，失败只记日志）；有 `RESEND_API_KEY` 时仍会异步发送欢迎邮件（可选）。
 7. 响应 `201 { tenant, album_url, admin_url, route_status }`，前端跳转 `/app/`。
 
 ### 总控后台入口
@@ -149,22 +172,28 @@ npm run smoke:m2
 | `APP_BASE_URL` | `https://p.welotg.com` | 商家后台/总控基址（欢迎邮件与注册响应） |
 | `ALBUM_BASE_DOMAIN` | `welotg.com` | 相册子域名根域（`{slug}.welotg.com`） |
 | `MAIL_FROM` | `KL Album <noreply@welotg.com>` | Resend 发件人 |
+| `TELEGRAM_API_BASE` | `https://api.telegram.org` | Telegram Bot API 基址（本地 smoke 可覆盖为 mock） |
 
 Secrets（**不写进仓库**，用 `wrangler secret put` 写入账号 B；本地开发放 `.dev.vars`，已被 `.gitignore` 忽略）：
 
 ```bash
 # 生产（账号 B）
 wrangler --profile account-b secret put CF_API_TOKEN   # 权限：Zone → Workers Routes → Edit（范围 welotg.com）
-wrangler --profile account-b secret put RESEND_API_KEY # 可选；不配则不发欢迎邮件
+wrangler --profile account-b secret put TELEGRAM_TZ_BOT_KEY   # @BotFather 的 bot token（用户已在 Cloudflare 控制台添加，不要覆盖）
+wrangler --profile account-b secret put TELEGRAM_WEBHOOK_SECRET # 可选；设置后 webhook 校验 X-Telegram-Bot-Api-Secret-Token
+wrangler --profile account-b secret put RESEND_API_KEY # 可选；不配则不发欢迎邮件（通知走 Telegram）
 
 # 本地（可选，创建 .dev.vars，不要提交）
 # CF_API_TOKEN=...
+# TELEGRAM_TZ_BOT_KEY=...
+# TELEGRAM_WEBHOOK_SECRET=...
 # RESEND_API_KEY=...
 ```
 
 - `CF_API_TOKEN` 缺失时：注册保持 `route_status=pending`，可在总控调用 `POST /api/admin/tenants/:id/provision-route` 重试（无 token 时仍为 `pending`）。
+- `TELEGRAM_TZ_BOT_KEY` 缺失时：webhook 仍返回 200 但不发消息，总控 `GET /api/admin/telegram` 返回 `configured:false`，`setup` 返回 `400 telegram_not_configured`。
 - `RESEND_API_KEY` 缺失或发送失败：只记日志，不影响注册。
-- 本地 smoke 用命令行 `--var` 注入 `CF_API_BASE` / `CF_API_TOKEN`（见 `npm run dev:api:m2`），不需要真实凭据。
+- 本地 smoke 用命令行 `--var` 注入 `CF_API_BASE` / `CF_API_TOKEN` / `TELEGRAM_API_BASE` / `TELEGRAM_TZ_BOT_KEY`（见 `npm run dev:api:m2`、`npm run dev:api:telegram`），不需要真实凭据。
 
 ## Cloudflare 资源
 
@@ -201,10 +230,24 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 | 相册（子域名） | https://demo.welotg.com/ |
 | 相册（路径兜底） | https://p.welotg.com/demo |
 | 商家后台 | https://p.welotg.com/app/ |
-| Worker 直连（workers.dev） | https://kl-album-api.welotelegram.workers.dev/ |
-| API 示例 | https://kl-album-api.welotelegram.workers.dev/api/public/demo |
+| 总控后台 | https://p.welotg.com/admin |
+| 注册页 | https://p.welotg.com/signup |
+| API 示例 | https://p.welotg.com/api/public/demo |
+
+> `wrangler.toml` 已设置 `workers_dev = false` 与 `preview_urls = false`：不使用 `*.workers.dev` 域名与预览 URL，只通过自定义域名（`p.welotg.com` / `{slug}.welotg.com`）访问。Telegram webhook 与 `APP_BASE_URL` 均使用 `https://p.welotg.com`。
 
 > 新增租户时，Worker 在注册流程中通过 Cloudflare API 为 `{slug}.welotg.com/*` 添加指向 `kl-album-api` 的精确 Worker 路由（`*.welotg.com` A 记录已代理泛解析）；若自动开通失败，可在总控租户详情点「重新开通路由」或调用 `POST /api/admin/tenants/:id/provision-route`。**不要添加 `*.welotg.com/*` 泛路由**（会劫持现有子域名）。
+
+### Telegram 通知机器人
+
+平台通知（新店注册、公开举报）通过 Telegram 机器人发送给已订阅的 chat（`telegram_chats` 表，`migrations/0003_telegram.sql`）。
+
+- **Bot Token**：Worker 机密 `TELEGRAM_TZ_BOT_KEY`（用户已在 Cloudflare 控制台添加，不要覆盖；本地用 `--var` / `.dev.vars`）。
+- **Webhook 地址**：`https://p.welotg.com/api/telegram/webhook`（`POST /api/telegram/webhook`，公开；若配置 `TELEGRAM_WEBHOOK_SECRET` 则校验 `X-Telegram-Bot-Api-Secret-Token`；始终快速返回 `200 {ok:true}`，发送用 `waitUntil`）。
+- **订阅**：在 Telegram 里给机器人发送 `/start` → 回复 `✅ 相册通知机器人正常运转` 并把 chat 写入 `telegram_chats`；`/status` 查看平台概况（租户总数/活跃/试用中/新线索数）；其他文本回复帮助。
+- **设置 Webhook**：部署后由平台管理员调用 `POST /api/admin/telegram/setup`（或总控页面按钮），会调 Telegram `setWebhook`（`url = {APP_BASE_URL}/api/telegram/webhook`、`allowed_updates:["message"]`、有 secret 时带 `secret_token`）。
+- **总控接口**（仅 platform，写操作写审计）：`GET /api/admin/telegram`（configured / webhook 信息 / chats）、`POST /api/admin/telegram/setup`、`POST /api/admin/telegram/test`（给所有 chat 发测试消息，返回 `{sent}`）、`DELETE /api/admin/telegram/chats/:chatId`。详见 [docs/api.md](docs/api.md) §7。
+- **通知内容**：注册成功 → `🎉 新店注册`（店名/相册地址/联系人/套餐）；公开举报 → `🚩 新举报`（店铺/原因/详情）。无 token 或发送失败只记日志，不影响主流程。
 
 ### 媒体域名（pimg.welotg.com）
 
@@ -220,6 +263,7 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 - 所有租户数据 SQL 强制带 `tenant_id`（取自 session）。
 - 写操作 CSRF Origin 校验；登录限流 5 次/分钟/IP+邮箱；注册 5 次/小时/IP；`check-slug` 60 次/分钟/IP；举报/统计接口按 IP 限流。
 - 总控 `/api/admin/*` 仅 `platform` 角色可访问；所有写操作写 `audit_logs`（操作人、租户、动作、变更字段）；代登录 session 在 KV 中记录 `impersonatedBy`，`/api/auth/me` 返回 `impersonated: true`，退出即清 KV + Cookie。
-- 注册/总控的 `CF_API_TOKEN`、`RESEND_API_KEY` 只通过 `wrangler secret` / `.dev.vars` 注入，不写入仓库。
+- 注册/总控的 `CF_API_TOKEN`、`TELEGRAM_TZ_BOT_KEY`、`TELEGRAM_WEBHOOK_SECRET`、`RESEND_API_KEY` 只通过 `wrangler secret` / `.dev.vars` 注入，不写入仓库。
+- Telegram webhook 可选校验 `X-Telegram-Bot-Api-Secret-Token`；bot token 只出现在发往 Telegram API 的 URL 中，不写日志、不返回给前端（`GET /api/admin/telegram` 只返回 `configured` 布尔值）。
 - 上传校验 MIME + 大小；R2 key 使用随机 ULID，不暴露原始文件名。
 - 不记录密码 / token；响应带 `X-Content-Type-Options: nosniff`、`Referrer-Policy`。

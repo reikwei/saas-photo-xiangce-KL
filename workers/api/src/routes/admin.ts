@@ -20,6 +20,7 @@ import {
   type AdminTenantDetailResponse,
   type AdminTenantListItem,
   type AdminTenantListResponse,
+  type AdminTelegramResponse,
   type AppTeamUser,
   type ImpersonateResponse,
   type Invoice,
@@ -27,13 +28,18 @@ import {
   type Plan,
   type ProvisionRouteResponse,
   type ShopSettings,
+  type TelegramChat,
+  type TelegramSetupResponse,
+  type TelegramTestResponse,
+  type TelegramWebhookInfo,
   type Tenant,
   type User,
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { writeAudit } from '../lib/audit';
-import { provisionTenantRoute } from '../lib/cf';
+import { appBaseUrl, provisionTenantRoute } from '../lib/cf';
 import { loadPlan } from '../lib/plans';
+import { callTelegramApi, notifyTelegram, telegramConfigured } from '../lib/telegram';
 import {
   buildSessionCookie,
   createSession,
@@ -611,6 +617,95 @@ adminRoutes.patch('/leads/:id', async (c) => {
   });
   const lead = await c.env.DB.prepare('SELECT * FROM leads WHERE id = ?').bind(id).first<Lead>();
   return c.json({ lead });
+});
+
+adminRoutes.get('/telegram', async (c) => {
+  const configured = telegramConfigured(c.env);
+  let webhook: TelegramWebhookInfo | null = null;
+  if (configured) {
+    const info = await callTelegramApi(c.env, 'getWebhookInfo', {});
+    if (info.ok) {
+      const r = (info.result && typeof info.result === 'object' ? info.result : {}) as {
+        url?: string;
+        pending_update_count?: number;
+        last_error_message?: string;
+      };
+      webhook = {
+        url: typeof r.url === 'string' ? r.url : '',
+        pending_update_count: Number(r.pending_update_count ?? 0),
+        ...(r.last_error_message ? { last_error_message: r.last_error_message } : {}),
+      };
+    } else {
+      webhook = {
+        url: '',
+        pending_update_count: 0,
+        last_error_message: info.description || 'getWebhookInfo_failed',
+      };
+    }
+  }
+  let chats: TelegramChat[] = [];
+  try {
+    const rows = await c.env.DB.prepare(
+      'SELECT chat_id, username, first_name, created_at FROM telegram_chats ORDER BY created_at ASC, chat_id ASC',
+    ).all<TelegramChat>();
+    chats = rows.results ?? [];
+  } catch (err) {
+    console.error('[telegram] load chats failed:', err instanceof Error ? err.message : String(err));
+  }
+  const body: AdminTelegramResponse = { configured, webhook, chats };
+  return c.json(body);
+});
+
+adminRoutes.post('/telegram/setup', async (c) => {
+  const admin = c.get('user');
+  if (!telegramConfigured(c.env)) return c.json({ error: 'telegram_not_configured' }, 400);
+  const url = `${appBaseUrl(c.env)}/api/telegram/webhook`;
+  const secret = (c.env.TELEGRAM_WEBHOOK_SECRET ?? '').trim();
+  const payload: Record<string, unknown> = { url, allowed_updates: ['message'] };
+  if (secret) payload.secret_token = secret;
+  const res = await callTelegramApi(c.env, 'setWebhook', payload);
+  const description = res.description || (res.ok ? 'Webhook was set' : 'setWebhook failed');
+  await writeAudit(c.env, {
+    tenantId: null,
+    userId: admin.id,
+    action: 'telegram.setup',
+    target: 'telegram:webhook',
+    detail: { url, ok: res.ok, description },
+  });
+  const body: TelegramSetupResponse = { ok: res.ok, url, description };
+  return c.json(body);
+});
+
+adminRoutes.post('/telegram/test', async (c) => {
+  const admin = c.get('user');
+  const sent = await notifyTelegram(c.env, '🔔 相册通知机器人测试消息');
+  await writeAudit(c.env, {
+    tenantId: null,
+    userId: admin.id,
+    action: 'telegram.test',
+    target: 'telegram:test',
+    detail: { sent },
+  });
+  const body: TelegramTestResponse = { sent };
+  return c.json(body);
+});
+
+adminRoutes.delete('/telegram/chats/:chatId', async (c) => {
+  const admin = c.get('user');
+  const chatId = c.req.param('chatId');
+  const existing = await c.env.DB.prepare('SELECT chat_id FROM telegram_chats WHERE chat_id = ?')
+    .bind(chatId)
+    .first<{ chat_id: string }>();
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+  await c.env.DB.prepare('DELETE FROM telegram_chats WHERE chat_id = ?').bind(chatId).run();
+  await writeAudit(c.env, {
+    tenantId: null,
+    userId: admin.id,
+    action: 'telegram.chat_delete',
+    target: `telegram_chat:${chatId}`,
+    detail: { chat_id: chatId },
+  });
+  return c.json({ ok: true });
 });
 
 adminRoutes.get('/audit', async (c) => {

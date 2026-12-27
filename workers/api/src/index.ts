@@ -6,6 +6,7 @@ import { authRoutes } from './routes/auth';
 import { appRoutes } from './routes/app';
 import { adminRoutes } from './routes/admin';
 import { signupRoutes } from './routes/signup';
+import { telegramRoutes } from './routes/telegram';
 import { mediaRoutes } from './routes/media';
 import { securityHeaders } from './middleware/security';
 import { csrfProtection } from './middleware/csrf';
@@ -20,6 +21,7 @@ app.route('/api/auth', authRoutes);
 app.route('/api/app', appRoutes);
 app.route('/api/admin', adminRoutes);
 app.route('/api/signup', signupRoutes);
+app.route('/api/telegram', telegramRoutes);
 app.route('/media', mediaRoutes);
 
 app.all('/api', (c) => c.json({ error: 'not_found' }, 404));

@@ -16,6 +16,9 @@ export interface Env {
   ALBUM_BASE_DOMAIN?: string;
   MAIL_FROM?: string;
   RESEND_API_KEY?: string;
+  TELEGRAM_TZ_BOT_KEY?: string;
+  TELEGRAM_API_BASE?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
 }
 
 export interface AppVariables {

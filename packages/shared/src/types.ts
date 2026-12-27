@@ -339,6 +339,35 @@ export interface ProvisionRouteResponse {
   route_error?: string;
 }
 
+export interface TelegramChat {
+  chat_id: string;
+  username: string | null;
+  first_name: string | null;
+  created_at: string;
+}
+
+export interface TelegramWebhookInfo {
+  url: string;
+  pending_update_count: number;
+  last_error_message?: string;
+}
+
+export interface AdminTelegramResponse {
+  configured: boolean;
+  webhook: TelegramWebhookInfo | null;
+  chats: TelegramChat[];
+}
+
+export interface TelegramSetupResponse {
+  ok: boolean;
+  url: string;
+  description: string;
+}
+
+export interface TelegramTestResponse {
+  sent: number;
+}
+
 export interface Quota {
   staff_max: number;
   staff_count: number;

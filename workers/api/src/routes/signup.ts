@@ -15,7 +15,9 @@ import type { AppEnv } from '../env';
 import { writeAudit } from '../lib/audit';
 import { albumUrl, appBaseUrl, provisionTenantRoute } from '../lib/cf';
 import { sendWelcomeEmail } from '../lib/email';
+import { runInBackground } from '../lib/http';
 import { hashPassword } from '../lib/password';
+import { notifyTelegram } from '../lib/telegram';
 import { buildSessionCookie, createSession, isSecureRequest } from '../lib/session';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 
@@ -271,17 +273,24 @@ signupRoutes.post('/', async (c) => {
 
   const route = await provisionTenantRoute(c.env, { id: tenantId, slug, route_status: 'pending' });
 
-  const emailPromise = sendWelcomeEmail(c.env, {
-    to: input.email,
-    shopName: input.shop_name,
-    contactName: input.contact_name,
-    slug,
-  });
-  try {
-    c.executionCtx.waitUntil(emailPromise);
-  } catch {
-    await emailPromise;
-  }
+  runInBackground(
+    c,
+    sendWelcomeEmail(c.env, {
+      to: input.email,
+      shopName: input.shop_name,
+      contactName: input.contact_name,
+      slug,
+    }),
+  );
+
+  const signupNotice = [
+    '🎉 新店注册',
+    `店名：${input.shop_name}`,
+    `相册：${albumUrl(c.env, slug)}`,
+    `联系人：${input.contact_name} ${input.whatsapp} ${input.email}`,
+    '套餐：pro（14 天试用）',
+  ].join('\n');
+  runInBackground(c, notifyTelegram(c.env, signupNotice));
 
   const body: SignupResponse = {
     tenant: {

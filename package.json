@@ -13,6 +13,10 @@
     "dev:api": "wrangler dev --port 8787 --ip 127.0.0.1",
     "dev:api:m2": "wrangler dev --port 8787 --ip 127.0.0.1 --var CF_API_BASE:http://127.0.0.1:8799 --var CF_API_TOKEN:smoke-token",
     "dev:api:notoken": "wrangler dev --port 8788 --ip 127.0.0.1",
+    "dev:api:telegram": "wrangler dev --port 18895 --ip 127.0.0.1 --persist-to .wrangler/state-tg --var TELEGRAM_API_BASE:http://127.0.0.1:18798 --var TELEGRAM_TZ_BOT_KEY:test-token --var TELEGRAM_WEBHOOK_SECRET:smoke-secret",
+    "dev:api:telegram-notoken": "wrangler dev --port 18896 --ip 127.0.0.1 --persist-to .wrangler/state-tg --var TELEGRAM_API_BASE:http://127.0.0.1:18798",
+    "db:migrate:tg": "wrangler d1 migrations apply kl-album --local --persist-to .wrangler/state-tg",
+    "db:seed:tg": "wrangler d1 execute kl-album --local --persist-to .wrangler/state-tg --file=migrations/seed.sql",
     "dev:album": "npm run dev -w @kl-album/album",
     "dev:web": "npm run dev -w @kl-album/web",
     "build": "npm run build -w @kl-album/album && npm run build -w @kl-album/web && node scripts/assemble-dist.mjs",
@@ -22,6 +26,7 @@
     "db:seed:remote": "wrangler --profile account-b d1 execute kl-album --remote --file=migrations/seed.sql",
     "smoke": "node scripts/smoke.mjs",
     "smoke:m2": "node scripts/smoke-m2.mjs",
+    "smoke:telegram": "node scripts/smoke-telegram.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "deploy": "npm run build && wrangler --profile account-b deploy",
     "hash-password": "node scripts/hash-password.mjs"
