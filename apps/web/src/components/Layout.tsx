@@ -96,7 +96,12 @@ function UserFooter({ onLogout }: { onLogout: () => void }) {
   const displayName = auth.user.name || auth.user.email;
   return (
     <div className="border-t border-white/10 p-3">
-      <div className="flex items-center gap-2.5 rounded-xl px-2 py-2">
+      <Link
+        to="/settings"
+        data-testid="user-footer-link"
+        title="账号设置（修改密码）"
+        className="flex items-center gap-2.5 rounded-xl px-2 py-2 transition hover:bg-white/5"
+      >
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-700 text-xs font-semibold text-zinc-100">
           {displayName.slice(0, 1).toUpperCase()}
         </div>
@@ -106,7 +111,8 @@ function UserFooter({ onLogout }: { onLogout: () => void }) {
             {ROLE_LABEL[auth.user.role]} · {auth.user.email}
           </p>
         </div>
-      </div>
+        <span className="shrink-0 text-xs text-zinc-500">账号设置 ›</span>
+      </Link>
       <button
         type="button"
         onClick={onLogout}

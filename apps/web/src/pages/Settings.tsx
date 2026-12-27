@@ -211,7 +211,7 @@ export function SettingsPage() {
 
         <TelegramSettingsCard />
 
-        <AccountSettingsCard accent="emerald" />
+        <AccountSettingsCard accent="emerald" allowEmailChange={false} />
       </div>
     </>
   );

@@ -26,7 +26,13 @@ function issueText(path: string | undefined, message: string | undefined): strin
   }
 }
 
-export function AccountSettingsCard({ accent = 'emerald' }: { accent?: 'emerald' | 'indigo' }) {
+export function AccountSettingsCard({
+  accent = 'emerald',
+  allowEmailChange = true,
+}: {
+  accent?: 'emerald' | 'indigo';
+  allowEmailChange?: boolean;
+}) {
   const { auth, updateUser } = useAuth();
   const toast = useToast();
   const [name, setName] = useState(auth?.user.name ?? '');
@@ -54,7 +60,7 @@ export function AccountSettingsCard({ accent = 'emerald' }: { accent?: 'emerald'
     const trimmedName = name.trim();
     const trimmedEmail = email.trim().toLowerCase();
     const nameChanged = trimmedName !== (auth.user.name ?? '');
-    const emailChanged = trimmedEmail !== auth.user.email;
+    const emailChanged = allowEmailChange && trimmedEmail !== auth.user.email;
 
     if (nameChanged) {
       if (!trimmedName) errors.name = '名称不能为空';
@@ -117,6 +123,10 @@ export function AccountSettingsCard({ accent = 'emerald' }: { accent?: 'emerald'
           setGeneralError('该邮箱已被使用，请换一个邮箱');
           return;
         }
+        if (err.code === 'email_locked') {
+          setGeneralError('商家账号的登录邮箱注册后不可修改');
+          return;
+        }
         if (err.code === 'invalid_request' && err.issues && err.issues.length > 0) {
           const next: Partial<Record<FieldKey, string>> = {};
           for (const issue of err.issues) {
@@ -144,7 +154,11 @@ export function AccountSettingsCard({ accent = 'emerald' }: { accent?: 'emerald'
         </span>
         <div>
           <h2 className="text-sm font-semibold text-zinc-900">账号设置</h2>
-          <p className="text-xs text-zinc-500">修改登录名称、邮箱或密码；修改密码需验证当前密码</p>
+          <p className="text-xs text-zinc-500">
+            {allowEmailChange
+              ? '修改登录名称、邮箱或密码；修改密码需验证当前密码'
+              : '修改登录名称或密码；修改密码需验证当前密码'}
+          </p>
         </div>
       </div>
 
@@ -188,8 +202,13 @@ export function AccountSettingsCard({ accent = 'emerald' }: { accent?: 'emerald'
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
-              className={inputClass}
+              readOnly={!allowEmailChange}
+              disabled={!allowEmailChange}
+              className={`${inputClass} ${allowEmailChange ? '' : 'cursor-not-allowed bg-zinc-50 text-zinc-500'}`}
             />
+            {!allowEmailChange ? (
+              <p className="mt-1 text-xs text-zinc-400">登录邮箱注册后不可修改</p>
+            ) : null}
             {fieldErrors.email ? <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p> : null}
           </div>
           <div>

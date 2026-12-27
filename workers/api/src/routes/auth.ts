@@ -151,6 +151,9 @@ authRoutes.patch('/account', authMiddleware, async (c) => {
     params.push(input.name);
   }
   if (input.email !== undefined && input.email !== existing.email.toLowerCase()) {
+    if (existing.role !== 'platform') {
+      return c.json({ error: 'email_locked' }, 403);
+    }
     const dup = await c.env.DB.prepare(
       'SELECT id FROM users WHERE lower(email) = lower(?) AND id != ?',
     )
