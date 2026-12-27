@@ -215,6 +215,33 @@ export function ShopPage() {
           </div>
         </div>
         <AlbumLinks slug={tenant.slug} />
+        <div className="mt-4 border-t border-zinc-100 pt-4">
+          <label
+            htmlFor="shop-gate-password"
+            className="mb-1.5 block text-sm font-medium text-zinc-700"
+          >
+            相册访问密码
+          </label>
+          <input
+            id="shop-gate-password"
+            data-testid="shop-gate-password"
+            type="text"
+            inputMode="numeric"
+            maxLength={4}
+            value={form.gate_password}
+            onChange={(e) => update('gate_password', e.target.value.replace(/\D/g, '').slice(0, 4))}
+            disabled={readOnly}
+            placeholder="1234"
+            className={`${mInput} ${errors.gate_password ? 'border-red-400' : ''}`}
+          />
+          {errors.gate_password ? (
+            <p className="mt-1.5 text-xs text-red-600">{errors.gate_password}</p>
+          ) : (
+            <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+              客人打开相册需输入 4 位数字密码才能查看；不能关闭，只能修改（默认 1234）。
+            </p>
+          )}
+        </div>
       </MobileCard>
 
       <MobileCard>
@@ -455,34 +482,6 @@ export function ShopPage() {
                   </p>
                 </div>
               ) : null}
-            </div>
-
-            <div>
-              <label
-                htmlFor="shop-gate-password"
-                className="mb-1.5 block text-sm font-medium text-zinc-700"
-              >
-                相册访问密码
-              </label>
-              <input
-                id="shop-gate-password"
-                data-testid="shop-gate-password"
-                type="text"
-                inputMode="numeric"
-                maxLength={4}
-                value={form.gate_password}
-                onChange={(e) => update('gate_password', e.target.value.replace(/\D/g, '').slice(0, 4))}
-                disabled={readOnly}
-                placeholder="1234"
-                className={`${mInput} ${errors.gate_password ? 'border-red-400' : ''}`}
-              />
-              {errors.gate_password ? (
-                <p className="mt-1.5 text-xs text-red-600">{errors.gate_password}</p>
-              ) : (
-                <p className="mt-1.5 text-xs leading-5 text-zinc-400">
-                  客人打开相册需输入 4 位数字密码才能查看；不能关闭，只能修改（默认 1234）。
-                </p>
-              )}
             </div>
 
             <div>
