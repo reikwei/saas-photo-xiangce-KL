@@ -101,7 +101,6 @@ export function PlanCards() {
             </span>
           ) : null}
           <h3 className="text-lg font-bold text-zinc-900">{plan.name}</h3>
-          <p className="mt-1 text-xs text-zinc-500">{plan.tagline}</p>
           <div className="mt-4 flex items-baseline gap-1.5">
             <span className="text-3xl font-bold tracking-tight text-zinc-900">{plan.month}</span>
           </div>

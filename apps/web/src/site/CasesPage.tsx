@@ -35,10 +35,7 @@ export function CasesPage() {
                   <span className="text-xs">{lang === 'zh' ? '标杆店截图位' : 'Reference shop screenshot'}</span>
                 </div>
                 <div className="p-4 sm:p-5">
-                  <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20">
-                    {t.cases.placeholderTitle}
-                  </span>
-                  <p className="mt-2.5 text-sm leading-6 text-zinc-700">{t.cases.quotePlaceholder}</p>
+                  <p className="text-sm leading-6 text-zinc-700">{t.cases.quotePlaceholder}</p>
                   <p className="mt-2 text-xs text-zinc-500">{t.cases.quoteAuthor}</p>
                 </div>
               </div>

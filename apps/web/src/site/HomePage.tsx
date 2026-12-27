@@ -118,11 +118,7 @@ export function HomePage() {
         <div className="pointer-events-none absolute -right-16 bottom-0 h-80 w-80 rounded-full bg-rose-500/20 blur-3xl" />
         <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1.15fr_0.85fr]">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-red-400/30 bg-red-400/10 px-3 py-1 text-xs font-medium text-red-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
-              {t.home.badge}
-            </span>
-            <h1 className="mt-5 text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
+            <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
               {t.home.heroTitle}
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-7 text-zinc-300 sm:text-base">{t.home.heroDesc}</p>
@@ -230,10 +226,7 @@ export function HomePage() {
                   <span className="text-xs">{lang === 'zh' ? '标杆店截图位' : 'Reference shop screenshot'}</span>
                 </div>
                 <div className="p-4 sm:p-5">
-                  <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20">
-                    {t.home.casesSubtitle}
-                  </span>
-                  <p className="mt-2.5 text-sm leading-6 text-zinc-700">{t.cases.quotePlaceholder}</p>
+                  <p className="text-sm leading-6 text-zinc-700">{t.cases.quotePlaceholder}</p>
                   <p className="mt-2 text-xs text-zinc-500">{t.cases.quoteAuthor}</p>
                 </div>
               </div>
