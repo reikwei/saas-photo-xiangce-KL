@@ -21,7 +21,6 @@ import { Spinner } from '../components/UI';
 const ROLE_OPTIONS: { value: 'owner' | 'frontdesk' | 'staff'; label: string }[] = [
   { value: 'owner', label: '店长' },
   { value: 'frontdesk', label: '前台' },
-  { value: 'staff', label: '技师' },
 ];
 
 const roleBadge: Record<string, string> = {
@@ -88,11 +87,11 @@ function TeamFormModal({
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = '请输入有效的邮箱地址';
       if (!name) nextErrors.name = '请填写姓名';
       if (form.password.length < 8) nextErrors.password = '密码至少 8 位';
-      else if (form.password.length > 200) nextErrors.password = '密码最多 200 位';
+      else if (form.password.length > 20) nextErrors.password = '密码最多 20 位';
     } else {
       if (!name) nextErrors.name = '请填写姓名';
       if (form.password && form.password.length < 8) nextErrors.password = '密码至少 8 位';
-      else if (form.password.length > 200) nextErrors.password = '密码最多 200 位';
+      else if (form.password.length > 20) nextErrors.password = '密码最多 20 位';
     }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
@@ -186,7 +185,7 @@ function TeamFormModal({
               autoComplete="off"
               value={form.email}
               onChange={(e) => update('email', e.target.value)}
-              placeholder="frontdesk@demo.kl"
+              placeholder="your@email.com"
               className={`${mInput} ${errors.email ? 'border-red-400' : ''}`}
             />
             {errors.email ? <p className="mt-1.5 text-xs text-red-600">{errors.email}</p> : null}
@@ -230,23 +229,26 @@ function TeamFormModal({
             id="team-password"
             type="password"
             autoComplete="new-password"
-            maxLength={200}
+            maxLength={20}
             value={form.password}
             onChange={(e) => update('password', e.target.value)}
-            placeholder={mode === 'create' ? '至少 8 位' : '输入新密码以重置'}
+            placeholder={mode === 'create' ? '8–20 位' : '输入新密码以重置'}
             className={`${mInput} ${errors.password ? 'border-red-400' : ''}`}
           />
           {errors.password ? (
             <p className="mt-1.5 text-xs text-red-600">{errors.password}</p>
           ) : (
-            <p className="mt-1.5 text-xs text-zinc-400">密码长度 8–200 位</p>
+            <p className="mt-1.5 text-xs text-zinc-400">密码长度 8–20 位</p>
           )}
         </div>
 
         <div>
           <p className="mb-1.5 text-sm font-medium text-zinc-700">角色</p>
           <div className="space-y-2">
-            {ROLE_OPTIONS.map((opt) => (
+            {(form.role === 'staff'
+              ? [...ROLE_OPTIONS, { value: 'staff' as const, label: '技师' }]
+              : ROLE_OPTIONS
+            ).map((opt) => (
               <label
                 key={opt.value}
                 className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 transition ${

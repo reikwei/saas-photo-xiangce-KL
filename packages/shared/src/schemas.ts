@@ -76,14 +76,14 @@ export const zoneUpdateSchema = zoneCreateSchema.partial();
 export const teamCreateSchema = z.object({
   email: emailSchema,
   name: z.string().trim().min(1).max(60),
-  password: z.string().min(8).max(200),
+  password: z.string().min(8).max(20),
   role: z.enum(['owner', 'frontdesk', 'staff']),
   staff_id: z.string().trim().min(1).max(64).nullable().optional(),
 });
 
 export const teamUpdateSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
-  password: z.string().min(8).max(200).optional(),
+  password: z.string().min(8).max(20).optional(),
   active: boolInt.optional(),
   role: z.enum(['owner', 'frontdesk', 'staff']).optional(),
   staff_id: z.string().trim().min(1).max(64).nullable().optional(),
