@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import type { AccountUpdateResponse } from '../types';
 import { AlertCircle, ShieldIcon } from './Icons';
 import { btnPrimary, Card, inputClass, Spinner } from './UI';
+import { mInput } from './MobileUI';
 
 type FieldKey = 'name' | 'email' | 'current_password' | 'new_password' | 'confirm_password';
 
@@ -29,9 +30,11 @@ function issueText(path: string | undefined, message: string | undefined): strin
 export function AccountSettingsCard({
   accent = 'emerald',
   allowEmailChange = true,
+  mobile = false,
 }: {
   accent?: 'emerald' | 'indigo';
   allowEmailChange?: boolean;
+  mobile?: boolean;
 }) {
   const { auth, updateUser } = useAuth();
   const toast = useToast();
@@ -46,12 +49,16 @@ export function AccountSettingsCard({
 
   if (!auth) return null;
 
-  const accentBtn =
-    accent === 'indigo'
+  const accentBtn = mobile
+    ? accent === 'indigo'
+      ? 'inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-base font-semibold text-white shadow-sm transition active:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50'
+      : 'inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white shadow-sm transition active:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
+    : accent === 'indigo'
       ? 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50'
       : btnPrimary;
   const accentIcon =
     accent === 'indigo' ? 'bg-indigo-50 text-indigo-600' : 'bg-emerald-50 text-emerald-600';
+  const fieldClass = mobile ? mInput : inputClass;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -147,18 +154,13 @@ export function AccountSettingsCard({
   };
 
   return (
-    <Card className="p-4 sm:p-5" data-testid="account-settings">
+    <Card className={mobile ? 'p-4' : 'p-4 sm:p-5'} data-testid="account-settings">
       <div className="flex items-center gap-2">
         <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${accentIcon}`}>
           <ShieldIcon className="h-4 w-4" />
         </span>
         <div>
           <h2 className="text-sm font-semibold text-zinc-900">账号设置</h2>
-          <p className="text-xs text-zinc-500">
-            {allowEmailChange
-              ? '修改登录名称、邮箱或密码；修改密码需验证当前密码'
-              : '修改登录名称或密码；修改密码需验证当前密码'}
-          </p>
         </div>
       </div>
 
@@ -174,7 +176,7 @@ export function AccountSettingsCard({
           </div>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className={`grid gap-4 ${mobile ? '' : 'sm:grid-cols-2'}`}>
           <div>
             <label htmlFor="account-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
               名称
@@ -187,7 +189,7 @@ export function AccountSettingsCard({
               onChange={(e) => setName(e.target.value)}
               maxLength={40}
               autoComplete="name"
-              className={inputClass}
+              className={fieldClass}
             />
             {fieldErrors.name ? <p className="mt-1 text-xs text-red-600">{fieldErrors.name}</p> : null}
           </div>
@@ -204,7 +206,7 @@ export function AccountSettingsCard({
               autoComplete="email"
               readOnly={!allowEmailChange}
               disabled={!allowEmailChange}
-              className={`${inputClass} ${allowEmailChange ? '' : 'cursor-not-allowed bg-zinc-50 text-zinc-500'}`}
+              className={`${fieldClass} ${allowEmailChange ? '' : 'cursor-not-allowed bg-zinc-50 text-zinc-500'}`}
             />
             {!allowEmailChange ? (
               <p className="mt-1 text-xs text-zinc-400">登录邮箱注册后不可修改</p>
@@ -226,7 +228,7 @@ export function AccountSettingsCard({
               onChange={(e) => setCurrentPassword(e.target.value)}
               autoComplete="current-password"
               placeholder="修改任何资料都需验证当前密码"
-              className={inputClass}
+              className={fieldClass}
             />
             {fieldErrors.current_password ? (
               <p className="mt-1 text-xs text-red-600">{fieldErrors.current_password}</p>
@@ -247,7 +249,7 @@ export function AccountSettingsCard({
               onChange={(e) => setNewPassword(e.target.value)}
               autoComplete="new-password"
               placeholder="至少 8 位，含字母和数字"
-              className={inputClass}
+              className={fieldClass}
             />
             {fieldErrors.new_password ? (
               <p className="mt-1 text-xs text-red-600">{fieldErrors.new_password}</p>
@@ -268,7 +270,7 @@ export function AccountSettingsCard({
               onChange={(e) => setConfirmPassword(e.target.value)}
               autoComplete="new-password"
               placeholder="再次输入新密码"
-              className={inputClass}
+              className={fieldClass}
             />
             {fieldErrors.confirm_password ? (
               <p className="mt-1 text-xs text-red-600">{fieldErrors.confirm_password}</p>
@@ -276,7 +278,7 @@ export function AccountSettingsCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-end">
+        <div className={`flex items-center ${mobile ? '' : 'justify-end'}`}>
           <button
             type="submit"
             data-testid="account-submit"

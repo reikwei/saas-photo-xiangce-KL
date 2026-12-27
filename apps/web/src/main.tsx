@@ -40,7 +40,7 @@ function detectBasename(website: boolean): string {
 const website = detectWebsiteMode();
 const basename = detectBasename(website);
 // 官网在 JS 挂载前先用官网标题，避免加载瞬间闪「相册后台 · 商家管理」
-if (website) document.title = '今日在岗相册 · KL Album';
+if (website) document.title = '今日在岗相册 · 樱花相册';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

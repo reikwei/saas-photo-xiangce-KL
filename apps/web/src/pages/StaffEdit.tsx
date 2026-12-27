@@ -10,6 +10,8 @@ import {
   MAX_VIDEO_SECONDS,
   VIDEO_TYPES,
 } from '../lib/media';
+import { effectiveStatus, remainingMinutes } from '../lib/format';
+import { useNow } from '../lib/hooks';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { useToast } from '../context/ToastContext';
@@ -21,26 +23,29 @@ import type {
   MediaItem,
 } from '../types';
 import { Modal } from '../components/Modal';
+import { StatusBadge } from '../components/StatusBadge';
 import {
+  AlertCircle,
   AlertTriangleIcon,
+  CameraIcon,
   ImageIcon,
   PlusIcon,
   TrashIcon,
-  UploadIcon,
   VideoIcon,
 } from '../components/Icons';
 import {
-  btnPrimary,
-  btnSecondary,
-  Card,
-  EmptyState,
-  ErrorBlock,
-  inputClass,
-  LoadingBlock,
-  PageHeader,
-  ProgressBar,
-  Spinner,
-} from '../components/UI';
+  FixedActionBar,
+  mBtnPrimary,
+  mInput,
+  mTextarea,
+  MobileCard,
+  MobileEmpty,
+  MobileError,
+  MobileSwitch,
+  PageSkeleton,
+  ReadOnlyNotice,
+} from '../components/MobileUI';
+import { ProgressBar, Spinner } from '../components/UI';
 
 interface StaffForm {
   code: string;
@@ -82,6 +87,8 @@ export function StaffEditPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  useNow(15000);
+  const now = Date.now();
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -94,6 +101,7 @@ export function StaffEditPage() {
   const [saving, setSaving] = useState(false);
 
   const [uploading, setUploading] = useState<{ name: string; stage: 'compressing' | 'uploading' } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<MediaItem | null>(null);
@@ -220,10 +228,13 @@ export function StaffEditPage() {
       fd.append('type', kind);
       const res = await api.upload<{ media: MediaItem }>(`/api/app/staff/${staff.id}/media`, fd);
       setStaff((prev) => (prev ? { ...prev, media: [...prev.media, res.media] } : prev));
+      setUploadError(null);
       toast.success(`已上传 ${displayName}`);
       return true;
     } catch (err) {
-      toast.error(`${displayName}：${errorMessage(err)}`);
+      const msg = `${displayName}：${errorMessage(err)}`;
+      setUploadError(msg);
+      toast.error(msg);
       return false;
     } finally {
       setUploading(null);
@@ -234,6 +245,7 @@ export function StaffEditPage() {
     if (!staff || readOnly) return;
     const files = Array.from(fileList);
     if (files.length === 0) return;
+    setUploadError(null);
 
     let imgCount = staff.media.filter((m) => m.type === 'image').length;
     let vidCount = staff.media.filter((m) => m.type === 'video').length;
@@ -242,13 +254,17 @@ export function StaffEditPage() {
       const isImage = IMAGE_TYPES.includes(file.type);
       const isVideo = VIDEO_TYPES.includes(file.type);
       if (!isImage && !isVideo) {
-        toast.error(`${file.name}：不支持的格式（图片 JPG/PNG/WebP，视频 MP4/WebM/MOV）`);
+        const msg = `${file.name}：不支持的格式（图片 JPG/PNG/WebP，视频 MP4/WebM/MOV）`;
+        setUploadError(msg);
+        toast.error(msg);
         continue;
       }
 
       if (isImage) {
         if (imgCount >= photoMax) {
-          toast.error(`照片配额已满（${imgCount}/${photoMax}），请先删除部分照片`);
+          const msg = `照片配额已满（${imgCount}/${photoMax}），请先删除部分照片`;
+          setUploadError(msg);
+          toast.error(msg);
           continue;
         }
         let toUpload = file;
@@ -258,7 +274,9 @@ export function StaffEditPage() {
             toUpload = await compressImage(file);
           } catch {
             setUploading(null);
-            toast.error(`${file.name}：图片压缩失败，请换一张图片`);
+            const msg = `${file.name}：图片压缩失败，请换一张图片`;
+            setUploadError(msg);
+            toast.error(msg);
             continue;
           }
           setUploading(null);
@@ -267,20 +285,25 @@ export function StaffEditPage() {
         if (ok) imgCount++;
       } else {
         if (vidCount >= videoMax) {
-          toast.error(
+          const msg =
             videoMax === 0
               ? '当前套餐不支持上传视频'
-              : `视频配额已满（${vidCount}/${videoMax}），请先删除部分视频`,
-          );
+              : `视频配额已满（${vidCount}/${videoMax}），请先删除部分视频`;
+          setUploadError(msg);
+          toast.error(msg);
           continue;
         }
         if (file.size > MAX_VIDEO_BYTES) {
-          toast.error(`${file.name}：视频超过 20MB，请压缩后再上传`);
+          const msg = `${file.name}：视频超过 20MB，请压缩后再上传`;
+          setUploadError(msg);
+          toast.error(msg);
           continue;
         }
         const duration = await getVideoDuration(file);
         if (duration !== null && duration > MAX_VIDEO_SECONDS + 0.25) {
-          toast.error(`${file.name}：视频时长 ${Math.round(duration)} 秒，超过 ${MAX_VIDEO_SECONDS} 秒限制`);
+          const msg = `${file.name}：视频时长 ${Math.round(duration)} 秒，超过 ${MAX_VIDEO_SECONDS} 秒限制`;
+          setUploadError(msg);
+          toast.error(msg);
           continue;
         }
         const ok = await uploadOne(file, 'video', file.name);
@@ -329,79 +352,73 @@ export function StaffEditPage() {
   };
 
   if (loading) {
-    return (
-      <>
-        <PageHeader title={isNew ? '新增技师' : '编辑技师'} />
-        <LoadingBlock label="正在加载技师资料…" />
-      </>
-    );
+    return <PageSkeleton cards={2} />;
   }
 
   if (loadError) {
-    return (
-      <>
-        <PageHeader title={isNew ? '新增技师' : '编辑技师'} />
-        <ErrorBlock message={loadError} onRetry={() => void load()} />
-      </>
-    );
+    return <MobileError message={loadError} onRetry={() => void load()} />;
   }
 
   if (!isNew && notFound) {
     return (
-      <>
-        <PageHeader title="编辑技师" />
-        <EmptyState
-          title="技师不存在"
-          description="该技师可能已被删除，或不属于当前店铺。"
-          action={
-            <Link to="/staff" className={btnPrimary}>
-              返回技师列表
-            </Link>
-          }
-        />
-      </>
-    );
-  }
-
-  const title = isNew ? '新增技师' : `编辑技师 · ${staff?.name?.trim() || staff?.code || ''}`;
-  const photoFull = photoCount >= photoMax;
-  const videoFull = videoCount >= videoMax;
-
-  return (
-    <>
-      <PageHeader
-        title={title}
-        description={isNew ? '填写基本信息，保存后即可上传照片和视频' : '修改技师资料，管理照片与视频'}
-        actions={
-          <Link to="/staff" className={btnSecondary}>
-            返回列表
+      <MobileEmpty
+        title="技师不存在"
+        description="该技师可能已被删除，或不属于当前店铺。"
+        action={
+          <Link to="/staff" className={mBtnPrimary}>
+            返回技师列表
           </Link>
         }
       />
+    );
+  }
 
+  const photoFull = photoCount >= photoMax;
+  const videoFull = videoCount >= videoMax;
+  const staffStatus = staff ? effectiveStatus(staff, now) : null;
+  const staffRemaining =
+    staff && staffStatus === 'busy' ? remainingMinutes(staff.end_time, now) : null;
+
+  return (
+    <div className="space-y-3 pb-24">
       {readOnly ? (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <AlertTriangleIcon className="h-4.5 w-4.5 shrink-0 text-red-600" />
-          只读模式：店铺已停用或到期，无法保存修改或上传媒体。
-        </div>
+        <ReadOnlyNotice>只读模式：店铺已停用或到期，无法保存修改或上传媒体。</ReadOnlyNotice>
       ) : null}
 
       {!isNew && staff && staff.active !== 1 ? (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertTriangleIcon className="h-4.5 w-4.5 shrink-0 text-amber-600" />
-          该技师已下架，重新勾选「上架显示」并保存后才会出现在公开相册中。
+        <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs leading-5 text-amber-900">
+          <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          该技师已下架，打开「上架显示」并保存后才会出现在公开相册中。
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} noValidate>
-        <Card className="p-4 sm:p-5">
-          <h2 className="text-sm font-semibold text-zinc-900">基本信息</h2>
+      {!isNew && staff ? (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white px-3.5 py-3 shadow-sm">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-600">
+              {staff.code}
+            </span>
+            <span className="truncate text-[15px] font-semibold text-zinc-900">
+              {staff.name?.trim() || '未命名'}
+            </span>
+          </div>
+          {staffStatus ? (
+            <StatusBadge status={staffStatus} remaining={staffRemaining} size="sm" />
+          ) : null}
+        </div>
+      ) : null}
+
+      <form id="staff-form" onSubmit={handleSubmit} noValidate className="space-y-3">
+        <MobileCard className="p-4">
+          <h2 className="text-[15px] font-semibold text-zinc-900">基本信息</h2>
           {formError ? (
-            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {formError}
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{formError}</span>
             </div>
           ) : null}
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+
+          <div className="mt-4 space-y-4">
             <div>
               <label htmlFor="staff-code" className="mb-1.5 block text-sm font-medium text-zinc-700">
                 编号 <span className="text-red-500">*</span>
@@ -414,7 +431,7 @@ export function StaffEditPage() {
                 onChange={(e) => updateField('code', e.target.value)}
                 placeholder="例如 A04"
                 disabled={readOnly}
-                className={`${inputClass} ${fieldErrors.code ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20' : ''}`}
+                className={`${mInput} ${fieldErrors.code ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20' : ''}`}
               />
               {fieldErrors.code ? (
                 <p className="mt-1.5 text-xs text-red-600">{fieldErrors.code}</p>
@@ -435,54 +452,56 @@ export function StaffEditPage() {
                 onChange={(e) => updateField('name', e.target.value)}
                 placeholder="例如 林小雨"
                 disabled={readOnly}
-                className={inputClass}
+                className={mInput}
               />
             </div>
 
-            <div>
-              <label htmlFor="staff-zone" className="mb-1.5 block text-sm font-medium text-zinc-700">
-                分区
-              </label>
-              <select
-                id="staff-zone"
-                value={form.zone_id}
-                onChange={(e) => updateField('zone_id', e.target.value)}
-                disabled={readOnly}
-                className={inputClass}
-              >
-                <option value="">未分区</option>
-                {zones.map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.name}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="staff-zone" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  分区
+                </label>
+                <select
+                  id="staff-zone"
+                  value={form.zone_id}
+                  onChange={(e) => updateField('zone_id', e.target.value)}
+                  disabled={readOnly}
+                  className={mInput}
+                >
+                  <option value="">未分区</option>
+                  {zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="staff-sort" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  排序
+                </label>
+                <input
+                  id="staff-sort"
+                  type="number"
+                  min={0}
+                  max={100000}
+                  inputMode="numeric"
+                  value={form.sort}
+                  onChange={(e) => updateField('sort', e.target.value)}
+                  placeholder={isNew ? '自动末尾' : '越小越前'}
+                  disabled={readOnly}
+                  className={`${mInput} ${fieldErrors.sort ? 'border-red-400' : ''}`}
+                />
+              </div>
             </div>
+            {fieldErrors.sort ? (
+              <p className="-mt-2 text-xs text-red-600">{fieldErrors.sort}</p>
+            ) : (
+              <p className="-mt-2 text-xs text-zinc-400">排序数字越小越靠前，也可在列表页上下移动</p>
+            )}
 
             <div>
-              <label htmlFor="staff-sort" className="mb-1.5 block text-sm font-medium text-zinc-700">
-                排序
-              </label>
-              <input
-                id="staff-sort"
-                type="number"
-                min={0}
-                max={100000}
-                inputMode="numeric"
-                value={form.sort}
-                onChange={(e) => updateField('sort', e.target.value)}
-                placeholder={isNew ? '留空自动排在末尾' : '数字越小越靠前'}
-                disabled={readOnly}
-                className={`${inputClass} ${fieldErrors.sort ? 'border-red-400' : ''}`}
-              />
-              {fieldErrors.sort ? (
-                <p className="mt-1.5 text-xs text-red-600">{fieldErrors.sort}</p>
-              ) : (
-                <p className="mt-1.5 text-xs text-zinc-400">数字越小越靠前，也可在列表页上下移动</p>
-              )}
-            </div>
-
-            <div className="sm:col-span-2">
               <label htmlFor="staff-bio" className="mb-1.5 block text-sm font-medium text-zinc-700">
                 简介
               </label>
@@ -494,80 +513,67 @@ export function StaffEditPage() {
                 onChange={(e) => updateField('bio', e.target.value)}
                 placeholder="介绍技师的手法、擅长项目与服务特色（最多 1000 字）"
                 disabled={readOnly}
-                className={`${inputClass} resize-y`}
+                className={mTextarea}
               />
-              <p className="mt-1.5 text-right text-xs text-zinc-400">{form.bio.length} / 1000</p>
+              <p className="mt-1 text-right text-xs text-zinc-400">{form.bio.length} / 1000</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 sm:col-span-2">
-              <label className="inline-flex items-center gap-2 text-sm text-zinc-700">
-                <input
-                  type="checkbox"
+            <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2">
+                <p className="text-sm font-medium text-zinc-800">可外出 / 上门服务</p>
+                <MobileSwitch
                   checked={form.outcall}
-                  onChange={(e) => updateField('outcall', e.target.checked)}
+                  onChange={(next) => updateField('outcall', next)}
                   disabled={readOnly}
-                  className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                  label="可外出 / 上门服务"
                 />
-                可外出 / 上门服务
-              </label>
-              <label className="inline-flex items-center gap-2 text-sm text-zinc-700">
-                <input
-                  type="checkbox"
+              </div>
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2">
+                <p className="text-sm font-medium text-zinc-800">上架显示</p>
+                <MobileSwitch
                   checked={form.active}
-                  onChange={(e) => updateField('active', e.target.checked)}
+                  onChange={(next) => updateField('active', next)}
                   disabled={readOnly}
-                  className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                  label="上架显示"
                 />
-                上架显示（取消勾选等于下架）
-              </label>
+              </div>
             </div>
           </div>
+        </MobileCard>
 
-          <div className="mt-5 flex items-center justify-end gap-2 border-t border-zinc-100 pt-4">
-            <Link to="/staff" className={btnSecondary}>
-              取消
-            </Link>
-            <button
-              type="submit"
-              disabled={saving || readOnly}
-              title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
-              data-testid="staff-save-btn"
-              className={btnPrimary}
-            >
-              {saving ? <Spinner className="h-4 w-4" /> : null}
-              {saving ? '保存中…' : isNew ? '保存并继续上传媒体' : '保存修改'}
-            </button>
-          </div>
-        </Card>
+        <FixedActionBar>
+          <button
+            type="submit"
+            disabled={saving || readOnly}
+            title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
+            data-testid="staff-save-btn"
+            className={mBtnPrimary}
+          >
+            {saving ? <Spinner className="h-4 w-4" /> : null}
+            {saving ? '保存中…' : isNew ? '保存并继续上传' : '保存修改'}
+          </button>
+        </FixedActionBar>
       </form>
 
       {isNew ? (
-        <Card className="mt-5 flex flex-col items-center gap-2 px-6 py-10 text-center">
+        <MobileCard className="flex flex-col items-center gap-2 px-5 py-8 text-center">
           <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-            <UploadIcon className="h-5 w-5" />
+            <CameraIcon className="h-5 w-5" />
           </div>
           <p className="text-sm font-medium text-zinc-800">保存后即可上传照片和视频</p>
-          <p className="max-w-md text-xs leading-5 text-zinc-500">
-            图片支持 JPG / PNG / WebP（≤ 5MB，大图会自动压缩）；视频支持 MP4 / WebM / MOV（≤ 20MB 且不超过 30 秒）。
-          </p>
-        </Card>
+        </MobileCard>
       ) : staff ? (
-        <Card className="mt-5 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-zinc-900">照片与视频</h2>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                图片 ≤ 5MB（超过会自动压缩），视频 ≤ 20MB 且 ≤ 30 秒
-              </p>
-            </div>
+        <MobileCard className="p-4">
+          <div>
+            <h2 className="text-[15px] font-semibold text-zinc-900">照片与视频</h2>
           </div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-2 gap-2">
             <div className="rounded-xl bg-zinc-50 p-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
                   <ImageIcon className="h-3.5 w-3.5" />
-                  照片配额
+                  照片
                 </span>
                 <span className="tabular-nums text-zinc-500">
                   <strong className={photoFull ? 'text-red-600' : 'text-zinc-900'}>{photoCount}</strong> / {photoMax}
@@ -584,7 +590,7 @@ export function StaffEditPage() {
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-1.5 font-medium text-zinc-700">
                   <VideoIcon className="h-3.5 w-3.5" />
-                  视频配额
+                  视频
                 </span>
                 <span className="tabular-nums text-zinc-500">
                   <strong className={videoFull ? 'text-red-600' : 'text-zinc-900'}>{videoCount}</strong> / {videoMax}
@@ -597,10 +603,21 @@ export function StaffEditPage() {
                 className="mt-2"
               />
               {videoMax === 0 ? (
-                <p className="mt-1.5 text-[11px] text-zinc-400">当前套餐不支持视频</p>
+                <p className="mt-1.5 text-[10px] text-zinc-400">当前套餐不支持视频</p>
               ) : null}
             </div>
           </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,video/*"
+            multiple
+            className="hidden"
+            data-testid="media-input"
+            onChange={onFileChange}
+            disabled={readOnly || uploading !== null}
+          />
 
           <div
             onDragOver={(e) => {
@@ -621,59 +638,58 @@ export function StaffEditPage() {
                 fileInputRef.current?.click();
               }
             }}
-            className={`mt-4 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition ${
+            className={`mt-3 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-6 text-center transition ${
               readOnly
                 ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 opacity-60'
                 : uploading
-                  ? 'cursor-wait border-emerald-300 bg-emerald-50/50'
+                  ? 'cursor-wait border-emerald-300 bg-emerald-50/60'
                   : dragOver
                     ? 'border-emerald-500 bg-emerald-50'
-                    : 'cursor-pointer border-zinc-300 bg-zinc-50/50 hover:border-emerald-400 hover:bg-emerald-50/40'
+                    : 'cursor-pointer border-emerald-300 bg-emerald-50/40 active:bg-emerald-50'
             }`}
           >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-              multiple
-              className="hidden"
-              data-testid="media-input"
-              onChange={onFileChange}
-              disabled={readOnly || uploading !== null}
-            />
             {uploading ? (
               <>
                 <Spinner className="h-6 w-6 text-emerald-600" />
-                <p className="text-sm font-medium text-zinc-800">
+                <p className="text-sm font-semibold text-zinc-800">
                   {uploading.stage === 'compressing' ? '正在压缩图片…' : '正在上传…'}
                 </p>
                 <p className="max-w-full truncate text-xs text-zinc-500">{uploading.name}</p>
               </>
             ) : (
               <>
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-emerald-600 shadow-sm">
-                  <UploadIcon className="h-5 w-5" />
-                </div>
-                <p className="text-sm font-medium text-zinc-800">
-                  {readOnly ? '只读模式下无法上传' : '点击选择文件，或拖拽图片 / 视频到此处'}
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-emerald-600 shadow-sm">
+                  <CameraIcon className="h-5 w-5" />
+                </span>
+                <p className="text-sm font-semibold text-zinc-800">
+                  {readOnly ? '只读模式下无法上传' : '拍照或从相册选择'}
                 </p>
-                <p className="text-xs text-zinc-500">
-                  支持多选 · 图片 JPG/PNG/WebP ≤ 5MB · 视频 MP4/WebM/MOV ≤ 20MB 且 ≤ 30 秒
-                </p>
+                <p className="text-xs text-zinc-500">支持多选 · 图片 JPG/PNG/WebP · 视频 MP4/WebM/MOV</p>
               </>
             )}
           </div>
 
+          {uploadError ? (
+            <div
+              role="alert"
+              data-testid="upload-error"
+              className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs leading-5 text-red-700"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 break-words">{uploadError}</span>
+            </div>
+          ) : null}
+
           {staff.media.length === 0 ? (
-            <div className="mt-4">
-              <EmptyState
+            <div className="mt-3">
+              <MobileEmpty
                 icon={<ImageIcon className="h-9 w-9" />}
                 title="还没有照片或视频"
                 description="上传后顾客就能在相册中看到这位技师的照片与视频。"
               />
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="mt-3 grid grid-cols-3 gap-2">
               {staff.media.map((m) => (
                 <div
                   key={m.id}
@@ -687,7 +703,7 @@ export function StaffEditPage() {
                       alt="技师照片"
                       loading="lazy"
                       onClick={() => setLightbox(m)}
-                      className="h-full w-full cursor-zoom-in object-cover transition duration-200 group-hover:scale-[1.02]"
+                      className="h-full w-full cursor-zoom-in object-cover"
                     />
                   ) : (
                     <video
@@ -711,12 +727,12 @@ export function StaffEditPage() {
                     title={readOnly ? '只读模式：店铺已停用或到期' : '删除'}
                     aria-label="删除媒体"
                     data-testid="media-delete"
-                    className="absolute right-1.5 top-1.5 rounded-full bg-zinc-900/70 p-1.5 text-white opacity-100 backdrop-blur transition hover:bg-red-600 focus:opacity-100 disabled:opacity-40 sm:opacity-0 sm:group-hover:opacity-100"
+                    className="absolute right-1.5 top-1.5 flex h-10 w-10 items-center justify-center rounded-full bg-zinc-900/65 text-white backdrop-blur transition active:bg-red-600 disabled:opacity-40"
                   >
                     {deletingId === m.id ? (
-                      <Spinner className="h-3.5 w-3.5" />
+                      <Spinner className="h-4 w-4" />
                     ) : (
-                      <TrashIcon className="h-3.5 w-3.5" />
+                      <TrashIcon className="h-4 w-4" />
                     )}
                   </button>
                 </div>
@@ -726,7 +742,7 @@ export function StaffEditPage() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading !== null}
-                  className="flex aspect-[4/5] flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 text-zinc-400 transition hover:border-emerald-400 hover:bg-emerald-50/40 hover:text-emerald-600 disabled:opacity-50"
+                  className="flex aspect-[4/5] flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 text-zinc-400 transition active:border-emerald-400 active:bg-emerald-50/40 active:text-emerald-600 disabled:opacity-50"
                 >
                   <PlusIcon className="h-6 w-6" />
                   <span className="text-xs font-medium">继续添加</span>
@@ -734,21 +750,16 @@ export function StaffEditPage() {
               ) : null}
             </div>
           )}
-        </Card>
+        </MobileCard>
       ) : null}
 
-      <Modal
-        open={lightbox !== null}
-        onClose={() => setLightbox(null)}
-        title="媒体预览"
-        size="lg"
-      >
+      <Modal open={lightbox !== null} onClose={() => setLightbox(null)} title="媒体预览" size="lg">
         {lightbox ? (
           lightbox.type === 'image' ? (
             <img
               src={lightbox.url}
               alt="技师照片预览"
-              className="mx-auto max-h-[70vh] w-auto rounded-xl object-contain"
+              className="mx-auto max-h-[70dvh] w-auto rounded-xl object-contain"
             />
           ) : (
             <video
@@ -756,11 +767,11 @@ export function StaffEditPage() {
               controls
               autoPlay
               playsInline
-              className="mx-auto max-h-[70vh] w-full rounded-xl bg-black"
+              className="mx-auto max-h-[70dvh] w-full rounded-xl bg-black"
             />
           )
         ) : null}
       </Modal>
-    </>
+    </div>
   );
 }

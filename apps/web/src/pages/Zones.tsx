@@ -4,19 +4,22 @@ import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { useToast } from '../context/ToastContext';
 import type { AppZoneItem, AppZoneListResponse } from '../types';
+import { Modal } from '../components/Modal';
 import { EditIcon, PlusIcon, TrashIcon, ZonesIcon } from '../components/Icons';
 import {
-  btnPrimary,
-  btnSecondary,
-  Card,
-  EmptyState,
-  ErrorBlock,
-  inputClass,
-  LoadingBlock,
-  PageHeader,
-  ProgressBar,
-  Spinner,
-} from '../components/UI';
+  FixedActionBar,
+  mBtnPrimary,
+  mBtnSecondary,
+  mInput,
+  MobileCard,
+  MobileEmpty,
+  MobileError,
+  PageSkeleton,
+  ReadOnlyNotice,
+} from '../components/MobileUI';
+import { ProgressBar, Spinner } from '../components/UI';
+
+type SheetState = { mode: 'add' } | { mode: 'edit'; zone: AppZoneItem } | null;
 
 export function ZonesPage() {
   const { readOnly } = useAuth();
@@ -25,11 +28,9 @@ export function ZonesPage() {
   const [data, setData] = useState<AppZoneListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [newName, setNewName] = useState('');
-  const [adding, setAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const [name, setName] = useState('');
+  const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const load = useCallback(async (silent = false) => {
@@ -49,61 +50,54 @@ export function ZonesPage() {
     void load();
   }, [load]);
 
-  const handleAdd = async (e: FormEvent) => {
+  const openAdd = () => {
+    if (readOnly) return;
+    setName('');
+    setSheet({ mode: 'add' });
+  };
+
+  const openEdit = (zone: AppZoneItem) => {
+    if (readOnly) return;
+    setName(zone.name);
+    setSheet({ mode: 'edit', zone });
+  };
+
+  const closeSheet = () => {
+    if (saving) return;
+    setSheet(null);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (adding || readOnly) return;
-    const name = newName.trim();
-    if (!name) {
-      toast.error('请输入分区名称');
+    if (!sheet || saving || readOnly) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      toast.error(sheet.mode === 'add' ? '请输入分区名称' : '分区名称不能为空');
       return;
     }
-    if (name.length > 30) {
+    if (trimmed.length > 30) {
       toast.error('分区名称最多 30 个字符');
       return;
     }
-    setAdding(true);
+    if (sheet.mode === 'edit' && trimmed === sheet.zone.name) {
+      setSheet(null);
+      return;
+    }
+    setSaving(true);
     try {
-      const res = await api.post<{ zone: AppZoneItem }>('/api/app/zones', { name });
-      setNewName('');
-      toast.success(`已新增分区「${res.zone.name}」`);
+      if (sheet.mode === 'add') {
+        const res = await api.post<{ zone: AppZoneItem }>('/api/app/zones', { name: trimmed });
+        toast.success(`已新增分区「${res.zone.name}」`);
+      } else {
+        await api.patch(`/api/app/zones/${sheet.zone.id}`, { name: trimmed });
+        toast.success(`已改名为「${trimmed}」`);
+      }
+      setSheet(null);
       await load(true);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
-      setAdding(false);
-    }
-  };
-
-  const startEdit = (zone: AppZoneItem) => {
-    setEditingId(zone.id);
-    setEditName(zone.name);
-  };
-
-  const handleSaveEdit = async (zone: AppZoneItem) => {
-    if (savingEdit || readOnly) return;
-    const name = editName.trim();
-    if (!name) {
-      toast.error('分区名称不能为空');
-      return;
-    }
-    if (name.length > 30) {
-      toast.error('分区名称最多 30 个字符');
-      return;
-    }
-    if (name === zone.name) {
-      setEditingId(null);
-      return;
-    }
-    setSavingEdit(true);
-    try {
-      await api.patch(`/api/app/zones/${zone.id}`, { name });
-      setEditingId(null);
-      toast.success(`已改名为「${name}」`);
-      await load(true);
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setSavingEdit(false);
+      setSaving(false);
     }
   };
 
@@ -131,21 +125,11 @@ export function ZonesPage() {
   };
 
   if (loading && !data) {
-    return (
-      <>
-        <PageHeader title="分区管理" description="按区域给技师分组，相册顶部会显示分区筛选" />
-        <LoadingBlock label="正在加载分区…" />
-      </>
-    );
+    return <PageSkeleton cards={3} />;
   }
 
   if (error && !data) {
-    return (
-      <>
-        <PageHeader title="分区管理" description="按区域给技师分组，相册顶部会显示分区筛选" />
-        <ErrorBlock message={error} onRetry={() => void load()} />
-      </>
-    );
+    return <MobileError message={error} onRetry={() => void load()} />;
   }
 
   if (!data) return null;
@@ -155,14 +139,13 @@ export function ZonesPage() {
   const quotaFull = !unlimited && quota.zone_count >= quota.zone_max;
 
   return (
-    <>
-      <PageHeader
-        title="分区管理"
-        description="按区域给技师分组，相册顶部会显示分区筛选"
-      />
+    <div className="space-y-3 pb-24">
+      {readOnly ? (
+        <ReadOnlyNotice>只读模式：店铺已停用或到期，无法修改分区。</ReadOnlyNotice>
+      ) : null}
 
-      <Card className="mb-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <MobileCard className="p-3.5">
+        <div className="flex items-center justify-between gap-2 text-sm">
           <span className="font-medium text-zinc-700">分区配额</span>
           <span className="tabular-nums text-zinc-500">
             <strong className={quotaFull ? 'text-red-600' : 'text-zinc-900'}>{quota.zone_count}</strong> /{' '}
@@ -180,139 +163,125 @@ export function ZonesPage() {
         {quotaFull ? (
           <p className="mt-2 text-xs text-red-600">分区数量已达当前套餐上限，请删除部分分区或升级套餐。</p>
         ) : null}
-      </Card>
-
-      <Card className="mb-4 p-4">
-        <form onSubmit={handleAdd} className="flex flex-col gap-2 sm:flex-row">
-          <input
-            type="text"
-            maxLength={30}
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="新分区名称，例如 B区"
-            disabled={readOnly || quotaFull}
-            className={inputClass}
-            data-testid="zone-add-input"
-            aria-label="新分区名称"
-          />
-          <button
-            type="submit"
-            disabled={readOnly || adding || quotaFull || !newName.trim()}
-            title={readOnly ? '只读模式：店铺已停用或到期' : quotaFull ? '分区数量已达上限' : undefined}
-            data-testid="zone-add-btn"
-            className={`${btnPrimary} shrink-0`}
-          >
-            {adding ? <Spinner className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
-            添加分区
-          </button>
-        </form>
-        <p className="mt-2 text-xs text-zinc-400">分区名称最多 30 个字符；删除分区后，该分区技师会变为未分区。</p>
-      </Card>
+      </MobileCard>
 
       {items.length === 0 ? (
-        <EmptyState
+        <MobileEmpty
           icon={<ZonesIcon className="h-10 w-10" />}
           title="还没有分区"
           description="添加第一个分区（例如 A区），方便顾客在相册中按区域筛选技师。"
         />
       ) : (
-        <Card>
-          <ul className="divide-y divide-zinc-100">
-            {items.map((zone) => {
-              const isEditing = editingId === zone.id;
-              const rowBusy = deletingId === zone.id;
-              return (
-                <li
-                  key={zone.id}
-                  data-testid="zone-row"
-                  data-zone-id={zone.id}
-                  className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  {isEditing ? (
-                    <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-                      <input
-                        type="text"
-                        maxLength={30}
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        disabled={savingEdit}
-                        autoFocus
-                        className={`${inputClass} sm:max-w-xs`}
-                        data-testid="zone-edit-input"
-                        aria-label="分区名称"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void handleSaveEdit(zone);
-                          } else if (e.key === 'Escape') {
-                            setEditingId(null);
-                          }
-                        }}
-                      />
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveEdit(zone)}
-                          disabled={savingEdit || !editName.trim()}
-                          data-testid="zone-save-btn"
-                          className={btnPrimary}
-                        >
-                          {savingEdit ? <Spinner className="h-4 w-4" /> : null}
-                          保存
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          disabled={savingEdit}
-                          className={btnSecondary}
-                        >
-                          取消
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                          <ZonesIcon className="h-4.5 w-4.5" />
-                        </span>
-                        <div>
-                          <p className="text-sm font-semibold text-zinc-900">{zone.name}</p>
-                          <p className="mt-0.5 text-xs text-zinc-500">{zone.staff_count} 位在岗技师</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(zone)}
-                          disabled={readOnly || rowBusy}
-                          title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
-                          data-testid="zone-rename-btn"
-                          className={`${btnSecondary} px-2.5 py-1.5 text-xs`}
-                        >
-                          <EditIcon className="h-3.5 w-3.5" />
-                          改名
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(zone)}
-                          disabled={readOnly || rowBusy}
-                          title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
-                          data-testid="zone-delete-btn"
-                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-40"
-                        >
-                          {rowBusy ? <Spinner className="h-3.5 w-3.5" /> : <TrashIcon className="h-3.5 w-3.5" />}
-                          删除
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+        <div className="space-y-2.5">
+          {items.map((zone) => {
+            const rowBusy = deletingId === zone.id;
+            return (
+              <div
+                key={zone.id}
+                data-testid="zone-row"
+                data-zone-id={zone.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-sm"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <ZonesIcon className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[15px] font-semibold text-zinc-900">{zone.name}</p>
+                    <p className="mt-0.5 text-xs text-zinc-500">{zone.staff_count} 位在岗技师</p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(zone)}
+                    disabled={readOnly || rowBusy}
+                    title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
+                    data-testid="zone-rename-btn"
+                    className="inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 transition active:bg-zinc-100 disabled:opacity-40"
+                  >
+                    <EditIcon className="h-3.5 w-3.5" />
+                    改名
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(zone)}
+                    disabled={readOnly || rowBusy}
+                    title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
+                    data-testid="zone-delete-btn"
+                    className="inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-red-200 bg-white px-3 text-xs font-medium text-red-600 transition active:bg-red-50 disabled:opacity-40"
+                  >
+                    {rowBusy ? <Spinner className="h-3.5 w-3.5" /> : <TrashIcon className="h-3.5 w-3.5" />}
+                    删除
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
-    </>
+
+      <FixedActionBar>
+        <button
+          type="button"
+          onClick={openAdd}
+          disabled={readOnly || quotaFull}
+          title={readOnly ? '只读模式：店铺已停用或到期' : quotaFull ? '分区数量已达上限' : undefined}
+          data-testid="zone-open-add-btn"
+          className={mBtnPrimary}
+        >
+          <PlusIcon className="h-5 w-5" />
+          新增分区
+        </button>
+      </FixedActionBar>
+
+      <Modal
+        open={sheet !== null}
+        onClose={closeSheet}
+        title={sheet?.mode === 'edit' ? `改名 · ${sheet.zone.name}` : '新增分区'}
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={closeSheet}
+              disabled={saving}
+              className="inline-flex h-12 flex-1 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-base font-medium text-zinc-700 transition active:bg-zinc-50 disabled:opacity-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              form="zone-form"
+              disabled={saving || !name.trim()}
+              data-testid={sheet?.mode === 'edit' ? 'zone-save-btn' : 'zone-add-btn'}
+              className="inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white transition active:bg-emerald-700 disabled:opacity-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm"
+            >
+              {saving ? <Spinner className="h-4 w-4" /> : null}
+              {sheet?.mode === 'edit' ? '保存' : '添加分区'}
+            </button>
+          </>
+        }
+      >
+        <form id="zone-form" onSubmit={handleSubmit} noValidate>
+          <label htmlFor="zone-name-input" className="mb-1.5 block text-sm font-medium text-zinc-700">
+            分区名称
+          </label>
+          <input
+            id="zone-name-input"
+            type="text"
+            maxLength={30}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="例如 B区"
+            autoFocus
+            data-testid={sheet?.mode === 'edit' ? 'zone-edit-input' : 'zone-add-input'}
+            aria-label="分区名称"
+            className={mInput}
+          />
+          <p className="mt-2 text-xs text-zinc-400">分区名称最多 30 个字符；相册顶部会显示分区筛选。</p>
+        </form>
+      </Modal>
+    </div>
   );
 }

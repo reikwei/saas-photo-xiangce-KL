@@ -7,13 +7,14 @@ import { useToast } from '../context/ToastContext';
 import type { AppStaffItem, StaffStatus } from '../types';
 import { Modal } from './Modal';
 import { Spinner } from './UI';
+import { ClockIcon } from './Icons';
 
 const STATUS_ORDER: StaffStatus[] = ['free', 'busy', 'wait', 'off'];
 
 const activeStyles: Record<StaffStatus, string> = {
-  free: 'border-emerald-500 bg-emerald-500 text-white shadow-sm',
-  busy: 'border-red-500 bg-red-500 text-white shadow-sm',
-  wait: 'border-amber-500 bg-amber-500 text-white shadow-sm',
+  free: 'border-emerald-500 bg-emerald-500 text-white shadow-sm shadow-emerald-600/20',
+  busy: 'border-red-500 bg-red-500 text-white shadow-sm shadow-red-600/20',
+  wait: 'border-amber-500 bg-amber-500 text-white shadow-sm shadow-amber-600/20',
   off: 'border-zinc-500 bg-zinc-500 text-white shadow-sm',
 };
 
@@ -107,13 +108,9 @@ export function StaffStatusControl({
     if (ok) setBusyOpen(false);
   };
 
-  const btnBase = compact
-    ? 'rounded-md px-2 py-1 text-[11px] font-medium transition disabled:opacity-40'
-    : 'rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-40';
-
   return (
     <div className="space-y-2" data-testid="staff-status-control" data-staff-id={staff.id}>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="grid grid-cols-4 gap-1.5">
         {STATUS_ORDER.map((s) => {
           const active = status === s;
           return (
@@ -124,13 +121,13 @@ export function StaffStatusControl({
               title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
               onClick={() => handleClick(s)}
               data-status-btn={s}
-              className={`${btnBase} border ${
+              className={`inline-flex h-11 items-center justify-center gap-1 rounded-xl border text-sm font-semibold transition active:scale-[0.98] disabled:opacity-40 ${
                 active
                   ? activeStyles[s]
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50'
-              }`}
+                  : 'border-zinc-200 bg-white text-zinc-600 active:bg-zinc-100'
+              } ${compact ? 'text-[13px]' : ''}`}
             >
-              {submitting === s ? <Spinner className="mr-1 inline h-3 w-3" /> : null}
+              {submitting === s ? <Spinner className="h-3.5 w-3.5" /> : null}
               {STAFF_STATUS_LABEL[s]}
             </button>
           );
@@ -138,43 +135,46 @@ export function StaffStatusControl({
       </div>
 
       {status === 'busy' ? (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
-          <span className="font-medium text-red-600">
-            {remaining && remaining > 0 ? `剩 ${remaining} 分钟` : '即将到点'}
-          </span>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() =>
-              void applyStatus('busy', { add_minutes: 15 }, `${name} 已加钟 15 分钟`, 'add15')
-            }
-            data-add-minutes="15"
-            className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-40"
-          >
-            {submitting === 'add15' ? <Spinner className="mr-1 inline h-3 w-3" /> : null}
-            加钟 +15
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() =>
-              void applyStatus('busy', { add_minutes: 30 }, `${name} 已加钟 30 分钟`, 'add30')
-            }
-            data-add-minutes="30"
-            className="rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-40"
-          >
-            {submitting === 'add30' ? <Spinner className="mr-1 inline h-3 w-3" /> : null}
-            加钟 +30
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => void applyStatus('free', undefined, `${name} 已提前下钟`, 'free')}
-            data-testid="end-early-btn"
-            className="rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-40"
-          >
-            提前下钟
-          </button>
+        <div className="space-y-2 rounded-xl bg-red-50/80 p-2.5">
+          <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600">
+            <ClockIcon className="h-3.5 w-3.5" />
+            上钟中 · {remaining && remaining > 0 ? `剩余 ${remaining} 分钟` : '即将到点'}
+          </p>
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                void applyStatus('busy', { add_minutes: 15 }, `${name} 已加钟 15 分钟`, 'add15')
+              }
+              data-add-minutes="15"
+              className="inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-red-200 bg-white text-xs font-semibold text-red-700 transition active:bg-red-100 disabled:opacity-40"
+            >
+              {submitting === 'add15' ? <Spinner className="h-3.5 w-3.5" /> : null}
+              加钟 +15
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() =>
+                void applyStatus('busy', { add_minutes: 30 }, `${name} 已加钟 30 分钟`, 'add30')
+              }
+              data-add-minutes="30"
+              className="inline-flex h-10 items-center justify-center gap-1 rounded-xl border border-red-200 bg-white text-xs font-semibold text-red-700 transition active:bg-red-100 disabled:opacity-40"
+            >
+              {submitting === 'add30' ? <Spinner className="h-3.5 w-3.5" /> : null}
+              加钟 +30
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => void applyStatus('free', undefined, `${name} 已提前下钟`, 'free')}
+              data-testid="end-early-btn"
+              className="inline-flex h-10 items-center justify-center rounded-xl border border-zinc-200 bg-white text-xs font-medium text-zinc-600 transition active:bg-zinc-100 disabled:opacity-40"
+            >
+              提前下钟
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -191,7 +191,7 @@ export function StaffStatusControl({
               type="button"
               onClick={() => setBusyOpen(false)}
               disabled={submitting === 'busy'}
-              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+              className="inline-flex h-12 flex-1 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-base font-medium text-zinc-700 transition active:bg-zinc-50 disabled:opacity-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm"
             >
               取消
             </button>
@@ -200,7 +200,7 @@ export function StaffStatusControl({
               onClick={() => void confirmBusy()}
               data-testid="busy-confirm-btn"
               disabled={!chosenMinutes || submitting === 'busy' || readOnly}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700 disabled:opacity-50"
+              className="inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 text-base font-semibold text-white transition active:bg-red-700 disabled:opacity-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm"
             >
               {submitting === 'busy' ? <Spinner className="h-4 w-4" /> : null}
               开始上钟{chosenMinutes ? `（${chosenMinutes} 分钟）` : ''}
@@ -210,7 +210,7 @@ export function StaffStatusControl({
       >
         <div className="space-y-4">
           {status === 'busy' && remaining && remaining > 0 ? (
-            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800">
               当前已上钟，剩余约 {remaining} 分钟。重新设置将从现在起重新计时。
             </p>
           ) : null}
@@ -225,14 +225,14 @@ export function StaffStatusControl({
                     setPreset(m);
                     setCustom('');
                   }}
-                  className={`rounded-xl border px-2 py-3 text-sm font-semibold transition ${
+                  className={`flex h-14 flex-col items-center justify-center rounded-2xl border text-base font-semibold transition active:scale-[0.98] ${
                     preset === m
                       ? 'border-red-500 bg-red-50 text-red-700 ring-2 ring-red-500/20'
-                      : 'border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50'
+                      : 'border-zinc-200 bg-white text-zinc-700 active:bg-zinc-50'
                   }`}
                 >
                   {m}
-                  <span className="ml-0.5 text-[11px] font-normal text-zinc-400">分</span>
+                  <span className="text-[10px] font-normal text-zinc-400">分钟</span>
                 </button>
               ))}
             </div>
@@ -254,7 +254,7 @@ export function StaffStatusControl({
                   if (e.target.value.trim() !== '') setPreset(null);
                 }}
                 placeholder="例如 120"
-                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-500/20"
+                className="h-12 w-full rounded-xl border border-zinc-300 bg-white px-3.5 text-base outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-500/20"
               />
               <span className="shrink-0 text-sm text-zinc-500">分钟</span>
             </div>

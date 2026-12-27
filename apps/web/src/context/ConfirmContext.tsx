@@ -50,17 +50,17 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => settle(false)}
-              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50"
+              className="inline-flex h-12 flex-1 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-base font-medium text-zinc-700 transition active:bg-zinc-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm sm:hover:bg-zinc-50"
             >
               {pending?.cancelText ?? '取消'}
             </button>
             <button
               type="button"
               onClick={() => settle(true)}
-              className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition ${
+              className={`inline-flex h-12 flex-1 items-center justify-center rounded-xl px-4 text-base font-medium text-white transition active:opacity-90 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm ${
                 pending?.danger
-                  ? 'bg-red-600 hover:bg-red-700'
-                  : 'bg-emerald-600 hover:bg-emerald-700'
+                  ? 'bg-red-600 sm:hover:bg-red-700'
+                  : 'bg-emerald-600 sm:hover:bg-emerald-700'
               }`}
             >
               {pending?.confirmText ?? '确定'}

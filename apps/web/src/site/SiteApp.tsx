@@ -111,7 +111,7 @@ export function SiteApp() {
             <Link to="/" className="flex min-w-0 items-center gap-2.5" data-testid="site-brand">
               <img
                 src="/app/logo.png"
-                alt="KL Album"
+                alt="樱花相册"
                 className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
               />
               <span className="min-w-0">
@@ -238,7 +238,7 @@ export function SiteApp() {
               <div className="flex items-center gap-2.5">
                 <img
                   src="/app/logo.png"
-                  alt="KL Album"
+                  alt="樱花相册"
                   className="h-9 w-9 shrink-0 rounded-xl object-cover"
                 />
                 <div>

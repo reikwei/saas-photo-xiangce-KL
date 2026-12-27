@@ -51,7 +51,7 @@ function Brand() {
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-400 to-violet-600 text-sm font-bold text-white shadow-lg shadow-indigo-900/30">
         控
       </div>
-      <p className="truncate text-sm font-semibold text-white">总控后台</p>
+      <p className="truncate text-sm font-semibold text-white">樱花相册</p>
     </div>
   );
 }
@@ -124,7 +124,7 @@ export function AdminLayout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    document.title = `${pageTitle(location.pathname)} · 总控后台`;
+    document.title = `${pageTitle(location.pathname)} · 樱花相册`;
   }, [location.pathname]);
 
   const handleLogout = async () => {

@@ -150,7 +150,7 @@ export interface SiteDict {
 }
 
 const zh: SiteDict = {
-  brand: 'KL Album',
+  brand: '樱花相册',
   brandSub: '今日在岗相册',
   nav: { home: '首页', pricing: '价格', cases: '案例', faq: '常见问题' },
   cta: {
@@ -180,7 +180,7 @@ const zh: SiteDict = {
     heroDesc:
       '给吉隆坡养生按摩店用的「今日在岗相册」：后台 3 分钟录完技师，客人实时看到谁空闲，WhatsApp 一键预约。',
     heroPoints: ['3 分钟上线', '实时在岗状态', '客人免装 App', '中英双语', '月付无压力'],
-    pointsTitle: '为什么选择 KL Album',
+    pointsTitle: '为什么选择樱花相册',
     pointsSubtitle: '专为吉隆坡华人养生按摩店设计，开箱即用',
     points: [
       { title: '3 分钟上线', desc: '注册 → 录技师 → 发链接，不用等开发。' },
@@ -379,7 +379,7 @@ const zh: SiteDict = {
     title: '隐私政策',
     updated: '最后更新：2026 年 12 月',
     intro:
-      'KL Album（「我们」）尊重并保护你的个人资料。本政策说明我们如何依据马来西亚《2010 年个人数据保护法》（PDPA 2010）收集、使用与保护你的信息。',
+      '樱花相册（「我们」）尊重并保护你的个人资料。本政策说明我们如何依据马来西亚《2010 年个人数据保护法》（PDPA 2010）收集、使用与保护你的信息。',
     sections: [
       {
         heading: '我们收集的信息',
@@ -431,12 +431,12 @@ const zh: SiteDict = {
   terms: {
     title: '服务条款',
     updated: '最后更新：2026 年 12 月',
-    intro: '欢迎使用 KL Album 今日在岗相册服务。使用我们的服务即表示你同意以下条款。',
+    intro: '欢迎使用樱花相册今日在岗相册服务。使用我们的服务即表示你同意以下条款。',
     sections: [
       {
         heading: '服务说明',
         paragraphs: [
-          'KL Album 为吉隆坡养生按摩店提供「今日在岗相册」SaaS 服务，包括商家后台、相册 H5、套餐与技术支持。',
+          '樱花相册为吉隆坡养生按摩店提供「今日在岗相册」SaaS 服务，包括商家后台、相册 H5、套餐与技术支持。',
           '相册用于展示今日在岗技师、技师介绍与预约联系方式，不提供在线支付或预约排钟功能。',
         ],
       },
@@ -485,7 +485,7 @@ const zh: SiteDict = {
     privacy: '隐私政策',
     terms: '服务条款',
     contact: '联系我们',
-    rights: '© 2026 KL Album. 保留所有权利。',
+    rights: '© 2026 樱花相册. 保留所有权利。',
   },
   notFound: {
     title: '页面不存在',
@@ -495,7 +495,7 @@ const zh: SiteDict = {
 };
 
 const en: SiteDict = {
-  brand: 'KL Album',
+  brand: 'Sakura Album',
   brandSub: "Today's Staff Album",
   nav: { home: 'Home', pricing: 'Pricing', cases: 'Cases', faq: 'FAQ' },
   cta: {
@@ -525,7 +525,7 @@ const en: SiteDict = {
     heroDesc:
       "Today's Staff Album for Kuala Lumpur wellness and massage shops: enter your staff in 3 minutes, let customers see who is available in real time, and book via WhatsApp in one tap.",
     heroPoints: ['Live in 3 minutes', 'Real-time availability', 'No app for customers', 'Bilingual', 'Cancel anytime'],
-    pointsTitle: 'Why KL Album',
+    pointsTitle: 'Why Sakura Album',
     pointsSubtitle: 'Designed for Chinese wellness and massage shops in Kuala Lumpur',
     points: [
       { title: 'Live in 3 minutes', desc: 'Sign up, add staff, share the link — no development wait.' },
@@ -726,7 +726,7 @@ const en: SiteDict = {
     title: 'Privacy Policy',
     updated: 'Last updated: December 2026',
     intro:
-      'KL Album ("we", "us") respects and protects your personal data. This policy explains how we collect, use and protect your information under Malaysia\'s Personal Data Protection Act 2010 (PDPA 2010).',
+      'Sakura Album ("we", "us") respects and protects your personal data. This policy explains how we collect, use and protect your information under Malaysia\'s Personal Data Protection Act 2010 (PDPA 2010).',
     sections: [
       {
         heading: 'Information we collect',
@@ -775,12 +775,12 @@ const en: SiteDict = {
   terms: {
     title: 'Terms of Service',
     updated: 'Last updated: December 2026',
-    intro: 'Welcome to KL Album Today\'s Staff Album. By using our service you agree to the following terms.',
+    intro: 'Welcome to Sakura Album Today\'s Staff Album. By using our service you agree to the following terms.',
     sections: [
       {
         heading: 'Service description',
         paragraphs: [
-          'KL Album provides a "Today\'s Staff Album" SaaS service for wellness and massage shops in Kuala Lumpur, including the merchant dashboard, H5 album, plans and technical support.',
+          'Sakura Album provides a "Today\'s Staff Album" SaaS service for wellness and massage shops in Kuala Lumpur, including the merchant dashboard, H5 album, plans and technical support.',
           'The album displays staff on duty, staff introductions and booking contact details. It does not provide online payment or appointment scheduling.',
         ],
       },
@@ -829,7 +829,7 @@ const en: SiteDict = {
     privacy: 'Privacy Policy',
     terms: 'Terms of Service',
     contact: 'Contact us',
-    rights: '© 2026 KL Album. All rights reserved.',
+    rights: '© 2026 Sakura Album. All rights reserved.',
   },
   notFound: {
     title: 'Page not found',

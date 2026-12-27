@@ -7,21 +7,21 @@ import type { AppStaffItem, AppStaffListResponse, AppTeamUser, Role } from '../t
 import { Modal } from '../components/Modal';
 import { EditIcon, PlusIcon, ShieldIcon } from '../components/Icons';
 import {
-  btnPrimary,
-  btnSecondary,
-  Card,
-  EmptyState,
-  ErrorBlock,
-  inputClass,
-  LoadingBlock,
-  PageHeader,
-  Spinner,
-} from '../components/UI';
+  FixedActionBar,
+  mBtnPrimary,
+  mInput,
+  MobileEmpty,
+  MobileError,
+  MobileSwitch,
+  PageSkeleton,
+  ReadOnlyNotice,
+} from '../components/MobileUI';
+import { Spinner } from '../components/UI';
 
-const ROLE_OPTIONS: { value: 'owner' | 'frontdesk' | 'staff'; label: string; desc: string }[] = [
-  { value: 'owner', label: '店长', desc: '全部功能，含团队账号与账单' },
-  { value: 'frontdesk', label: '前台', desc: '技师、状态、分区与店铺信息' },
-  { value: 'staff', label: '技师', desc: 'M1 暂不支持登录商家后台' },
+const ROLE_OPTIONS: { value: 'owner' | 'frontdesk' | 'staff'; label: string }[] = [
+  { value: 'owner', label: '店长' },
+  { value: 'frontdesk', label: '前台' },
+  { value: 'staff', label: '技师' },
 ];
 
 const roleBadge: Record<string, string> = {
@@ -152,7 +152,7 @@ function TeamFormModal({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className={btnSecondary}
+            className="inline-flex h-12 flex-1 items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 text-base font-medium text-zinc-700 transition active:bg-zinc-50 disabled:opacity-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm"
           >
             取消
           </button>
@@ -160,7 +160,7 @@ function TeamFormModal({
             type="submit"
             form="team-form"
             disabled={submitting}
-            className={btnPrimary}
+            className="inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white transition active:bg-emerald-700 disabled:opacity-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm"
           >
             {submitting ? <Spinner className="h-4 w-4" /> : null}
             {submitting ? '保存中…' : mode === 'create' ? '创建账号' : '保存修改'}
@@ -170,7 +170,7 @@ function TeamFormModal({
     >
       <form id="team-form" onSubmit={handleSubmit} noValidate className="space-y-4">
         {formError ? (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
             {formError}
           </div>
         ) : null}
@@ -187,14 +187,14 @@ function TeamFormModal({
               value={form.email}
               onChange={(e) => update('email', e.target.value)}
               placeholder="frontdesk@demo.kl"
-              className={`${inputClass} ${errors.email ? 'border-red-400' : ''}`}
+              className={`${mInput} ${errors.email ? 'border-red-400' : ''}`}
             />
             {errors.email ? <p className="mt-1.5 text-xs text-red-600">{errors.email}</p> : null}
           </div>
         ) : (
           <div>
             <p className="mb-1.5 text-sm font-medium text-zinc-700">登录邮箱</p>
-            <p className="rounded-lg bg-zinc-50 px-3 py-2 font-mono text-sm text-zinc-600">
+            <p className="rounded-xl bg-zinc-50 px-3.5 py-3 font-mono text-sm text-zinc-600">
               {user?.email}
             </p>
           </div>
@@ -211,7 +211,7 @@ function TeamFormModal({
             value={form.name}
             onChange={(e) => update('name', e.target.value)}
             placeholder="例如 前台小美"
-            className={`${inputClass} ${errors.name ? 'border-red-400' : ''}`}
+            className={`${mInput} ${errors.name ? 'border-red-400' : ''}`}
           />
           {errors.name ? <p className="mt-1.5 text-xs text-red-600">{errors.name}</p> : null}
         </div>
@@ -234,7 +234,7 @@ function TeamFormModal({
             value={form.password}
             onChange={(e) => update('password', e.target.value)}
             placeholder={mode === 'create' ? '至少 8 位' : '输入新密码以重置'}
-            className={`${inputClass} ${errors.password ? 'border-red-400' : ''}`}
+            className={`${mInput} ${errors.password ? 'border-red-400' : ''}`}
           />
           {errors.password ? (
             <p className="mt-1.5 text-xs text-red-600">{errors.password}</p>
@@ -249,12 +249,12 @@ function TeamFormModal({
             {ROLE_OPTIONS.map((opt) => (
               <label
                 key={opt.value}
-                className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+                className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 transition ${
                   isSelf && opt.value !== form.role
                     ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 opacity-60'
                     : form.role === opt.value
                       ? 'cursor-pointer border-emerald-500 bg-emerald-50/60'
-                      : 'cursor-pointer border-zinc-200 bg-white hover:border-zinc-300'
+                      : 'cursor-pointer border-zinc-200 bg-white active:bg-zinc-50'
                 }`}
               >
                 <input
@@ -266,10 +266,7 @@ function TeamFormModal({
                   onChange={() => update('role', opt.value)}
                   className="mt-0.5 h-4 w-4 border-zinc-300 text-emerald-600 focus:ring-emerald-500"
                 />
-                <span>
-                  <span className="block text-sm font-medium text-zinc-800">{opt.label}</span>
-                  <span className="block text-xs text-zinc-500">{opt.desc}</span>
-                </span>
+                <span className="text-sm font-medium text-zinc-800">{opt.label}</span>
               </label>
             ))}
           </div>
@@ -287,7 +284,7 @@ function TeamFormModal({
               id="team-staff"
               value={form.staff_id}
               onChange={(e) => update('staff_id', e.target.value)}
-              className={inputClass}
+              className={mInput}
             >
               <option value="">不关联</option>
               {staffList.map((s) => (
@@ -300,30 +297,19 @@ function TeamFormModal({
         ) : null}
 
         {mode === 'edit' ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3.5 py-2">
             <div>
               <p className="text-sm font-medium text-zinc-800">账号状态</p>
               <p className="mt-0.5 text-xs text-zinc-500">
                 {form.active ? '启用中，可正常登录' : '已停用，无法登录'}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={form.active}
-              aria-label="账号启用状态"
+            <MobileSwitch
+              checked={form.active}
+              onChange={(next) => update('active', next)}
               disabled={isSelf}
-              onClick={() => update('active', !form.active)}
-              className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-40 ${
-                form.active ? 'bg-emerald-600' : 'bg-zinc-300'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
-                  form.active ? 'left-[22px]' : 'left-0.5'
-                }`}
-              />
-            </button>
+              label="账号启用状态"
+            />
           </div>
         ) : null}
       </form>
@@ -368,21 +354,11 @@ export function TeamPage() {
   };
 
   if (loading && !items) {
-    return (
-      <>
-        <PageHeader title="团队账号" description="管理可登录商家后台的账号" />
-        <LoadingBlock label="正在加载团队成员…" />
-      </>
-    );
+    return <PageSkeleton cards={3} />;
   }
 
   if (error && !items) {
-    return (
-      <>
-        <PageHeader title="团队账号" description="管理可登录商家后台的账号" />
-        <ErrorBlock message={error} onRetry={() => void load()} />
-      </>
-    );
+    return <MobileError message={error} onRetry={() => void load()} />;
   }
 
   if (!items) return null;
@@ -390,109 +366,100 @@ export function TeamPage() {
   const staffNameById = new Map(staffList.map((s) => [s.id, `${s.code} · ${s.name?.trim() || '未命名'}`]));
 
   return (
-    <>
-      <PageHeader
-        title="团队账号"
-        description="管理可登录商家后台的账号（店长 / 前台 / 技师）"
-        actions={
-          <button
-            type="button"
-            onClick={() => setModal({ mode: 'create' })}
-            disabled={readOnly}
-            data-testid="team-add-btn"
-            title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
-            className={btnPrimary}
-          >
-            <PlusIcon className="h-4 w-4" />
-            新增成员
-          </button>
-        }
-      />
-
+    <div className="space-y-3 pb-24">
       {readOnly ? (
-        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          只读模式：店铺已停用或到期，无法修改团队账号。
-        </div>
+        <ReadOnlyNotice>只读模式：店铺已停用或到期，无法修改团队账号。</ReadOnlyNotice>
       ) : null}
 
-      <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs leading-5 text-sky-900">
-        店长可管理全部功能与账单；前台可管理技师、状态、分区与店铺信息，但不能修改团队与账单；技师账号在 M1 暂不支持登录商家后台。
+      <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-xs leading-5 text-sky-900">
+        店长可管理全部功能与账单；前台可管理技师、状态、分区与店铺信息，但不能修改团队与账单；技师账号暂不支持登录商家后台。
       </div>
 
       {items.length === 0 ? (
-        <EmptyState
+        <MobileEmpty
           icon={<ShieldIcon className="h-10 w-10" />}
           title="还没有团队成员"
           description="新增前台或店长账号，方便多人协作管理店铺。"
         />
       ) : (
-        <Card>
-          <ul className="divide-y divide-zinc-100">
-            {items.map((user) => {
-              const isSelf = user.id === auth?.user.id;
-              const displayName = user.name?.trim() || user.email;
-              return (
-                <li
-                  key={user.id}
-                  className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-sm font-semibold text-zinc-600">
-                      {displayName.slice(0, 1).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-zinc-900">{displayName}</span>
-                        {isSelf ? (
-                          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-500">
-                            当前账号
-                          </span>
-                        ) : null}
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
-                            roleBadge[user.role] ?? roleBadge.staff
-                          }`}
-                        >
-                          {ROLE_LABEL[user.role as Role] ?? user.role}
+        <div className="space-y-2.5">
+          {items.map((user) => {
+            const isSelf = user.id === auth?.user.id;
+            const displayName = user.name?.trim() || user.email;
+            return (
+              <div
+                key={user.id}
+                className="rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-sm"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate text-[15px] font-semibold text-zinc-900">
+                        {displayName}
+                      </span>
+                      {isSelf ? (
+                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] text-zinc-500">
+                          当前账号
                         </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                            user.active === 1
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-red-50 text-red-600'
-                          }`}
-                        >
-                          {user.active === 1 ? '启用中' : '已停用'}
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-xs text-zinc-500">{user.email}</p>
-                      <p className="mt-0.5 text-[11px] text-zinc-400">
-                        创建于 {formatDateTime(user.created_at)}
-                        {user.staff_id
-                          ? ` · 关联技师：${staffNameById.get(user.staff_id) ?? user.staff_id}`
-                          : ''}
-                      </p>
+                      ) : null}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ring-inset ${
+                          roleBadge[user.role] ?? roleBadge.staff
+                        }`}
+                      >
+                        {ROLE_LABEL[user.role as Role] ?? user.role}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          user.active === 1
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-red-50 text-red-600'
+                        }`}
+                      >
+                        {user.active === 1 ? '启用中' : '已停用'}
+                      </span>
                     </div>
+                    <p className="mt-1 break-all text-xs text-zinc-500">{user.email}</p>
+                    <p className="mt-0.5 text-[11px] leading-5 text-zinc-400">
+                      创建于 {formatDateTime(user.created_at)}
+                      {user.staff_id
+                        ? ` · 关联技师：${staffNameById.get(user.staff_id) ?? user.staff_id}`
+                        : ''}
+                    </p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setModal({ mode: 'edit', user })}
-                      disabled={readOnly}
-                      data-testid="team-edit-btn"
-                      title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
-                      className={`${btnSecondary} px-2.5 py-1.5 text-xs`}
-                    >
-                      <EditIcon className="h-3.5 w-3.5" />
-                      编辑
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+                </div>
+                <div className="mt-3 flex justify-end border-t border-zinc-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setModal({ mode: 'edit', user })}
+                    disabled={readOnly}
+                    data-testid="team-edit-btn"
+                    title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-4 text-xs font-medium text-zinc-700 transition active:bg-zinc-100 disabled:opacity-40"
+                  >
+                    <EditIcon className="h-3.5 w-3.5" />
+                    编辑
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
+
+      <FixedActionBar>
+        <button
+          type="button"
+          onClick={() => setModal({ mode: 'create' })}
+          disabled={readOnly}
+          data-testid="team-add-btn"
+          title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
+          className={mBtnPrimary}
+        >
+          <PlusIcon className="h-5 w-5" />
+          新增成员
+        </button>
+      </FixedActionBar>
 
       {modal ? (
         <TeamFormModal
@@ -505,6 +472,6 @@ export function TeamPage() {
           onSaved={(msg) => void handleSaved(msg)}
         />
       ) : null}
-    </>
+    </div>
   );
 }

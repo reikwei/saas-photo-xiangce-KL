@@ -26,32 +26,20 @@ export function AlbumLinks({ slug }: { slug: string }) {
   ];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {rows.map((row) => (
-        <div key={row.key} className="flex flex-wrap items-center gap-2 rounded-xl bg-zinc-50 p-2.5">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <LinkIcon className="h-4 w-4 shrink-0 text-zinc-400" />
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium text-zinc-500">{row.label}</p>
-              <p className="truncate font-mono text-sm text-zinc-800">{row.url}</p>
-            </div>
+        <div key={row.key} className="rounded-xl bg-zinc-50 p-3">
+          <div className="flex items-center gap-1.5">
+            <LinkIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <p className="text-[11px] font-medium text-zinc-500">{row.label}</p>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {row.link ? (
-              <a
-                href={row.url}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-lg p-2 text-zinc-500 transition hover:bg-white hover:text-zinc-800"
-                title="打开相册"
-              >
-                <ExternalLinkIcon className="h-4 w-4" />
-              </a>
-            ) : null}
+          <p className="mt-1 break-all font-mono text-[13px] leading-5 text-zinc-800">{row.url}</p>
+          <div className="mt-2.5 flex items-center gap-2">
             <button
               type="button"
               onClick={() => handleCopy(row.key, row.url)}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
+              data-testid={`album-copy-${row.key}`}
+              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-medium text-zinc-700 transition active:bg-zinc-100"
             >
               {copied === row.key ? (
                 <>
@@ -61,10 +49,21 @@ export function AlbumLinks({ slug }: { slug: string }) {
               ) : (
                 <>
                   <CopyIcon className="h-3.5 w-3.5" />
-                  复制
+                  复制链接
                 </>
               )}
             </button>
+            {row.link ? (
+              <a
+                href={row.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-medium text-zinc-700 transition active:bg-zinc-100"
+              >
+                <ExternalLinkIcon className="h-3.5 w-3.5" />
+                打开相册
+              </a>
+            ) : null}
           </div>
         </div>
       ))}

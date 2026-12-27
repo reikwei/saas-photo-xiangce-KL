@@ -77,7 +77,7 @@ export function SignupPage() {
   const [countdown, setCountdown] = useState(5);
 
   useEffect(() => {
-    document.title = '免费注册试用 · KL Album 相册';
+    document.title = '免费注册试用 · 樱花相册';
   }, []);
 
   useEffect(() => {
@@ -244,8 +244,8 @@ export function SignupPage() {
       <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-10">
         <div className="w-full max-w-lg" data-testid="signup-success">
           <div className="mb-6 flex items-center justify-center gap-3">
-            <img src="/app/logo.png" alt="KL Album" className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
-            <p className="text-base font-semibold text-zinc-900">KL Album 相册</p>
+            <img src="/app/logo.png" alt="樱花相册" className="h-10 w-10 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
+            <p className="text-base font-semibold text-zinc-900">樱花相册</p>
           </div>
 
           <Card className="p-6 sm:p-8">
@@ -382,8 +382,8 @@ export function SignupPage() {
       <header className="border-b border-zinc-200 bg-white/85 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <img src="/app/logo.png" alt="KL Album" className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
-            <p className="text-sm font-semibold text-zinc-900">KL Album 相册</p>
+            <img src="/app/logo.png" alt="樱花相册" className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-lg shadow-emerald-600/20" />
+            <p className="text-sm font-semibold text-zinc-900">樱花相册</p>
           </div>
           <a
             href="/app/login"

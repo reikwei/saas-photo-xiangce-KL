@@ -1,7 +1,7 @@
 import type { Env } from '../env';
 import { albumUrl, appBaseUrl } from './cf';
 
-const DEFAULT_MAIL_FROM = 'KL Album <noreply@welotg.com>';
+const DEFAULT_MAIL_FROM = '樱花相册 <noreply@welotg.com>';
 
 function escapeHtml(value: string): string {
   return value
@@ -29,7 +29,7 @@ export async function sendWelcomeEmail(
 <html lang="zh">
   <body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#18181b;">
     <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px;">
-      <h1 style="margin:0 0 12px;font-size:22px;">欢迎使用 KL Album 相册</h1>
+      <h1 style="margin:0 0 12px;font-size:22px;">欢迎使用樱花相册</h1>
       <p style="margin:0 0 16px;line-height:1.6;">${contact} 你好，<strong>${shop}</strong> 的 14 天免费试用已开通。</p>
       <p style="margin:0 0 8px;line-height:1.6;"><strong>商家后台：</strong><a href="${adminUrl}">${adminUrl}</a></p>
       <p style="margin:0 0 20px;line-height:1.6;"><strong>相册地址：</strong><a href="${album}">${album}</a></p>
@@ -56,7 +56,7 @@ export async function sendWelcomeEmail(
       body: JSON.stringify({
         from,
         to: [opts.to],
-        subject: '欢迎使用 KL Album 相册',
+        subject: '欢迎使用樱花相册',
         html,
         text,
       }),

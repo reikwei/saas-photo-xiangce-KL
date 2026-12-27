@@ -28,7 +28,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback(
     (kind: ToastKind, message: string) => {
       const id = nextId.current++;
-      setToasts((prev) => [...prev.slice(-4), { id, kind, message }]);
+      setToasts((prev) => [...prev.slice(-2), { id, kind, message }]);
       window.setTimeout(() => remove(id), kind === 'error' ? 5500 : 3800);
     },
     [remove],
@@ -47,7 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
-        className="pointer-events-none fixed inset-x-3 top-3 z-[100] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-4 sm:top-4"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[100] mx-auto flex w-full max-w-[480px] flex-col items-stretch gap-2 px-3 pt-[calc(4.25rem+env(safe-area-inset-top))] sm:inset-x-auto sm:left-auto sm:right-4 sm:top-4 sm:w-auto sm:max-w-none sm:items-end sm:px-0 sm:pt-4"
         aria-live="polite"
       >
         {toasts.map((t) => (

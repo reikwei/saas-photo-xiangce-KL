@@ -1,20 +1,29 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import type { AppShopResponse, ShopSettings, ShopTenant } from '../types';
 import { AlbumLinks } from '../components/AlbumLinks';
-import { AlertTriangleIcon, StoreIcon } from '../components/Icons';
 import {
-  btnPrimary,
-  Card,
-  ErrorBlock,
-  inputClass,
-  LoadingBlock,
-  PageHeader,
-  Spinner,
-} from '../components/UI';
+  CardIcon,
+  ChevronRightIcon,
+  ShieldIcon,
+  StoreIcon,
+  ZonesIcon,
+} from '../components/Icons';
+import {
+  FixedActionBar,
+  mBtnPrimary,
+  mInput,
+  MobileCard,
+  MobileError,
+  MobileSwitch,
+  PageSkeleton,
+  ReadOnlyNotice,
+} from '../components/MobileUI';
+import { Spinner } from '../components/UI';
 
 const LANG_OPTIONS = [
   { code: 'zh', label: '中文' },
@@ -29,9 +38,11 @@ interface ShopForm {
   address: string;
   map_url: string;
   whatsapp: string;
+  telegram: string;
   hours: string;
   theme: 'dark' | 'light';
   watermark: boolean;
+  watermark_text: string;
   langs: string[];
 }
 
@@ -45,22 +56,30 @@ function formFromShop(shop: ShopSettings): ShopForm {
     address: shop.address ?? '',
     map_url: shop.map_url ?? '',
     whatsapp: shop.whatsapp ?? '',
+    telegram: shop.telegram ? `@${shop.telegram}` : '',
     hours: shop.hours ?? '',
     theme: shop.theme === 'light' ? 'light' : 'dark',
     watermark: shop.watermark === 1,
+    watermark_text: shop.watermark_text ?? '',
     langs: langs.length > 0 ? langs : ['zh', 'en'],
   };
 }
 
 export function ShopPage() {
-  const { auth, readOnly } = useAuth();
+  const { auth, readOnly, isOwner } = useAuth();
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [shop, setShop] = useState<ShopSettings | null>(null);
   const [tenant, setTenant] = useState<ShopTenant | null>(null);
   const [form, setForm] = useState<ShopForm | null>(null);
-  const [errors, setErrors] = useState<{ shop_name?: string; whatsapp?: string; map_url?: string; lang?: string }>({});
+  const [errors, setErrors] = useState<{
+    shop_name?: string;
+    whatsapp?: string;
+    telegram?: string;
+    map_url?: string;
+    lang?: string;
+  }>({});
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -89,7 +108,7 @@ export function ShopPage() {
 
   const update = <K extends keyof ShopForm>(key: K, value: ShopForm[K]) => {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
-    if (key === 'shop_name' || key === 'whatsapp' || key === 'map_url') {
+    if (key === 'shop_name' || key === 'whatsapp' || key === 'telegram' || key === 'map_url') {
       setErrors((prev) => ({ ...prev, [key]: undefined }));
     }
   };
@@ -118,6 +137,10 @@ export function ShopPage() {
     if (whatsapp && !/^60\d{6,12}$/.test(whatsapp)) {
       nextErrors.whatsapp = 'WhatsApp 需以 60 开头，6–12 位数字，例如 60123456789';
     }
+    const telegram = form.telegram.trim();
+    if (telegram && !/^@?[A-Za-z][A-Za-z0-9_]{4,31}$/.test(telegram)) {
+      nextErrors.telegram = 'Telegram 账号格式不正确，例如 @kanglekl';
+    }
     const mapUrl = form.map_url.trim();
     if (mapUrl && !/^https?:\/\//i.test(mapUrl)) {
       nextErrors.map_url = '地图链接需以 http:// 或 https:// 开头';
@@ -135,9 +158,11 @@ export function ShopPage() {
         address: form.address.trim() || null,
         map_url: mapUrl || null,
         whatsapp: whatsapp || null,
+        telegram: telegram || null,
         hours: form.hours.trim() || null,
         theme: form.theme,
         watermark: form.watermark ? 1 : 0,
+        watermark_text: form.watermark_text.trim() || null,
         lang: form.langs.join(','),
       });
       setShop(res.shop);
@@ -151,63 +176,89 @@ export function ShopPage() {
   };
 
   if (loading && !form) {
-    return (
-      <>
-        <PageHeader title="店铺信息" description="店名、联系方式、营业时间与相册展示设置" />
-        <LoadingBlock label="正在加载店铺信息…" />
-      </>
-    );
+    return <PageSkeleton cards={3} />;
   }
 
   if (error && !form) {
-    return (
-      <>
-        <PageHeader title="店铺信息" description="店名、联系方式、营业时间与相册展示设置" />
-        <ErrorBlock message={error} onRetry={() => void load()} />
-      </>
-    );
+    return <MobileError message={error} onRetry={() => void load()} />;
   }
 
   if (!form || !tenant) return null;
 
   return (
-    <>
-      <PageHeader
-        title="店铺信息"
-        description="店名、联系方式、营业时间与相册展示设置"
-      />
-
+    <div className="space-y-3 pb-20">
       {readOnly ? (
-        <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <AlertTriangleIcon className="h-4.5 w-4.5 shrink-0 text-red-600" />
-          只读模式：店铺已停用或到期，无法保存修改。
-        </div>
+        <ReadOnlyNotice>只读模式：店铺已停用或到期，无法保存修改。</ReadOnlyNotice>
       ) : null}
 
-      <Card className="mb-5 p-4 sm:p-5">
-        <div className="mb-3 flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-            <StoreIcon className="h-4 w-4" />
+      <MobileCard className="p-4">
+        <div className="mb-3 flex items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <StoreIcon className="h-4.5 w-4.5" />
           </span>
-          <div>
-            <h2 className="text-sm font-semibold text-zinc-900">相册地址</h2>
-            <p className="text-xs text-zinc-500">把地址发给顾客或印在二维码上，即可打开今日在岗相册</p>
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-zinc-900">相册地址</h2>
           </div>
         </div>
         <AlbumLinks slug={tenant.slug} />
-      </Card>
+      </MobileCard>
 
-      <form onSubmit={handleSubmit} noValidate>
-        <Card className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-zinc-900">基本信息</h2>
+      <MobileCard>
+        <div className="border-b border-zinc-100 px-4 py-3">
+          <h2 className="text-[15px] font-semibold text-zinc-900">更多管理</h2>
+        </div>
+        <div className="divide-y divide-zinc-100">
+          <Link
+            to="/zones"
+            data-testid="shop-link-zones"
+            className="flex h-14 items-center gap-3 px-4 transition active:bg-zinc-50"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <ZonesIcon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1 text-sm font-medium text-zinc-800">分区管理</span>
+            <ChevronRightIcon className="h-4 w-4 shrink-0 text-zinc-300" />
+          </Link>
+          {isOwner ? (
+            <>
+              <Link
+                to="/team"
+                data-testid="shop-link-team"
+                className="flex h-14 items-center gap-3 px-4 transition active:bg-zinc-50"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                  <ShieldIcon className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1 text-sm font-medium text-zinc-800">团队账号</span>
+                <ChevronRightIcon className="h-4 w-4 shrink-0 text-zinc-300" />
+              </Link>
+              <Link
+                to="/billing"
+                data-testid="shop-link-billing"
+                className="flex h-14 items-center gap-3 px-4 transition active:bg-zinc-50"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                  <CardIcon className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1 text-sm font-medium text-zinc-800">套餐账单</span>
+                <ChevronRightIcon className="h-4 w-4 shrink-0 text-zinc-300" />
+              </Link>
+            </>
+          ) : null}
+        </div>
+      </MobileCard>
+
+      <form onSubmit={handleSubmit} noValidate className="space-y-3">
+        <MobileCard className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[15px] font-semibold text-zinc-900">基本信息</h2>
             {shop?.updated_at ? (
-              <span className="text-xs text-zinc-400">最近更新：{formatDateTime(shop.updated_at)}</span>
+              <span className="text-[11px] text-zinc-400">更新于 {formatDateTime(shop.updated_at)}</span>
             ) : null}
           </div>
 
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+          <div className="mt-4 space-y-4">
+            <div>
               <label htmlFor="shop-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
                 店铺名称 <span className="text-red-500">*</span>
               </label>
@@ -219,14 +270,14 @@ export function ShopPage() {
                 onChange={(e) => update('shop_name', e.target.value)}
                 disabled={readOnly}
                 placeholder="例如 康乐养生馆"
-                className={`${inputClass} ${errors.shop_name ? 'border-red-400' : ''}`}
+                className={`${mInput} ${errors.shop_name ? 'border-red-400' : ''}`}
               />
               {errors.shop_name ? (
                 <p className="mt-1.5 text-xs text-red-600">{errors.shop_name}</p>
               ) : null}
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <label htmlFor="shop-address" className="mb-1.5 block text-sm font-medium text-zinc-700">
                 地址
               </label>
@@ -238,7 +289,7 @@ export function ShopPage() {
                 onChange={(e) => update('address', e.target.value)}
                 disabled={readOnly}
                 placeholder="例如 No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur"
-                className={inputClass}
+                className={mInput}
               />
             </div>
 
@@ -255,12 +306,35 @@ export function ShopPage() {
                 onChange={(e) => update('whatsapp', e.target.value)}
                 disabled={readOnly}
                 placeholder="60123456789"
-                className={`${inputClass} ${errors.whatsapp ? 'border-red-400' : ''}`}
+                className={`${mInput} ${errors.whatsapp ? 'border-red-400' : ''}`}
               />
               {errors.whatsapp ? (
                 <p className="mt-1.5 text-xs text-red-600">{errors.whatsapp}</p>
               ) : (
                 <p className="mt-1.5 text-xs text-zinc-400">需以 60 开头，6–12 位数字，例如 60123456789</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="shop-telegram" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                Telegram 账号
+              </label>
+              <input
+                id="shop-telegram"
+                type="text"
+                maxLength={33}
+                value={form.telegram}
+                onChange={(e) => update('telegram', e.target.value)}
+                disabled={readOnly}
+                placeholder="@xxxx"
+                className={`${mInput} ${errors.telegram ? 'border-red-400' : ''}`}
+              />
+              {errors.telegram ? (
+                <p className="mt-1.5 text-xs text-red-600">{errors.telegram}</p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+                  填写后相册页底部会显示 Telegram 联系入口，客人点击直达 Telegram 私聊。
+                </p>
               )}
             </div>
 
@@ -276,11 +350,11 @@ export function ShopPage() {
                 onChange={(e) => update('hours', e.target.value)}
                 disabled={readOnly}
                 placeholder="例如 10:00 - 02:00"
-                className={inputClass}
+                className={mInput}
               />
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <label htmlFor="shop-map" className="mb-1.5 block text-sm font-medium text-zinc-700">
                 地图链接
               </label>
@@ -292,7 +366,7 @@ export function ShopPage() {
                 onChange={(e) => update('map_url', e.target.value)}
                 disabled={readOnly}
                 placeholder="https://maps.google.com/?q=..."
-                className={`${inputClass} ${errors.map_url ? 'border-red-400' : ''}`}
+                className={`${mInput} ${errors.map_url ? 'border-red-400' : ''}`}
               />
               {errors.map_url ? (
                 <p className="mt-1.5 text-xs text-red-600">{errors.map_url}</p>
@@ -301,120 +375,126 @@ export function ShopPage() {
               )}
             </div>
           </div>
+        </MobileCard>
 
-          <div className="mt-6 border-t border-zinc-100 pt-5">
-            <h2 className="text-sm font-semibold text-zinc-900">相册展示</h2>
-            <div className="mt-4 grid gap-5 sm:grid-cols-2">
-              <div>
-                <p className="mb-2 text-sm font-medium text-zinc-700">主题风格</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { value: 'dark', label: '深色', desc: '黑金质感', swatch: 'bg-zinc-900' },
-                      { value: 'light', label: '浅色', desc: '清爽明亮', swatch: 'bg-zinc-100 border border-zinc-300' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => update('theme', opt.value)}
-                      disabled={readOnly}
-                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition disabled:opacity-60 ${
-                        form.theme === opt.value
-                          ? 'border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20'
-                          : 'border-zinc-200 bg-white hover:border-zinc-300'
-                      }`}
-                    >
-                      <span className={`h-8 w-8 shrink-0 rounded-lg ${opt.swatch}`} />
-                      <span>
-                        <span className="block text-sm font-medium text-zinc-800">{opt.label}</span>
-                        <span className="block text-[11px] text-zinc-400">{opt.desc}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="mb-2 text-sm font-medium text-zinc-700">照片水印</p>
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3 py-2.5">
-                  <div>
-                    <p className="text-sm font-medium text-zinc-800">开启水印</p>
-                    <p className="mt-0.5 text-xs text-zinc-400">在相册照片上显示店铺水印</p>
-                  </div>
+        <MobileCard className="p-4">
+          <h2 className="text-[15px] font-semibold text-zinc-900">相册展示</h2>
+          <div className="mt-4 space-y-5">
+            <div>
+              <p className="mb-2 text-sm font-medium text-zinc-700">主题风格</p>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { value: 'dark', label: '深色', swatch: 'bg-zinc-900' },
+                    { value: 'light', label: '浅色', swatch: 'bg-zinc-100 border border-zinc-300' },
+                  ] as const
+                ).map((opt) => (
                   <button
+                    key={opt.value}
                     type="button"
-                    role="switch"
-                    aria-checked={form.watermark}
-                    aria-label="照片水印"
-                    onClick={() => update('watermark', !form.watermark)}
+                    onClick={() => update('theme', opt.value)}
                     disabled={readOnly}
-                    className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${
-                      form.watermark ? 'bg-emerald-600' : 'bg-zinc-300'
+                    className={`flex h-14 items-center gap-2.5 rounded-xl border px-3 text-left transition active:scale-[0.99] disabled:opacity-60 ${
+                      form.theme === opt.value
+                        ? 'border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20'
+                        : 'border-zinc-200 bg-white active:bg-zinc-50'
                     }`}
                   >
-                    <span
-                      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${
-                        form.watermark ? 'left-[22px]' : 'left-0.5'
-                      }`}
-                    />
+                    <span className={`h-8 w-8 shrink-0 rounded-lg ${opt.swatch}`} />
+                    <span className="text-sm font-medium text-zinc-800">{opt.label}</span>
                   </button>
-                </div>
-              </div>
-
-              <div className="sm:col-span-2">
-                <p className="mb-2 text-sm font-medium text-zinc-700">相册语言</p>
-                <div className="flex flex-wrap gap-2">
-                  {LANG_OPTIONS.map((opt) => {
-                    const allowed = planLangs.includes(opt.code);
-                    const checked = form.langs.includes(opt.code);
-                    return (
-                      <label
-                        key={opt.code}
-                        className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm transition ${
-                          !allowed
-                            ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 text-zinc-400'
-                            : checked
-                              ? 'cursor-pointer border-emerald-500 bg-emerald-50/60 text-zinc-800'
-                              : 'cursor-pointer border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300'
-                        }`}
-                        title={!allowed ? '当前套餐不支持该语言' : undefined}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={readOnly || !allowed}
-                          onChange={() => toggleLang(opt.code)}
-                          className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        {opt.label}
-                        {!allowed ? <span className="text-[11px]">（多门店版可用）</span> : null}
-                      </label>
-                    );
-                  })}
-                </div>
-                {errors.lang ? <p className="mt-1.5 text-xs text-red-600">{errors.lang}</p> : null}
-                <p className="mt-2 text-xs text-zinc-400">
-                  当前套餐支持：{planLangs.join(' / ')}；相册会按顾客语言显示对应文案。
-                </p>
+                ))}
               </div>
             </div>
-          </div>
 
-          <div className="mt-6 flex items-center justify-end gap-2 border-t border-zinc-100 pt-4">
-            <button
-              type="submit"
-              disabled={saving || readOnly}
-              title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
-              data-testid="shop-save-btn"
-              className={btnPrimary}
-            >
-              {saving ? <Spinner className="h-4 w-4" /> : null}
-              {saving ? '保存中…' : '保存店铺信息'}
-            </button>
+            <div>
+              <p className="mb-2 text-sm font-medium text-zinc-700">照片水印</p>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 px-3.5 py-2">
+                <p className="text-sm font-medium text-zinc-800">开启水印</p>
+                <MobileSwitch
+                  checked={form.watermark}
+                  onChange={(next) => update('watermark', next)}
+                  disabled={readOnly}
+                  label="照片水印"
+                />
+              </div>
+              {form.watermark ? (
+                <div className="mt-3">
+                  <label
+                    htmlFor="shop-watermark-text"
+                    className="mb-1.5 block text-sm font-medium text-zinc-700"
+                  >
+                    水印文字
+                  </label>
+                  <input
+                    id="shop-watermark-text"
+                    type="text"
+                    maxLength={16}
+                    value={form.watermark_text}
+                    onChange={(e) => update('watermark_text', e.target.value)}
+                    disabled={readOnly}
+                    placeholder={form.shop_name || tenant.name}
+                    className={mInput}
+                  />
+                  <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+                    默认显示店铺名，最多 16 个字符；水印显示在照片左下角，视频不加水印。
+                  </p>
+                </div>
+              ) : null}
+            </div>
+
+            <div>
+              <p className="mb-2 text-sm font-medium text-zinc-700">相册语言</p>
+              <div className="flex flex-wrap gap-2">
+                {LANG_OPTIONS.map((opt) => {
+                  const allowed = planLangs.includes(opt.code);
+                  const checked = form.langs.includes(opt.code);
+                  return (
+                    <label
+                      key={opt.code}
+                      className={`inline-flex h-11 items-center gap-2 rounded-xl border px-3.5 text-sm transition ${
+                        !allowed
+                          ? 'cursor-not-allowed border-zinc-200 bg-zinc-50 text-zinc-400'
+                          : checked
+                            ? 'cursor-pointer border-emerald-500 bg-emerald-50/60 text-zinc-800'
+                            : 'cursor-pointer border-zinc-200 bg-white text-zinc-600 active:bg-zinc-50'
+                      }`}
+                      title={!allowed ? '当前套餐不支持该语言' : undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={readOnly || !allowed}
+                        onChange={() => toggleLang(opt.code)}
+                        className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      {opt.label}
+                      {!allowed ? <span className="text-[11px]">（多门店版可用）</span> : null}
+                    </label>
+                  );
+                })}
+              </div>
+              {errors.lang ? <p className="mt-1.5 text-xs text-red-600">{errors.lang}</p> : null}
+              <p className="mt-2 text-xs leading-5 text-zinc-400">
+                当前套餐支持：{planLangs.join(' / ')}；相册会按顾客语言显示对应文案。
+              </p>
+            </div>
           </div>
-        </Card>
+        </MobileCard>
+
+        <FixedActionBar aboveTab>
+          <button
+            type="submit"
+            disabled={saving || readOnly}
+            title={readOnly ? '只读模式：店铺已停用或到期' : undefined}
+            data-testid="shop-save-btn"
+            className={mBtnPrimary}
+          >
+            {saving ? <Spinner className="h-4 w-4" /> : null}
+            {saving ? '保存中…' : '保存店铺信息'}
+          </button>
+        </FixedActionBar>
       </form>
-    </>
+    </div>
   );
 }

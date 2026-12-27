@@ -50,7 +50,7 @@ function ForbiddenAccount() {
           <button
             type="button"
             onClick={() => window.location.assign('/admin')}
-            className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-700"
+            className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-xl bg-indigo-600 px-4 text-base font-medium text-white transition active:bg-indigo-700"
           >
             前往总控后台
           </button>
@@ -60,7 +60,7 @@ function ForbiddenAccount() {
           onClick={() => {
             void logout().then(() => navigate('/login', { replace: true }));
           }}
-          className="mt-2 w-full rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
+          className="mt-2 inline-flex h-12 w-full items-center justify-center rounded-xl bg-zinc-900 px-4 text-base font-medium text-white transition active:bg-zinc-800"
         >
           退出并切换账号
         </button>
