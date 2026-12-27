@@ -113,7 +113,7 @@ export function AdminLoginPage() {
                 autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@klalbum.my"
+                placeholder="your@email.com"
                 className={inputClass}
               />
             </div>
