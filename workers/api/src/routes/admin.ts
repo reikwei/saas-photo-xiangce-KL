@@ -1090,7 +1090,7 @@ adminRoutes.patch('/system-config', async (c) => {
   if (usernameInput && !BASIC_AUTH_USERNAME_RE.test(usernameInput)) {
     issues.push({ path: 'username', message: 'invalid_username' });
   }
-  if (passwordInput && (passwordInput.length < 8 || passwordInput.length > 64)) {
+  if (passwordInput && (passwordInput.length < 3 || passwordInput.length > 64)) {
     issues.push({ path: 'password', message: 'invalid_password' });
   }
   if (issues.length > 0) return invalid(c, issues);

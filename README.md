@@ -184,7 +184,7 @@ npm run smoke:m3
 ### 总控「系统配置」与 Basic Auth 后台门禁
 
 - 页面：总控后台「审计日志」下方「系统配置」（`/admin/system`），配置 `GET/PATCH /api/admin/system-config`。
-- 规则：先配置访问账号（3–32 位字母数字 `._-`）和访问密码（8–64 位）并保存，再开启「开启 Basic Auth」；密码留空表示不修改已保存密码；首次开启前必须先设密码（否则 `400 password_required`）。
+- 规则：先配置访问账号（3–32 位字母数字 `._-`）和访问密码（3–64 位）并保存，再开启「开启 Basic Auth」；密码留空表示不修改已保存密码；首次开启前必须先设密码（否则 `400 password_required`）。
 - 生效：配置存于 `platform_settings`（`basic_auth_username` / `basic_auth_password_hash` / `basic_auth_enabled`）。**生产环境只要已存账号密码即强制开启**（忽略开关关闭）；本地 `wrangler dev` 由开关控制。生效时 `/admin`、`/admin/*`、`/api/admin`、`/api/admin/*` 需 `Authorization: Basic`，否则 401 + `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`；`/api/auth/*`、`/api/telegram/webhook`、`/app/*` 不受影响。用于阻断蜘蛛等对 `/admin/` 的访问。
 - **忘记 Basic Auth 密码时恢复**（删除配置后重新在总控「系统配置」页设置）：
   ```bash

@@ -1245,14 +1245,23 @@ async function main() {
     eq('username 太短 400', [badUser.status, badUser.json?.error], [400, 'invalid_request']);
     const badPass = await req('PATCH', '/api/admin/system-config', {
       cookie: adminCookie,
-      body: { password: 'short' },
+      body: { password: 'ab' },
     });
-    eq('password 太短 400', [badPass.status, badPass.json?.error], [400, 'invalid_request']);
+    eq('password 2 位太短 400', [badPass.status, badPass.json?.error], [400, 'invalid_request']);
     const enableNoPass = await req('PATCH', '/api/admin/system-config', {
       cookie: adminCookie,
       body: { enabled: true },
     });
     eq('开启但无密码 400 password_required', [enableNoPass.status, enableNoPass.json?.error], [400, 'password_required']);
+    const minPass = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { password: '123' },
+    });
+    eq(
+      'password 3 位通过校验',
+      [minPass.status, minPass.json?.basic_auth?.has_password],
+      [200, true],
+    );
 
     const saved = await req('PATCH', '/api/admin/system-config', {
       cookie: adminCookie,

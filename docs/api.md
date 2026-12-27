@@ -1180,7 +1180,7 @@ Body：`{ "password": "1234" }`
 Body：`{ "enabled"?: boolean, "username"?: string, "password"?: string }`
 
 - `username`：3–32 位字母、数字或 `._-`；留空/不传表示不修改已保存账号。
-- `password`：8–64 位；留空/不传表示不修改已保存密码（首次开启前必须先设密码）。
+- `password`：3–64 位；留空/不传表示不修改已保存密码（首次开启前必须先设密码）。
 - 开启（`enabled: true`）时若没有已保存密码且本次未传密码 → `400 { "error": "password_required" }`；没有已保存账号且本次未传账号 → `400 { "error": "username_required" }`。
 - 密码用 PBKDF2 哈希（`lib/password.ts` `hashPassword`）存 `platform_settings.basic_auth_password_hash`；写审计 `system_config.update`（`tenant_id = NULL`，`target = "system_config:basic_auth"`，`detail = { "changed": ["enabled","username","password"] }`，只记改了哪些字段，绝不记密码/哈希）。
 - **200**：返回与 GET 相同结构的 `{ basic_auth }`（保存后立即生效）。

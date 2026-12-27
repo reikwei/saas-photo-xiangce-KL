@@ -21,7 +21,7 @@ function saveErrorMessage(err: unknown): string {
     if (err.code === 'invalid_request') {
       const issue = err.issues?.[0];
       if (issue?.message === 'invalid_username') return '访问账号需为 3–32 位字母、数字或 . _ -';
-      if (issue?.message === 'invalid_password') return '访问密码需为 8–64 位';
+      if (issue?.message === 'invalid_password') return '访问密码需为 3–64 位';
     }
   }
   return errorMessage(err);
