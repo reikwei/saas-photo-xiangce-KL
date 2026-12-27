@@ -1,8 +1,506 @@
-export function App() {
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ApiError, fetchShop, fetchStaff, fetchStatus, postTrack } from './api';
+import type {
+  Lang,
+  PublicShopResponse,
+  PublicStaffItem,
+  PublicStatusResponse,
+} from './types';
+import { resolveChan, resolveRoute } from './slug';
+import {
+  LANG_STORAGE_KEY,
+  applyDocumentLang,
+  dictFor,
+  parseLanguages,
+  pickInitialLang,
+} from './i18n';
+import { Header } from './components/Header';
+import { StaffCard } from './components/StaffCard';
+import { StaffDrawer } from './components/StaffDrawer';
+import { Footer } from './components/Footer';
+import { ReportModal } from './components/ReportModal';
+import { StateView } from './components/StateView';
+import { IconInbox } from './icons';
+
+type PageState = 'loading' | 'ready' | 'suspended' | 'notfound' | 'error';
+
+const POLL_INTERVAL_MS = 60000;
+
+function readSavedLang(): Lang {
+  try {
+    return localStorage.getItem(LANG_STORAGE_KEY) === 'en' ? 'en' : 'zh';
+  } catch {
+    return 'zh';
+  }
+}
+
+function SkeletonGrid() {
   return (
-    <main class="placeholder">
-      <h1>今日在岗相册</h1>
-      <p>相册 H5 占位页，正式页面由前端线程实现。</p>
-    </main>
+    <div class="grid" aria-hidden="true">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div class="card skeleton-card" key={index}>
+          <div class="cover skeleton" />
+          <div class="card-body">
+            <div class="line skeleton" />
+            <div class="line short skeleton" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LoadingShell() {
+  return (
+    <div class="page">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="topbar-row">
+            <div class="brand-skeleton skeleton" />
+          </div>
+          <div class="tabs-skeleton">
+            <div class="tab-skeleton skeleton" />
+            <div class="tab-skeleton skeleton" />
+            <div class="tab-skeleton skeleton" />
+          </div>
+        </div>
+      </header>
+      <main class="main">
+        <SkeletonGrid />
+      </main>
+    </div>
+  );
+}
+
+export function App() {
+  const route = useMemo(() => resolveRoute(), []);
+  const slug = route.slug;
+
+  const [pageState, setPageState] = useState<PageState>(() => (slug ? 'loading' : 'notfound'));
+  const [reloadToken, setReloadToken] = useState(0);
+  const [shopData, setShopData] = useState<PublicShopResponse | null>(null);
+  const [staff, setStaff] = useState<PublicStaffItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  const [zoneId, setZoneId] = useState<string | null>(null);
+  const [outcallOnly, setOutcallOnly] = useState(false);
+  const [lang, setLang] = useState<Lang>(readSavedLang);
+  const [now, setNow] = useState(() => Date.now());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+
+  const staffRef = useRef(staff);
+  staffRef.current = staff;
+  const filtersRef = useRef({ zoneId, outcallOnly });
+  filtersRef.current = { zoneId, outcallOnly };
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const listLoadingRef = useRef(listLoading);
+  listLoadingRef.current = listLoading;
+  const seqRef = useRef(0);
+  const statusIdsRef = useRef<Set<string> | null>(null);
+  const chanRef = useRef<string | null>(null);
+
+  const dict = dictFor(lang);
+  const availableLangs = useMemo<Lang[]>(
+    () => (shopData ? parseLanguages(shopData.plan.languages) : ['zh']),
+    [shopData],
+  );
+
+  useEffect(() => {
+    applyDocumentLang(lang);
+  }, [lang]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function reloadCurrentStaff() {
+    const { zoneId: z, outcallOnly: o } = filtersRef.current;
+    const pages = Math.max(1, pageRef.current);
+    const seq = ++seqRef.current;
+    try {
+      const results = await Promise.all(
+        Array.from({ length: pages }, (_, index) =>
+          fetchStaff(slug, { zone: z, outcall: o, page: index + 1 }),
+        ),
+      );
+      if (seq !== seqRef.current) return;
+      const seen = new Set<string>();
+      const items: PublicStaffItem[] = [];
+      for (const result of results) {
+        for (const item of result.items) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            items.push(item);
+          }
+        }
+      }
+      const nonEmptyPages = results.filter((result) => result.items.length > 0).length || 1;
+      const last = results[results.length - 1];
+      setStaff(items);
+      setPage(nonEmptyPages);
+      setHasMore(last.has_more);
+      setListError(false);
+      setMoreError(false);
+    } catch {
+      // keep the current list; the next poll retries
+    }
+  }
+
+  function applyStatus(status: PublicStatusResponse) {
+    const map = new Map(status.items.map((item) => [item.id, item]));
+    const nextIds = new Set(status.items.map((item) => item.id));
+    const prevIds = statusIdsRef.current;
+    let idsChanged = false;
+    if (prevIds) {
+      if (prevIds.size !== nextIds.size) {
+        idsChanged = true;
+      } else {
+        for (const id of nextIds) {
+          if (!prevIds.has(id)) {
+            idsChanged = true;
+            break;
+          }
+        }
+      }
+    }
+    statusIdsRef.current = nextIds;
+
+    const missing = staffRef.current.some((item) => !map.has(item.id));
+
+    const merge = (item: PublicStaffItem): PublicStaffItem => {
+      const update = map.get(item.id);
+      if (!update) return item;
+      if (update.status === item.status && update.end_time === item.end_time) return item;
+      return { ...item, status: update.status, end_time: update.end_time };
+    };
+
+    setStaff((prev) => prev.map(merge));
+
+    if ((idsChanged || missing) && !listLoadingRef.current) {
+      void reloadCurrentStaff();
+    }
+  }
+
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    statusIdsRef.current = null;
+    seqRef.current += 1;
+    setPageState('loading');
+    setShopData(null);
+    setStaff([]);
+    setZoneId(null);
+    setOutcallOnly(false);
+    setSelectedId(null);
+    setReportOpen(false);
+    setPage(1);
+    setHasMore(false);
+    setListLoading(false);
+    setListError(false);
+    setLoadingMore(false);
+    setMoreError(false);
+
+    const resolvedChan = resolveChan(slug, route.chan);
+    chanRef.current = resolvedChan;
+
+    (async () => {
+      try {
+        const [shopRes, staffRes] = await Promise.all([
+          fetchShop(slug),
+          fetchStaff(slug, { page: 1 }),
+        ]);
+        if (cancelled) return;
+
+        setShopData(shopRes);
+        setStaff(staffRes.items);
+        setPage(1);
+        setHasMore(staffRes.has_more);
+        setPageState('ready');
+
+        const theme = shopRes.shop.theme === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = theme;
+        document.title = shopRes.shop.name || dictFor('zh').pageTitleFallback;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f5f2ec' : '#0e1014');
+
+        const initialLang = pickInitialLang(parseLanguages(shopRes.plan.languages));
+        setLang(initialLang);
+
+        fetchStatus(slug)
+          .then((status) => {
+            if (!cancelled) applyStatus(status);
+          })
+          .catch(() => {
+            // status merge is best-effort on first paint
+          });
+
+        postTrack(slug, resolvedChan ? { event: 'view', chan: resolvedChan } : { event: 'view' }).catch(
+          () => {
+            // tracking must never affect the page
+          },
+        );
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 403) setPageState('suspended');
+        else if (err instanceof ApiError && err.status === 404) setPageState('notfound');
+        else setPageState('error');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, reloadToken]);
+
+  useEffect(() => {
+    if (pageState !== 'ready' || !slug) return;
+    let timer: number | undefined;
+    let stopped = false;
+
+    const poll = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const status = await fetchStatus(slug);
+        if (!stopped) applyStatus(status);
+      } catch {
+        // ignore transient polling errors
+      }
+    };
+
+    const start = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = window.setInterval(() => void poll(), POLL_INTERVAL_MS);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void poll();
+        start();
+      } else if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    };
+
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageState, slug]);
+
+  async function loadFirstPage(nextZone: string | null, nextOutcall: boolean) {
+    const seq = ++seqRef.current;
+    setListLoading(true);
+    setListError(false);
+    setMoreError(false);
+    setStaff([]);
+    setPage(1);
+    setHasMore(false);
+    try {
+      const res = await fetchStaff(slug, { zone: nextZone, outcall: nextOutcall, page: 1 });
+      if (seq !== seqRef.current) return;
+      setStaff(res.items);
+      setPage(1);
+      setHasMore(res.has_more);
+      setListLoading(false);
+    } catch (err) {
+      if (seq !== seqRef.current) return;
+      setListLoading(false);
+      if (err instanceof ApiError && err.status === 403) setPageState('suspended');
+      else if (err instanceof ApiError && err.status === 404) setPageState('notfound');
+      else setListError(true);
+    }
+  }
+
+  async function loadMore() {
+    if (loadingMore || !hasMore) return;
+    const { zoneId: z, outcallOnly: o } = filtersRef.current;
+    const nextPage = pageRef.current + 1;
+    const seq = seqRef.current;
+    setLoadingMore(true);
+    setMoreError(false);
+    try {
+      const res = await fetchStaff(slug, { zone: z, outcall: o, page: nextPage });
+      if (seq !== seqRef.current) return;
+      setStaff((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...res.items.filter((item) => !seen.has(item.id))];
+      });
+      setPage(nextPage);
+      setHasMore(res.has_more);
+    } catch {
+      if (seq !== seqRef.current) return;
+      setMoreError(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  function handleZoneChange(next: string | null) {
+    if (next === zoneId) return;
+    filtersRef.current = { zoneId: next, outcallOnly };
+    setZoneId(next);
+    void loadFirstPage(next, outcallOnly);
+  }
+
+  function handleOutcallToggle() {
+    const next = !outcallOnly;
+    filtersRef.current = { zoneId, outcallOnly: next };
+    setOutcallOnly(next);
+    void loadFirstPage(zoneId, next);
+  }
+
+  function handleLangChange(next: Lang) {
+    setLang(next);
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, next);
+    } catch {
+      // storage may be unavailable
+    }
+  }
+
+  function handleWhatsAppClick() {
+    postTrack(
+      slug,
+      chanRef.current ? { event: 'wa_click', chan: chanRef.current } : { event: 'wa_click' },
+    ).catch(() => {
+      // ignore
+    });
+  }
+
+  const selected = selectedId ? staff.find((item) => item.id === selectedId) ?? null : null;
+
+  useEffect(() => {
+    if (selectedId && !staff.some((item) => item.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [staff, selectedId]);
+
+  const overlayOpen = Boolean(selected) || reportOpen;
+  const reportOpenRef = useRef(reportOpen);
+  reportOpenRef.current = reportOpen;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (reportOpenRef.current) setReportOpen(false);
+      else if (selectedIdRef.current) setSelectedId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [overlayOpen]);
+
+  if (pageState === 'loading') return <LoadingShell />;
+  if (pageState === 'suspended') return <StateView kind="suspended" dict={dict} />;
+  if (pageState === 'notfound') return <StateView kind="notfound" dict={dict} />;
+  if (pageState === 'error' || !shopData) {
+    return (
+      <StateView kind="error" dict={dict} onRetry={() => setReloadToken((value) => value + 1)} />
+    );
+  }
+
+  return (
+    <div class="page">
+      <Header
+        shopName={shopData.shop.name}
+        zones={shopData.zones}
+        zoneId={zoneId}
+        outcallOnly={outcallOnly}
+        lang={lang}
+        langs={availableLangs}
+        dict={dict}
+        onLangChange={handleLangChange}
+        onZoneChange={handleZoneChange}
+        onOutcallToggle={handleOutcallToggle}
+      />
+      <main class="main">
+        {listLoading ? (
+          <SkeletonGrid />
+        ) : listError ? (
+          <div class="inline-error">
+            <p>{dict.errorBody}</p>
+            <button
+              type="button"
+              class="state-btn"
+              onClick={() => void loadFirstPage(zoneId, outcallOnly)}
+            >
+              {dict.retry}
+            </button>
+          </div>
+        ) : staff.length === 0 ? (
+          <div class="empty">
+            <div class="empty-icon">
+              <IconInbox size={26} />
+            </div>
+            <div class="empty-title">{dict.emptyTitle}</div>
+            <div class="empty-hint">{dict.emptyHint}</div>
+          </div>
+        ) : (
+          <>
+            <div class="grid">
+              {staff.map((item) => (
+                <StaffCard
+                  key={item.id}
+                  item={item}
+                  now={now}
+                  dict={dict}
+                  onOpen={setSelectedId}
+                />
+              ))}
+            </div>
+            {hasMore ? (
+              <button
+                type="button"
+                class="load-more"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                {loadingMore ? dict.loadingMore : moreError ? dict.loadMoreError : dict.loadMore}
+              </button>
+            ) : (
+              <div class="list-end">{dict.allLoaded}</div>
+            )}
+          </>
+        )}
+        <Footer shop={shopData.shop} dict={dict} onReport={() => setReportOpen(true)} />
+      </main>
+      {selected && (
+        <StaffDrawer
+          item={selected}
+          shop={shopData.shop}
+          lang={lang}
+          dict={dict}
+          now={now}
+          onClose={() => setSelectedId(null)}
+          onWhatsAppClick={handleWhatsAppClick}
+        />
+      )}
+      {reportOpen && (
+        <ReportModal slug={slug} dict={dict} onClose={() => setReportOpen(false)} />
+      )}
+    </div>
   );
 }

@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { buildWaMessage, type Dict } from '../i18n';
+import type { Lang, PublicShop, PublicStaffItem } from '../types';
+import { getDisplayStatus, gradientFor, statusText } from '../status';
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconClose,
+  IconWhatsApp,
+} from '../icons';
+
+interface StaffDrawerProps {
+  item: PublicStaffItem;
+  shop: PublicShop;
+  lang: Lang;
+  dict: Dict;
+  now: number;
+  onClose: () => void;
+  onWhatsAppClick: () => void;
+}
+
+export function StaffDrawer({
+  item,
+  shop,
+  lang,
+  dict,
+  now,
+  onClose,
+  onWhatsAppClick,
+}: StaffDrawerProps) {
+  const [index, setIndex] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+  const media = item.media;
+  const count = media.length;
+  const safeIndex = count > 0 ? Math.min(index, count - 1) : 0;
+  const current = count > 0 ? media[safeIndex] : null;
+  const name = item.name?.trim() || item.code;
+  const ds = getDisplayStatus(item, now);
+  const label = statusText(dict, ds);
+
+  useEffect(() => {
+    setIndex(0);
+  }, [item.id]);
+
+  const go = (delta: number) => {
+    if (count <= 1) return;
+    setIndex((prev) => (prev + delta + count) % count);
+  };
+
+  const whatsapp = shop.whatsapp?.replace(/\D/g, '') ?? '';
+  const waHref = whatsapp
+    ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(buildWaMessage(lang, item.code, item.name))}`
+    : '';
+
+  return (
+    <div class="drawer-backdrop" onClick={onClose}>
+      <section
+        class="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${item.code} ${name}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div
+          class="carousel"
+          onTouchStart={(event) => {
+            touchStartX.current = event.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(event) => {
+            const start = touchStartX.current;
+            touchStartX.current = null;
+            if (start == null) return;
+            const end = event.changedTouches[0]?.clientX ?? start;
+            const delta = end - start;
+            if (Math.abs(delta) > 40) go(delta < 0 ? 1 : -1);
+          }}
+        >
+          <button type="button" class="drawer-close" onClick={onClose} aria-label={dict.close}>
+            <IconClose size={18} />
+          </button>
+          <div class="carousel-stage">
+            {current ? (
+              current.type === 'video' ? (
+                <video
+                  key={current.id}
+                  class="carousel-media"
+                  src={current.url}
+                  controls
+                  playsInline
+                  preload="metadata"
+                />
+              ) : (
+                <img key={current.id} class="carousel-media" src={current.url} alt={name} />
+              )
+            ) : (
+              <div class="carousel-ph" style={{ background: gradientFor(`${item.code}${name}`) }}>
+                <span class="ph-char">{name.charAt(0)}</span>
+                <span class="ph-code">{item.code}</span>
+              </div>
+            )}
+          </div>
+          {count > 1 && (
+            <>
+              <button
+                type="button"
+                class="carousel-arrow left"
+                onClick={() => go(-1)}
+                aria-label={dict.prev}
+              >
+                <IconChevronLeft size={20} />
+              </button>
+              <button
+                type="button"
+                class="carousel-arrow right"
+                onClick={() => go(1)}
+                aria-label={dict.next}
+              >
+                <IconChevronRight size={20} />
+              </button>
+              <div class="carousel-dots">
+                {media.map((m, i) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    class={`dot-btn ${i === safeIndex ? 'active' : ''}`}
+                    aria-label={`${i + 1}/${count}`}
+                    aria-current={i === safeIndex}
+                    onClick={() => setIndex(i)}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        <div class="drawer-info">
+          <div class="drawer-title-row">
+            <span class="code-pill">{item.code}</span>
+            <h2 class="drawer-name">{name}</h2>
+          </div>
+          <div class="drawer-meta">
+            {item.zone_name && <span class="meta-zone">{item.zone_name}</span>}
+            <span class={`status-pill ${ds.status}`}>
+              <i class="dot" />
+              {label}
+            </span>
+            {item.outcall === 1 && <span class="outcall-pill">{dict.outcall}</span>}
+          </div>
+          {item.bio && <p class="drawer-bio">{item.bio}</p>}
+          {waHref && (
+            <a
+              class="wa-btn"
+              href={waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onWhatsAppClick}
+            >
+              <IconWhatsApp size={20} />
+              <span>{dict.bookWhatsApp}</span>
+            </a>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
