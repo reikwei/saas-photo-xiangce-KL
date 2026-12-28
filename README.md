@@ -323,6 +323,7 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 
 - `demo.welotg.com/*` → `kl-album-api`（相册，按 Host 解析 slug）
 - `p.welotg.com/*` → `kl-album-api`（`/` 302 到 `/app/`；`/app/*` 商家后台；`/{slug}` 相册路径兜底）
+- `photo.welotg.com/*` → `kl-album-api`（官网静态预渲染页 `/site/*`、`/robots.txt`、`/sitemap.xml`、`/tgall` 聚合页）
 
 线上地址：
 
@@ -339,6 +340,20 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 > `wrangler.toml` 已设置 `workers_dev = false` 与 `preview_urls = false`：不使用 `*.workers.dev` 域名与预览 URL，只通过自定义域名（`p.welotg.com` / `{slug}.welotg.com`）访问。Telegram webhook 与 `APP_BASE_URL` 均使用 `https://p.welotg.com`。
 
 > 新增租户时，Worker 在注册流程中通过 Cloudflare API 为 `{slug}.welotg.com/*` 添加指向 `kl-album-api` 的精确 Worker 路由（`*.welotg.com` A 记录已代理泛解析）；若自动开通失败，可在总控租户详情点「重新开通路由」或调用 `POST /api/admin/tenants/:id/provision-route`。**不要添加 `*.welotg.com/*` 泛路由**（会劫持现有子域名）。
+
+### 官网 SEO 与静态预渲染（photo.welotg.com）
+
+官网（`apps/web/src/site/*`）在 `npm run build` 时做静态预渲染，不再只返回空 SPA shell：
+
+- `vite build` 生成客户端资源；`vite build --ssr src/site/entry-server.tsx --outDir dist-ssr` 生成 SSR 入口；`scripts/prerender-site.mjs` 渲染 12 个静态页面（中文 + 英文）+ `404.html` + `robots.txt` + `sitemap.xml` 到 `apps/web/dist/pages/`。
+- `scripts/assemble-dist.mjs` 把 `apps/web/dist/pages/` 复制到 `dist/site/`，把 `robots.txt` / `sitemap.xml` 复制到 `dist/` 根目录；`apps/web/dist/site/` 仍是公开图片（`/app/site/*.jpg`），两者不要混淆。
+- Worker 对 `photo.welotg.com` 的官网路由从 `dist/site/` 返回预渲染 HTML：`/`、`/pricing`、`/cases`、`/faq`、`/privacy`、`/terms`，以及英文 `/en`、`/en/pricing`、`/en/cases`、`/en/faq`、`/en/privacy`、`/en/terms`；`/robots.txt`、`/sitemap.xml` 分别返回 `dist/site/robots.txt`、`dist/site/sitemap.xml`；未知路径返回 `404.html`（HTTP 404）。
+- `/app/index.html`（商家后台 / 总控 / 注册 / tgall 的 shell）带 `noindex,nofollow`；`/tgall` 仍走 app shell，不参与官网收录。
+- 每个预渲染页面包含独立的 `<title>`、`description`、`keywords`、`canonical`、`hreflang`（`zh-CN` / `en` / `x-default`）、Open Graph / Twitter 卡片，以及 JSON-LD（`Organization`、`WebSite`、`SoftwareApplication`、`FAQPage`、`BreadcrumbList`）。客户端路由切换时由 `apps/web/src/site/seo.ts` 的 `applySeo()` 同步更新 head。
+- 英文页面使用独立 URL（`/en/...`），语言切换直接跳转对应 URL，不再只依赖 `localStorage`。
+- 本地验证：`npm run build` 后 `npx wrangler dev --port 8787 --ip 127.0.0.1`，用 `curl -H "Host: photo.welotg.com" http://127.0.0.1:8787/pricing` 查看预渲染 HTML。
+- Cloudflare 的 Managed robots.txt 会在源站 robots.txt 前追加 Content Signals 内容；我们的 `Sitemap: https://photo.welotg.com/sitemap.xml` 会出现在后面。若需去掉托管段，可在 Cloudflare 控制台 `welotg.com` → Security → Settings →「Manage your robots.txt」关闭。
+- Google Sites 版本物料包在 `../googlewebsite/`（`README.md` 有逐步操作说明、`pages/` 文案、`embed/` 嵌入代码、`assets/` 图片）。主站 `frame-ancestors 'none'`，Google Sites 不要用 iframe 直接嵌主站，使用物料包里的自包含 HTML 嵌入代码。
 
 ### Telegram 通知机器人
 

@@ -3,12 +3,28 @@
 @theme {
   --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system,
     "Segoe UI", sans-serif;
+  --font-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, "Times New Roman", serif;
+  --color-paper: #fbf8f4;
+  --color-paper-2: #f5efe6;
+  --color-ink: #1f1b18;
+  --color-ink-soft: #5c534b;
+  --color-sakura-50: #fff1f5;
+  --color-sakura-100: #ffe4ec;
+  --color-sakura-200: #fecdd9;
+  --color-sakura-300: #fda4bd;
+  --color-sakura-400: #fb7199;
+  --color-sakura-500: #e94b7b;
+  --color-sakura-600: #d6336c;
+  --color-sakura-700: #b02458;
+  --color-sakura-800: #8c1c46;
+  --color-sakura-900: #741a3d;
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    scroll-padding-top: 5rem;
   }
 
   body {

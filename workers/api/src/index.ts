@@ -42,6 +42,21 @@ app.all('/admin', (c) => serveAppShell(c));
 app.all('/admin/*', (c) => serveAppShell(c));
 app.all('/signup', (c) => serveAppShell(c));
 
+const SITE_ROUTES = new Set([
+  '/',
+  '/pricing',
+  '/cases',
+  '/faq',
+  '/privacy',
+  '/terms',
+  '/en',
+  '/en/pricing',
+  '/en/cases',
+  '/en/faq',
+  '/en/privacy',
+  '/en/terms',
+]);
+
 app.all('*', async (c) => {
   const host = new URL(c.req.url).hostname.toLowerCase();
   const path = c.req.path;
@@ -53,7 +68,20 @@ app.all('*', async (c) => {
     path === '/app' ||
     path.startsWith('/app/');
   if (host === 'photo.welotg.com' && !isReserved) {
-    return serveAppShell(c);
+    if (path === '/robots.txt') return serveSiteFile(c, '/site/robots.txt');
+    if (path === '/sitemap.xml') return serveSiteFile(c, '/site/sitemap.xml');
+    if (path === '/favicon.ico') return serveSiteFile(c, '/app/favicon.ico');
+    if (path === '/tgall' || path === '/tgall/') return serveAppShell(c);
+    if (path.startsWith('/site/')) return c.json({ error: 'not_found' }, 404);
+    const normalized = path.length > 1 ? path.replace(/\/+$/, '') : '/';
+    if (SITE_ROUTES.has(normalized)) {
+      const file = normalized === '/' ? '/site/index.html' : `/site${normalized}/index.html`;
+      const res = await c.env.ASSETS.fetch(new URL(file, c.req.url).toString());
+      if (res.status === 200) return res;
+    }
+    const notFoundFile = path === '/en' || path.startsWith('/en/') ? '/site/en/404.html' : '/site/404.html';
+    const notFound = await c.env.ASSETS.fetch(new URL(notFoundFile, c.req.url).toString());
+    return new Response(notFound.body, { status: 404, headers: notFound.headers });
   }
   if (host === 'p.welotg.com' && c.req.path === '/' && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
     return c.redirect('/app/', 302);
@@ -65,6 +93,12 @@ app.all('*', async (c) => {
   }
   return injectAlbumOg(c, res);
 });
+
+async function serveSiteFile(c: Context<AppEnv>, file: string): Promise<Response> {
+  const res = await c.env.ASSETS.fetch(new URL(file, c.req.url).toString());
+  if (res.status !== 200) return c.json({ error: 'not_found' }, 404);
+  return res;
+}
 
 async function serveAppShell(c: Context<AppEnv>): Promise<Response> {
   const path = c.req.path;

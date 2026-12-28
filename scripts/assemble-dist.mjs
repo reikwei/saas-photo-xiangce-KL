@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -35,11 +35,27 @@ if (existsSync(join(albumDist, 'index.html'))) {
 
 const webDist = join(root, 'apps/web/dist');
 const appDir = join(dist, 'app');
+const siteDir = join(webDist, 'pages');
 if (existsSync(join(webDist, 'index.html'))) {
-  cpSync(webDist, appDir, { recursive: true });
+  cpSync(webDist, appDir, {
+    recursive: true,
+    filter: (src) => src !== siteDir && !src.startsWith(`${siteDir}${sep}`),
+  });
   console.log('[assemble] apps/web/dist -> dist/app/');
 } else {
   mkdirSync(appDir, { recursive: true });
   writeFileSync(join(appDir, 'index.html'), placeholder('商家后台（占位）'));
   console.log('[assemble] apps/web/dist 不存在，写入占位 dist/app/index.html');
+}
+
+if (existsSync(siteDir)) {
+  cpSync(siteDir, join(dist, 'site'), { recursive: true });
+  for (const file of ['robots.txt', 'sitemap.xml']) {
+    if (existsSync(join(siteDir, file))) {
+      cpSync(join(siteDir, file), join(dist, file));
+    }
+  }
+  console.log('[assemble] apps/web/dist/pages -> dist/site/（含 robots.txt / sitemap.xml）');
+} else {
+  console.log('[assemble] apps/web/dist/pages 不存在，跳过官网静态页');
 }

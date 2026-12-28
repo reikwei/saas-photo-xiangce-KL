@@ -3,7 +3,6 @@ import type { SiteDict, SiteLang } from './content';
 
 export interface SiteContextValue {
   lang: SiteLang;
-  setLang: (lang: SiteLang) => void;
   t: SiteDict;
 }
 

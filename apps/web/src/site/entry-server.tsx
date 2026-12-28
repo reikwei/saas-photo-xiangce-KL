@@ -1,0 +1,37 @@
+import { renderToString } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { SiteApp } from './SiteApp';
+import { buildHeadTags, getRouteMeta } from './seo';
+
+export function render(url: string): string {
+  return renderToString(
+    <MemoryRouter initialEntries={[url]}>
+      <SiteApp />
+    </MemoryRouter>,
+  );
+}
+
+export function renderDocument(url: string, assetTags: string): { html: string; status: number } {
+  const meta = getRouteMeta(url);
+  const body = render(url);
+  const head = buildHeadTags(url);
+  const lang = meta.lang === 'zh' ? 'zh-CN' : 'en';
+  const html = `<!doctype html>
+<html lang="${lang}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fbf8f4" />
+    <link rel="icon" href="/app/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="/app/logo.png" />
+    <link rel="apple-touch-icon" href="/app/logo.png" />
+    ${head}
+    ${assetTags}
+  </head>
+  <body>
+    <div id="root">${body}</div>
+  </body>
+</html>
+`;
+  return { html, status: meta.status };
+}

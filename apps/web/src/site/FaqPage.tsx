@@ -1,46 +1,55 @@
 import { useSite } from './context';
+import { localePath } from './seo';
 import {
   CONTACT_EMAIL,
   FaqList,
-  SectionHeading,
-  TrialLink,
+  PageHero,
   TELEGRAM_URL,
+  TrialLink,
 } from './shared';
 
 export function FaqPage() {
   const { t, lang } = useSite();
   return (
     <>
-      <section className="border-b border-zinc-200 bg-[#faf9f6] py-12 sm:py-16">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <SectionHeading
-            eyebrow={lang === 'zh' ? '常见问题' : 'FAQ'}
-            title={t.faq.title}
-            subtitle={t.faq.subtitle}
-          />
-        </div>
-      </section>
+      <PageHero
+        title={t.faq.title}
+        subtitle={t.faq.subtitle}
+        breadcrumbs={[
+          { label: lang === 'zh' ? '首页' : 'Home', to: localePath(lang, '/') },
+          { label: t.faq.title },
+        ]}
+      />
 
-      <section className="bg-white py-12 sm:py-16">
+      <section className="bg-paper py-14 sm:py-20">
         <div className="mx-auto max-w-4xl px-4 sm:px-6">
-          <FaqList items={t.faq.items} />
+          <div className="space-y-12">
+            {t.faq.groups.map((group) => (
+              <div key={group.title}>
+                <h2 className="font-display text-2xl font-bold text-ink">{group.title}</h2>
+                <div className="mt-5">
+                  <FaqList items={group.items} />
+                </div>
+              </div>
+            ))}
+          </div>
 
-          <div className="mt-8 rounded-2xl border border-zinc-200 bg-zinc-50/70 p-5 sm:p-6">
-            <h2 className="text-base font-bold text-zinc-900">{t.faq.stillTitle}</h2>
-            <p className="mt-1.5 text-sm leading-6 text-zinc-600">{t.faq.stillDesc}</p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-12 rounded-3xl border border-sakura-200 bg-sakura-50/60 p-6 sm:p-8">
+            <h2 className="font-display text-xl font-bold text-ink">{t.faq.stillTitle}</h2>
+            <p className="mt-2 text-sm leading-7 text-ink-soft">{t.faq.stillDesc}</p>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
               <TrialLink />
               <a
                 href={TELEGRAM_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50"
+                className="inline-flex items-center justify-center rounded-full border border-ink/15 bg-white px-5 py-3 text-sm font-semibold text-ink transition hover:border-sakura-300 hover:text-sakura-700"
               >
                 Telegram {t.common.telegram}
               </a>
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
-                className="text-sm font-medium text-red-700 hover:underline"
+                className="text-sm font-medium text-sakura-700 underline decoration-sakura-300 underline-offset-2 hover:text-sakura-800"
               >
                 {t.common.email}
               </a>
