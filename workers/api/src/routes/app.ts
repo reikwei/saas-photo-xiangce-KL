@@ -941,10 +941,12 @@ appRoutes.get('/billing', async (c) => {
 const INVOICE_CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
 function invoiceCode(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
   let out = '';
-  for (let i = 0; i < bytes.length; i++) {
-    out += INVOICE_CODE_CHARS[bytes[i] % INVOICE_CODE_CHARS.length];
+  while (out.length < 10) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    for (let i = 0; i < bytes.length && out.length < 10; i++) {
+      if (bytes[i] < 252) out += INVOICE_CODE_CHARS[bytes[i] % INVOICE_CODE_CHARS.length];
+    }
   }
   return `photo_${out}`;
 }
@@ -963,21 +965,32 @@ appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
   const endDate = cycle === 'month' ? addMonthsClamped(startDate, 1) : addYearsClamped(startDate, 1);
   const amount = cycle === 'month' ? plan.price_month : plan.price_year;
 
-  const id = invoiceCode();
-  await c.env.DB.prepare(
-    'INSERT INTO invoices (id, tenant_id, plan_id, cycle, amount, period_start, period_end, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  )
-    .bind(
-      id,
-      tenant.id,
-      plan.id,
-      cycle,
-      amount,
-      startDate.toISOString(),
-      endDate.toISOString(),
-      'unpaid',
-    )
-    .run();
+  let id = invoiceCode();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await c.env.DB.prepare(
+        'INSERT INTO invoices (id, tenant_id, plan_id, cycle, amount, period_start, period_end, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+        .bind(
+          id,
+          tenant.id,
+          plan.id,
+          cycle,
+          amount,
+          startDate.toISOString(),
+          endDate.toISOString(),
+          'unpaid',
+        )
+        .run();
+      break;
+    } catch (err) {
+      if (attempt < 4 && err instanceof Error && /UNIQUE constraint failed: invoices\.id/i.test(err.message)) {
+        id = invoiceCode();
+        continue;
+      }
+      throw err;
+    }
+  }
   const invoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
     .bind(id)
     .first<Invoice>();
