@@ -6,6 +6,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconClose,
+  IconPlay,
   IconWhatsApp,
 } from '../icons';
 
@@ -32,7 +33,11 @@ export function StaffDrawer({
 }: StaffDrawerProps) {
   const [index, setIndex] = useState(0);
   const [ratio, setRatio] = useState<{ id: string; value: string } | null>(null);
+  const [ended, setEnded] = useState(false);
+  const [mutedHint, setMutedHint] = useState(false);
   const touchStartX = useRef<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const mutedHintTimer = useRef<number | null>(null);
   const media = item.media;
   const count = media.length;
   const safeIndex = count > 0 ? Math.min(index, count - 1) : 0;
@@ -51,6 +56,56 @@ export function StaffDrawer({
   useEffect(() => {
     setIndex(0);
   }, [item.id]);
+
+  useEffect(() => {
+    setEnded(false);
+    setMutedHint(false);
+    if (mutedHintTimer.current != null) {
+      window.clearTimeout(mutedHintTimer.current);
+      mutedHintTimer.current = null;
+    }
+    if (!current || current.type !== 'video') return;
+    const video = videoRef.current;
+    if (!video) return;
+    let cancelled = false;
+    const start = async () => {
+      try {
+        video.muted = false;
+        await video.play();
+      } catch (error) {
+        if (cancelled) return;
+        if ((error as DOMException | undefined)?.name === 'AbortError') return;
+        try {
+          video.muted = true;
+          await video.play();
+          if (cancelled) return;
+          setMutedHint(true);
+          mutedHintTimer.current = window.setTimeout(() => {
+            setMutedHint(false);
+            mutedHintTimer.current = null;
+          }, 3500);
+        } catch {
+          // Autoplay blocked even when muted; native controls remain available.
+        }
+      }
+    };
+    void start();
+    return () => {
+      cancelled = true;
+      if (mutedHintTimer.current != null) {
+        window.clearTimeout(mutedHintTimer.current);
+        mutedHintTimer.current = null;
+      }
+    };
+  }, [current?.id, current?.type]);
+
+  const replay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    setEnded(false);
+    video.currentTime = 0;
+    void video.play().catch(() => setEnded(true));
+  };
 
   const go = (delta: number) => {
     if (count <= 1) return;
@@ -93,6 +148,11 @@ export function StaffDrawer({
               {safeIndex + 1} / {count}
             </span>
           )}
+          {mutedHint && (
+            <span class="carousel-muted-hint" role="status">
+              {dict.mutedHint}
+            </span>
+          )}
           <div
             class={`carousel-stage${current?.type === 'video' ? ' is-video' : ''}`}
             onContextMenu={(event) => event.preventDefault()}
@@ -108,26 +168,47 @@ export function StaffDrawer({
                 }
               >
                 {current.type === 'video' ? (
-                  <video
-                    key={current.id}
-                    class="carousel-media"
-                    src={current.url}
-                    controls
-                    controlsList="nodownload"
-                    draggable={false}
-                    playsInline
-                    preload="metadata"
-                    onContextMenu={(event) => event.preventDefault()}
-                    onLoadedMetadata={(event) => {
-                      const video = event.currentTarget;
-                      if (video.videoWidth > 0 && video.videoHeight > 0) {
-                        setRatio({
-                          id: current.id,
-                          value: `${video.videoWidth} / ${video.videoHeight}`,
-                        });
-                      }
-                    }}
-                  />
+                  <>
+                    <video
+                      key={current.id}
+                      ref={videoRef}
+                      class="carousel-media"
+                      src={current.url}
+                      controls
+                      controlsList="nodownload"
+                      draggable={false}
+                      playsInline
+                      preload="metadata"
+                      onContextMenu={(event) => event.preventDefault()}
+                      onPlay={() => setEnded(false)}
+                      onEnded={() => setEnded(true)}
+                      onVolumeChange={(event) => {
+                        if (!event.currentTarget.muted) setMutedHint(false);
+                      }}
+                      onLoadedMetadata={(event) => {
+                        const video = event.currentTarget;
+                        if (video.videoWidth > 0 && video.videoHeight > 0) {
+                          setRatio({
+                            id: current.id,
+                            value: `${video.videoWidth} / ${video.videoHeight}`,
+                          });
+                        }
+                      }}
+                    />
+                    {ended && (
+                      <button
+                        type="button"
+                        class="carousel-replay"
+                        aria-label={dict.replay}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          replay();
+                        }}
+                      >
+                        <IconPlay size={28} />
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <>
                     <img

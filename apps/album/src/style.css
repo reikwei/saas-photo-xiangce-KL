@@ -1048,6 +1048,53 @@ video {
   bottom: 68px;
 }
 
+.carousel-replay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: rgba(8, 10, 14, 0.62);
+  color: #fff;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: fade-in 0.18s ease-out;
+}
+
+.carousel-replay svg {
+  margin-left: 4px;
+}
+
+.carousel-replay:active {
+  transform: translate(-50%, -50%) scale(0.94);
+}
+
+.carousel-muted-hint {
+  position: absolute;
+  top: calc(58px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 4;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(8, 10, 14, 0.72);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: fade-in 0.2s ease-out;
+}
+
 .dot-btn {
   width: 6px;
   height: 6px;
