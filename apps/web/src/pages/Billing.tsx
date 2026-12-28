@@ -328,7 +328,12 @@ export function BillingPage() {
           })}
         </div>
         <p className="mt-3 text-xs leading-5 text-zinc-400">
-          增值服务（可选）100 USDT：一次性开通服务费（含代录 10 名技师、教程、客服支持）；需要升级或降级套餐请联系平台客服，当前套餐变更后配额立即生效。
+          增值服务（可选）100 USDT：一次性开通服务费
+          <br />
+          （含代录 10 名技师、教程、客服支持）；
+        </p>
+        <p className="mt-2 text-xs leading-5 text-zinc-400">
+          需要升级套餐请联系平台客服，变更后立即生效。
         </p>
       </div>
     </div>

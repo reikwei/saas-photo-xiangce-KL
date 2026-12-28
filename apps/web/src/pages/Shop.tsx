@@ -258,6 +258,23 @@ export function ShopPage() {
         </div>
       </MobileCard>
 
+      <MobileCard className="p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold text-zinc-900">加入聚合曝光</h2>
+            <p className="mt-1 text-xs leading-5 text-zinc-500">
+              开启后店铺会出现在平台聚合页 photo.welotg.com/tgall，客人输入密码后可见；所有套餐都可开启。
+            </p>
+          </div>
+          <MobileSwitch
+            checked={form.listed}
+            onChange={(next) => update('listed', next)}
+            disabled={readOnly}
+            label="加入聚合曝光"
+          />
+        </div>
+      </MobileCard>
+
       {auth?.tenant?.plan === 'premium' ? <CustomDomainCard /> : null}
 
       <MobileCard>
@@ -453,23 +470,6 @@ export function ShopPage() {
                 <p className="mt-1.5 text-xs text-zinc-400">顾客点击相册中的地址会打开此链接</p>
               )}
             </div>
-          </div>
-        </MobileCard>
-
-        <MobileCard className="p-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-zinc-900">加入聚合曝光</h2>
-              <p className="mt-1 text-xs leading-5 text-zinc-500">
-                开启后店铺会出现在平台聚合页 photo.welotg.com/tgall，客人输入密码后可见；所有套餐都可开启。
-              </p>
-            </div>
-            <MobileSwitch
-              checked={form.listed}
-              onChange={(next) => update('listed', next)}
-              disabled={readOnly}
-              label="加入聚合曝光"
-            />
           </div>
         </MobileCard>
 

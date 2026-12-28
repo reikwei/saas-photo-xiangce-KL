@@ -69,6 +69,9 @@ export function AdminInvoicesPage() {
         const suffix = qs.toString() ? `?${qs.toString()}` : '';
         const res = await api.get<AdminInvoiceListResponse>(`/api/admin/invoices${suffix}`);
         setData(res);
+        window.dispatchEvent(
+          new CustomEvent('admin:unpaid-changed', { detail: res.unpaid_count }),
+        );
       } catch (err) {
         setError(errorMessage(err));
       } finally {
@@ -152,11 +155,26 @@ export function AdminInvoicesPage() {
                   </thead>
                   <tbody className="divide-y divide-zinc-100">
                     {data.items.map((inv) => (
-                      <tr key={inv.id} data-testid={`invoice-row-${inv.id}`}>
+                      <tr
+                        key={inv.id}
+                        data-testid={`invoice-row-${inv.id}`}
+                        className={inv.status === 'unpaid' ? 'bg-red-50/40' : undefined}
+                      >
                         <td className="px-4 py-3 sm:px-5">
-                          <p className="text-sm font-medium text-zinc-900">
-                            {inv.tenant_name ?? '—'}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-medium text-zinc-900">
+                              {inv.tenant_name ?? '—'}
+                            </p>
+                            {inv.status === 'unpaid' ? (
+                              <span
+                                data-testid={`invoice-new-${inv.id}`}
+                                className="inline-flex items-center gap-1 rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 ring-1 ring-inset ring-red-600/20"
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                                新订单
+                              </span>
+                            ) : null}
+                          </div>
                           <p className="mt-0.5 font-mono text-[11px] text-zinc-500">
                             {inv.tenant_slug ?? inv.tenant_id}
                           </p>

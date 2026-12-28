@@ -720,6 +720,7 @@ Body：`{ "password": "1234" }`
 - 按当前套餐生成 `unpaid` invoice：`amount = price_month | price_year`；`cycle` 写入 `"month"` 或 `"year"`（M3，`migrations/0004_m3.sql` 新增列，默认 `month`）；账单编号 `id` 为 `photo_` + 10 位大写字母数字（如 `photo_7K2M9QX4AB`）。
 - `period_start`：若当前 `period_ends_at` 在未来则从它开始，否则从 `now` 开始；`period_end` 为 `period_start` 加 1 个月 / 1 年（月末日期自动收敛，如 1/31 + 1 月 → 2/28）。
 - 不修改 `tenants.period_ends_at`（由总控标记已付后延长）。
+- 创建成功后通过 `waitUntil` 给平台绑定（`tenant_id = ''`）推送新订单通知：`🧾 新订单：{租户名}（{slug}）续费{月付|年付} {金额} USDT，账单编号 {id}，请到总控确认收款`；不推给商家绑定。
 - **201**：`{ "invoice": { ... } }`
 - 错误：`403 forbidden`；`400 invalid_request`。
 
@@ -1216,9 +1217,16 @@ Body：`{ "password": "1234" }`
   ],
   "total": 1,
   "page": 1,
-  "page_size": 20
+  "page_size": 20,
+  "unpaid_count": 1
 }
 ```
+
+- `unpaid_count`：全站 `status = 'unpaid'` 发票总数（不受 `status` / `tenant_id` 过滤影响），供总控导航红点使用。
+
+### GET `/api/admin/invoices/unpaid-count`
+
+- 轻量接口，返回全站未付款发票数量：**200** `{ "unpaid_count": 1 }`。
 
 ### POST `/api/admin/invoices/:id/mark-paid`（M3）
 

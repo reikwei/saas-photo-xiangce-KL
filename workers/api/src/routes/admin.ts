@@ -32,6 +32,7 @@ import {
   type AdminTenantListItem,
   type AdminTenantListResponse,
   type AdminTelegramResponse,
+  type AdminUnpaidCountResponse,
   type AppTeamUser,
   type ImpersonateResponse,
   type Invoice,
@@ -626,12 +627,24 @@ adminRoutes.get('/invoices', async (c) => {
   )
     .bind(...params, ADMIN_PAGE_SIZE, offset)
     .all<AdminInvoiceListItem>();
+  const unpaidRow = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM invoices WHERE status = 'unpaid'",
+  ).first<{ cnt: number }>();
   const body: AdminInvoiceListResponse = {
     items: rows.results ?? [],
     total,
     page,
     page_size: ADMIN_PAGE_SIZE,
+    unpaid_count: Number(unpaidRow?.cnt ?? 0),
   };
+  return c.json(body);
+});
+
+adminRoutes.get('/invoices/unpaid-count', async (c) => {
+  const row = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM invoices WHERE status = 'unpaid'",
+  ).first<{ cnt: number }>();
+  const body: AdminUnpaidCountResponse = { unpaid_count: Number(row?.cnt ?? 0) };
   return c.json(body);
 });
 

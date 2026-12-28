@@ -283,7 +283,22 @@ export function TelegramSettingsCard() {
             <div className="rounded-xl border border-zinc-200 p-3.5">
               <p className="text-sm font-medium text-zinc-800">连接 Telegram 机器人</p>
               <p className="mt-0.5 text-xs text-zinc-500">
-                {data.bot_username ? `机器人：@${data.bot_username}` : '机器人：未获取到用户名'}
+                {data.bot_username ? (
+                  <>
+                    机器人：
+                    <a
+                      href={`https://t.me/${data.bot_username}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="tg-bot-link"
+                      className="font-medium text-sky-700 hover:underline"
+                    >
+                      @{data.bot_username}
+                    </a>
+                  </>
+                ) : (
+                  '机器人：未获取到用户名'
+                )}
               </p>
               <p className="mt-2 text-xs leading-5 text-zinc-500">
                 给机器人发送 /start 获取 chat id，再在下方填写 chat id 完成绑定

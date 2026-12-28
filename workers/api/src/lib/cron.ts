@@ -108,9 +108,10 @@ async function runRemindersAndSuspend(
         alreadySent = false;
       }
       if (!alreadySent) {
-        const text = `⏰ 到期提醒：${tenant.name}（${tenant.slug}）将于 ${date} 到期（剩余 ${daysLeft} 天，当前套餐 ${tenant.plan}）`;
-        const sentPlatform = await notifyTelegram(env, text);
-        const sentTenant = await notifyTenant(env, tenant.id, text);
+        const platformText = `⏰ 到期提醒：${tenant.name}（${tenant.slug}）将于 ${date} 到期（剩余 ${daysLeft} 天，当前套餐 ${tenant.plan}）`;
+        const tenantText = `⏰ 到期提醒：您的相册「${tenant.name}」将于 ${date} 到期（剩余 ${daysLeft} 天），请及时续费以免影响展示。`;
+        const sentPlatform = await notifyTelegram(env, platformText);
+        const sentTenant = await notifyTenant(env, tenant.id, tenantText);
         try {
           await env.KV.put(kvKey, '1', { expirationTtl: 30 * DAY_MS / 1000 });
         } catch (err) {
@@ -147,9 +148,10 @@ async function runRemindersAndSuspend(
         .bind(tenant.id)
         .run();
       if ((res.meta?.changes ?? 0) > 0) {
-        const text = `⛔ 已自动停用：${tenant.name}（${tenant.slug}），到期日 ${date}，宽限期已过`;
-        const sentPlatform = await notifyTelegram(env, text);
-        const sentTenant = await notifyTenant(env, tenant.id, text);
+        const platformText = `⛔ 已自动停用：${tenant.name}（${tenant.slug}），到期日 ${date}，宽限期已过`;
+        const tenantText = `⛔ 相册已暂停：您的相册「${tenant.name}」已于 ${date} 到期且宽限期已过，已自动暂停展示。续费后请联系平台恢复。`;
+        const sentPlatform = await notifyTelegram(env, platformText);
+        const sentTenant = await notifyTenant(env, tenant.id, tenantText);
         await writeAudit(env, {
           tenantId: tenant.id,
           userId: null,

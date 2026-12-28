@@ -210,18 +210,19 @@ npm run smoke:m3
 
 实现位于 `workers/api/src/lib/cron.ts`，由 `workers/api/src/index.ts` 的 `scheduled` 调用，每次输出摘要日志 `[cron] scheduled summary: ...`：
 
-1. **到期提醒（7 / 3 / 1 天）**：`status IN ('trial','active')` 的租户，按 MYT 日历日计算距到期天数（trial 取 `trial_ends_at ?? period_ends_at`，active 取 `period_ends_at`）；`daysLeft ∈ {7,3,1}` 时给平台绑定与该租户绑定发送 `⏰ 到期提醒：{name}（{slug}）将于 {YYYY-MM-DD} 到期（剩余 N 天，当前套餐 {plan}）`；KV 去重 key `remind:{tenantId}:{YYYY-MM-DD}:{days}`（TTL 30 天）；写审计 `reminder.sent`。
-2. **宽限期后自动停用**：`到期时间 + 3 天宽限 < now` 且 `status IN ('trial','active')` → `status = 'suspended'`，写审计 `tenant.auto_suspend`，通知平台与租户绑定 `⛔ 已自动停用：{name}（{slug}），到期日 {YYYY-MM-DD}，宽限期已过`。
+1. **到期提醒（7 / 3 / 1 天）**：`status IN ('trial','active')` 的租户，按 MYT 日历日计算距到期天数（trial 取 `trial_ends_at ?? period_ends_at`，active 取 `period_ends_at`）；`daysLeft ∈ {7,3,1}` 时给平台绑定发送 `⏰ 到期提醒：{name}（{slug}）将于 {YYYY-MM-DD} 到期（剩余 N 天，当前套餐 {plan}）`，给该租户绑定发送商家文案 `⏰ 到期提醒：您的相册「{name}」将于 {YYYY-MM-DD} 到期（剩余 N 天），请及时续费以免影响展示。`（平台/商家文案分开，不混发）；KV 去重 key `remind:{tenantId}:{YYYY-MM-DD}:{days}`（TTL 30 天）；写审计 `reminder.sent`。
+2. **宽限期后自动停用**：`到期时间 + 3 天宽限 < now` 且 `status IN ('trial','active')` → `status = 'suspended'`，写审计 `tenant.auto_suspend`，通知平台绑定 `⛔ 已自动停用：{name}（{slug}），到期日 {YYYY-MM-DD}，宽限期已过`，通知租户绑定 `⛔ 相册已暂停：您的相册「{name}」已于 {YYYY-MM-DD} 到期且宽限期已过，已自动暂停展示。续费后请联系平台恢复。`。
 3. **每日备份到 R2**：导出全部表（`tenants`、`users`（不含 `password_hash`）、`zones`、`staff`、`media`、`shop_settings`、`channels`、`plans`、`invoices`、`leads`、`audit_logs`、`telegram_chats`、`telegram_bindings`）到 R2 `backups/kl-album-YYYY-MM-DD.json`（`Content-Type: application/json`，每表 `LIMIT/OFFSET` 分批）；保留最近 7 个日期对象，删除更早的；写审计 `system.backup`（`tenant_id = NULL`，detail 含 key / size / counts / deleted）。
 
 本地验证：`npm run smoke:m3`（自动启动 `wrangler dev --test-scheduled` 并触发 `/__scheduled`）。生产环境由 Cloudflare Cron Trigger 自动触发，无需手动操作。
 
 ### 总控发票
 
-- `GET /api/admin/invoices?status=&tenant_id=&page=`：分页 20，列表项含 `tenant_name` / `tenant_slug` / `cycle`。
+- `GET /api/admin/invoices?status=&tenant_id=&page=`：分页 20，列表项含 `tenant_name` / `tenant_slug` / `cycle`，并返回全站未付款数量 `unpaid_count`（总控导航「发票管理」红点用）。
+- `GET /api/admin/invoices/unpaid-count`：轻量返回 `{ unpaid_count }`。
 - `POST /api/admin/invoices/:id/mark-paid`：body `{ method?: "bank_transfer"|"duitnow"|"stripe"|"cash" }`（默认 `bank_transfer`）；仅 `unpaid` 可标记（否则 409 `invalid_state`）；设 `paid` / `paid_at` / `method`，按 `cycle` 从 `max(tenant.period_ends_at, now)` 延长租户 `period_ends_at` 并置 `status = 'active'`（月末收敛）；写审计 `invoice.mark_paid`；返回 `{ invoice, tenant }`。
 - `POST /api/admin/invoices/:id/void`：仅 `unpaid` 可作废 → `void`；写审计 `invoice.void`；返回 `{ invoice }`。
-- 商家 `POST /api/app/billing/renew` 现在会把 `cycle`（`month` / `year`）写入发票。
+- 商家 `POST /api/app/billing/renew` 现在会把 `cycle`（`month` / `year`）写入发票，并给平台绑定推送新订单通知（`🧾 新订单：{租户名}（{slug}）续费{月付|年付} {金额} USDT，账单编号 {id}，请到总控确认收款`），不推给商家绑定。
 
 ### 官网线索
 

@@ -20,6 +20,7 @@ import { StaffCard } from './components/StaffCard';
 import { StaffDrawer } from './components/StaffDrawer';
 import { Footer } from './components/Footer';
 import { Gate } from './components/Gate';
+import { InAppBrowserHint } from './components/InAppBrowserHint';
 import { ReportModal } from './components/ReportModal';
 import { StateView } from './components/StateView';
 import { IconInbox } from './icons';
@@ -455,30 +456,58 @@ export function App() {
     };
   }, [overlayOpen]);
 
-  if (pageState === 'loading') return <LoadingShell />;
-  if (pageState === 'locked') {
+  if (pageState === 'loading') {
     return (
-      <Gate
-        slug={slug}
-        name={gateInfo?.name ?? ''}
-        dict={dict}
-        initialLockSeconds={gateInfo?.lock_seconds ?? 0}
-        onUnlocked={() => setReloadToken((value) => value + 1)}
-      />
+      <>
+        <LoadingShell />
+        <InAppBrowserHint dict={dict} />
+      </>
     );
   }
-  if (pageState === 'suspended') return <StateView kind="suspended" dict={dict} />;
-  if (pageState === 'notfound') return <StateView kind="notfound" dict={dict} />;
+  if (pageState === 'locked') {
+    return (
+      <>
+        <Gate
+          slug={slug}
+          name={gateInfo?.name ?? ''}
+          dict={dict}
+          initialLockSeconds={gateInfo?.lock_seconds ?? 0}
+          onUnlocked={() => setReloadToken((value) => value + 1)}
+        />
+        <InAppBrowserHint dict={dict} />
+      </>
+    );
+  }
+  if (pageState === 'suspended') {
+    return (
+      <>
+        <StateView kind="suspended" dict={dict} />
+        <InAppBrowserHint dict={dict} />
+      </>
+    );
+  }
+  if (pageState === 'notfound') {
+    return (
+      <>
+        <StateView kind="notfound" dict={dict} />
+        <InAppBrowserHint dict={dict} />
+      </>
+    );
+  }
   if (pageState === 'error' || !shopData) {
     return (
-      <StateView kind="error" dict={dict} onRetry={() => setReloadToken((value) => value + 1)} />
+      <>
+        <StateView kind="error" dict={dict} onRetry={() => setReloadToken((value) => value + 1)} />
+        <InAppBrowserHint dict={dict} />
+      </>
     );
   }
 
   const shop = shopData.shop;
 
   return (
-    <div class="page">
+    <>
+      <div class="page">
       <Header
         shopName={shopData.shop.name}
         zones={shopData.zones}
@@ -563,6 +592,8 @@ export function App() {
           onClose={() => setReportOpen(false)}
         />
       )}
-    </div>
+      </div>
+      <InAppBrowserHint dict={dict} />
+    </>
   );
 }

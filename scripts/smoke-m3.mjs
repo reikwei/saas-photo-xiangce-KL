@@ -1817,15 +1817,25 @@ async function main() {
     const msg3 = `⏰ 到期提醒：M3到期3天（${slugR3}）将于 ${date3} 到期（剩余 3 天，当前套餐 basic）`;
     const msg1 = `⏰ 到期提醒：M3到期1天（${slugR1}）将于 ${date1} 到期（剩余 1 天，当前套餐 pro）`;
     const msgExp = `⛔ 已自动停用：M3过期店（${slugExp}），到期日 ${dateExp}，宽限期已过`;
+    const tenantMsg7 = `⏰ 到期提醒：您的相册「M3到期7天」将于 ${date7} 到期（剩余 7 天），请及时续费以免影响展示。`;
+    const tenantMsg3 = `⏰ 到期提醒：您的相册「M3到期3天」将于 ${date3} 到期（剩余 3 天），请及时续费以免影响展示。`;
+    const tenantMsg1 = `⏰ 到期提醒：您的相册「M3到期1天」将于 ${date1} 到期（剩余 1 天），请及时续费以免影响展示。`;
+    const tenantMsgExp = `⛔ 相册已暂停：您的相册「M3过期店」已于 ${dateExp} 到期且宽限期已过，已自动暂停展示。续费后请联系平台恢复。`;
 
     check('7 天提醒发给平台', tgMessagesTo(PLATFORM_CHAT, (t) => t === msg7).length === 1, JSON.stringify(tgMessagesTo(PLATFORM_CHAT).map((m) => m.body.text)));
-    check('7 天提醒发给租户绑定', tgMessagesTo('710001', (t) => t === msg7).length === 1);
+    check('7 天提醒发给租户绑定（商家文案）', tgMessagesTo('710001', (t) => t === tenantMsg7).length === 1);
+    check('7 天提醒租户不收到平台文案', tgMessagesTo('710001', (t) => t === msg7).length === 0);
+    check('7 天提醒平台不收到商家文案', tgMessagesTo(PLATFORM_CHAT, (t) => t === tenantMsg7).length === 0);
     check('3 天提醒发给平台', tgMessagesTo(PLATFORM_CHAT, (t) => t === msg3).length === 1);
-    check('3 天提醒发给租户绑定', tgMessagesTo('710002', (t) => t === msg3).length === 1);
+    check('3 天提醒发给租户绑定（商家文案）', tgMessagesTo('710002', (t) => t === tenantMsg3).length === 1);
+    check('3 天提醒租户不收到平台文案', tgMessagesTo('710002', (t) => t === msg3).length === 0);
     check('1 天提醒发给平台', tgMessagesTo(PLATFORM_CHAT, (t) => t === msg1).length === 1);
-    check('1 天提醒发给租户绑定', tgMessagesTo('710003', (t) => t === msg1).length === 1);
+    check('1 天提醒发给租户绑定（商家文案）', tgMessagesTo('710003', (t) => t === tenantMsg1).length === 1);
+    check('1 天提醒租户不收到平台文案', tgMessagesTo('710003', (t) => t === msg1).length === 0);
     check('自动停用通知发给平台', tgMessagesTo(PLATFORM_CHAT, (t) => t === msgExp).length === 1);
-    check('自动停用通知发给租户绑定', tgMessagesTo('710004', (t) => t === msgExp).length === 1);
+    check('自动停用通知发给租户绑定（商家文案）', tgMessagesTo('710004', (t) => t === tenantMsgExp).length === 1);
+    check('自动停用租户不收到平台文案', tgMessagesTo('710004', (t) => t === msgExp).length === 0);
+    check('自动停用平台不收到商家文案', tgMessagesTo(PLATFORM_CHAT, (t) => t === tenantMsgExp).length === 0);
     eq('宽限期内租户不提醒不停用', [dbGet('SELECT status FROM tenants WHERE id = ?', GRACE)?.status, tgMessagesTo('710005').length], ['active', 0]);
     eq('过期超宽限租户被置 suspended', dbGet('SELECT status FROM tenants WHERE id = ?', EXP)?.status, 'suspended');
 
@@ -1897,14 +1907,22 @@ async function main() {
 
     // 二次触发：去重不重复发
     const reminderCountBefore = tgMessages((b) => String(b.text).includes('⏰ 到期提醒')).length;
-    const suspendCountBefore = tgMessages((b) => String(b.text).includes('⛔ 已自动停用')).length;
+    const suspendCountBefore = tgMessages(
+      (b) => String(b.text).includes('⛔ 已自动停用') || String(b.text).includes('⛔ 相册已暂停'),
+    ).length;
     const auditReminderBefore = dbGet("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'reminder.sent'").c;
     await fetch(`${TG_MOCK_BASE}/_mock/reset`, { method: 'POST' });
     const sched2 = await triggerScheduled();
     check('二次触发 scheduled 成功', sched2.status === 200);
     await sleep(300);
     eq('二次触发不重复发提醒', tgMessages((b) => String(b.text).includes('⏰ 到期提醒')).length, 0);
-    eq('二次触发不重复发自动停用', tgMessages((b) => String(b.text).includes('⛔ 已自动停用')).length, 0);
+    eq(
+      '二次触发不重复发自动停用',
+      tgMessages(
+        (b) => String(b.text).includes('⛔ 已自动停用') || String(b.text).includes('⛔ 相册已暂停'),
+      ).length,
+      0,
+    );
     eq('二次触发不新增 reminder.sent 审计', dbGet("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'reminder.sent'").c, auditReminderBefore);
     eq('二次触发后备份仍保留 7 个对象', listBackupKeys().length, 7);
     check('首次触发确实发送过提醒/停用', reminderCountBefore >= 6 && suspendCountBefore >= 2, `${reminderCountBefore}/${suspendCountBefore}`);

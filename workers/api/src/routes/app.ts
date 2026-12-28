@@ -56,6 +56,7 @@ import {
   refreshTenantDomainStatus,
   removeTenantDomain,
 } from '../lib/domain';
+import { runInBackground } from '../lib/http';
 import { mediaUrl } from '../lib/media';
 import { hashPassword } from '../lib/password';
 import { bumpSessionVersion, updateSessionVersion } from '../lib/session';
@@ -64,6 +65,7 @@ import {
   deleteBinding,
   getBotUsername,
   listTenantBindings,
+  notifyTelegram,
   notifyTenant,
   sendTelegramMessage,
   telegramConfigured,
@@ -994,6 +996,10 @@ appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
   const invoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
     .bind(id)
     .first<Invoice>();
+  const cycleLabel = cycle === 'month' ? '月付' : '年付';
+  const orderNotice = `🧾 新订单：${tenant.name}（${tenant.slug}）续费${cycleLabel} ${amount} USDT，账单编号 ${id}，请到总控确认收款`;
+  // 新订单仅通知平台绑定（tenant_id=''），不推给商家
+  runInBackground(c, notifyTelegram(c.env, orderNotice));
   return c.json({ invoice }, 201);
 });
 

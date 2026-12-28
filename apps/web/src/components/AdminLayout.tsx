@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import {
   BuildingIcon,
@@ -55,7 +56,7 @@ function Brand() {
   );
 }
 
-function NavList({ onNavigate }: { onNavigate?: () => void }) {
+function NavList({ onNavigate, unpaidCount }: { onNavigate?: () => void; unpaidCount: number }) {
   return (
     <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
       {NAV_ITEMS.map((item) => (
@@ -74,7 +75,16 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
           }
         >
           {item.icon}
-          {item.label}
+          <span className="min-w-0 flex-1 truncate">{item.label}</span>
+          {item.to === '/invoices' && unpaidCount > 0 ? (
+            <span
+              data-testid="nav-invoices-badge"
+              title={`${unpaidCount} 张未付款发票`}
+              className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white"
+            >
+              {unpaidCount > 99 ? '99+' : unpaidCount}
+            </span>
+          ) : null}
         </NavLink>
       ))}
     </nav>
@@ -117,6 +127,16 @@ export function AdminLayout() {
   const { auth, logout } = useAuth();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [unpaidCount, setUnpaidCount] = useState(0);
+
+  const refreshUnpaid = useCallback(async () => {
+    try {
+      const res = await api.get<{ unpaid_count: number }>('/api/admin/invoices/unpaid-count');
+      setUnpaidCount(Number(res.unpaid_count ?? 0));
+    } catch {
+      // 红点提示为尽力而为，失败不打扰页面
+    }
+  }, []);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -125,6 +145,21 @@ export function AdminLayout() {
   useEffect(() => {
     document.title = `${pageTitle(location.pathname)} · 樱花相册`;
   }, [location.pathname]);
+
+  useEffect(() => {
+    void refreshUnpaid();
+    const timer = window.setInterval(() => void refreshUnpaid(), 30000);
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<number>).detail;
+      if (typeof detail === 'number') setUnpaidCount(detail);
+      else void refreshUnpaid();
+    };
+    window.addEventListener('admin:unpaid-changed', onChanged);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('admin:unpaid-changed', onChanged);
+    };
+  }, [location.pathname, refreshUnpaid]);
 
   const handleLogout = async () => {
     await logout();
@@ -137,7 +172,7 @@ export function AdminLayout() {
     <div className="min-h-screen bg-zinc-50">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-zinc-900 md:flex">
         <Brand />
-        <NavList />
+        <NavList unpaidCount={unpaidCount} />
         <UserFooter onLogout={() => void handleLogout()} />
       </aside>
 
@@ -159,7 +194,7 @@ export function AdminLayout() {
                 <XIcon className="h-5 w-5" />
               </button>
             </div>
-            <NavList onNavigate={() => setDrawerOpen(false)} />
+            <NavList onNavigate={() => setDrawerOpen(false)} unpaidCount={unpaidCount} />
             <UserFooter onLogout={() => void handleLogout()} onNavigate={() => setDrawerOpen(false)} />
           </div>
         </div>

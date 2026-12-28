@@ -656,6 +656,104 @@ async function main() {
     eq('剩余 1 个 chat', list.json?.chats?.length, 1);
   }
 
+  // ---------------------------------------------------------------- 新订单提醒与平台/商家隔离
+  section('新订单提醒与平台/商家推送隔离');
+  {
+    const ownerLogin = await login('owner@demo.kl', 'Demo@12345');
+    check('demo 店长登录 200', ownerLogin.status === 200);
+    const ownerCookie = ownerLogin.cookie;
+    const MERCHANT_CHAT = '222222';
+
+    const bind = await req('POST', '/api/app/telegram/bind', {
+      cookie: ownerCookie,
+      body: { chat_id: MERCHANT_CHAT },
+    });
+    eq('商家绑定 chat 200', [bind.status, bind.json?.ok], [200, true]);
+    const bindRow = dbGet(
+      'SELECT * FROM telegram_bindings WHERE tenant_id = ? AND chat_id = ?',
+      'tn_demo',
+      MERCHANT_CHAT,
+    );
+    check('商家绑定入库（tenant_id=tn_demo）', bindRow && bindRow.status === 'active', JSON.stringify(bindRow));
+    await sleep(150);
+    await fetch(`${MOCK_BASE}/_mock/reset`, { method: 'POST' });
+
+    const merchantTest = await req('POST', '/api/app/telegram/test', { cookie: ownerCookie });
+    eq('商家测试 {sent:1}', [merchantTest.status, merchantTest.json], [200, { sent: 1 }]);
+    const merchantTestMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === MERCHANT_CHAT && b.text === '🔔 相册通知机器人测试消息',
+    );
+    check('商家测试消息发给商家绑定', !!merchantTestMsgs);
+    await sleep(200);
+    eq('商家测试消息不发给平台绑定', sentMessages((b) => String(b.chat_id) === CHAT1).length, 0);
+
+    await fetch(`${MOCK_BASE}/_mock/reset`, { method: 'POST' });
+    const renew = await req('POST', '/api/app/billing/renew', {
+      cookie: ownerCookie,
+      body: { cycle: 'month' },
+    });
+    check(
+      '续费生成发票 201（unpaid）',
+      renew.status === 201 && renew.json?.invoice?.status === 'unpaid',
+      `status ${renew.status} ${renew.text.slice(0, 200)}`,
+    );
+    const invId = renew.json?.invoice?.id;
+    const orderAmount = renew.json?.invoice?.amount;
+    const expectedOrder = `🧾 新订单：康乐养生馆（demo）续费月付 ${orderAmount} USDT，账单编号 ${invId}，请到总控确认收款`;
+    const orderMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === CHAT1 && b.text === expectedOrder,
+    );
+    check('平台绑定收到新订单通知', !!orderMsgs, JSON.stringify(sentMessages(() => true).map((m) => m.body)));
+    await sleep(300);
+    eq('商家绑定不收到新订单通知', sentMessages((b) => String(b.chat_id) === MERCHANT_CHAT).length, 0);
+
+    await fetch(`${MOCK_BASE}/_mock/reset`, { method: 'POST' });
+    const reportReason = `TG隔离投诉-${RUN}`;
+    const report = await req('POST', '/api/public/demo/report', {
+      body: { reason: reportReason, detail: '隔离测试', contact: '@tg_iso' },
+    });
+    eq('隔离投诉 200', [report.status, report.json?.ok], [200, true]);
+    const reportMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === CHAT1 && String(b.text).includes(reportReason),
+    );
+    check('投诉通知发给平台绑定', !!reportMsgs);
+    await sleep(300);
+    eq('投诉通知不发给商家绑定', sentMessages((b) => String(b.chat_id) === MERCHANT_CHAT).length, 0);
+
+    const noAuthCount = await req('GET', '/api/admin/invoices/unpaid-count');
+    eq('unpaid-count 未登录 401', [noAuthCount.status, noAuthCount.json?.error], [401, 'unauthorized']);
+    const ownerCount = await req('GET', '/api/admin/invoices/unpaid-count', { cookie: ownerCookie });
+    eq('unpaid-count owner 403', [ownerCount.status, ownerCount.json?.error], [403, 'forbidden']);
+    const count1 = await req('GET', '/api/admin/invoices/unpaid-count', { cookie: adminCookie });
+    check(
+      'unpaid-count 200 且含本单',
+      count1.status === 200 && count1.json?.unpaid_count >= 1,
+      JSON.stringify(count1.json),
+    );
+    const unpaidList = await req('GET', '/api/admin/invoices?status=unpaid', { cookie: adminCookie });
+    check(
+      'GET /api/admin/invoices 返回 unpaid_count',
+      unpaidList.status === 200 && unpaidList.json?.unpaid_count === count1.json?.unpaid_count,
+      JSON.stringify({ unpaid_count: unpaidList.json?.unpaid_count, expected: count1.json?.unpaid_count }),
+    );
+    check(
+      '未付列表含新订单',
+      (unpaidList.json?.items ?? []).some(
+        (i) => i.id === invId && i.status === 'unpaid' && i.tenant_slug === 'demo',
+      ),
+      JSON.stringify(unpaidList.json?.items?.slice(0, 2)),
+    );
+
+    const voidRes = await req('POST', `/api/admin/invoices/${invId}/void`, { cookie: adminCookie });
+    eq('作废新订单 200', [voidRes.status, voidRes.json?.invoice?.status], [200, 'void']);
+    const count2 = await req('GET', '/api/admin/invoices/unpaid-count', { cookie: adminCookie });
+    eq('作废后 unpaid_count 减 1', count2.json?.unpaid_count, count1.json?.unpaid_count - 1);
+
+    dbRun('DELETE FROM invoices WHERE id = ?', invId);
+    dbRun("DELETE FROM leads WHERE contact = '@tg_iso'");
+    dbRun('DELETE FROM telegram_bindings WHERE tenant_id = ? AND chat_id = ?', 'tn_demo', MERCHANT_CHAT);
+  }
+
   // ---------------------------------------------------------------- 无 token 实例
   section('无 TELEGRAM_TZ_BOT_KEY（18896 实例）');
   {

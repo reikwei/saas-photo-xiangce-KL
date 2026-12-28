@@ -449,6 +449,11 @@ export interface AdminInvoiceListResponse {
   total: number;
   page: number;
   page_size: number;
+  unpaid_count: number;
+}
+
+export interface AdminUnpaidCountResponse {
+  unpaid_count: number;
 }
 
 export interface AdminInvoiceMarkPaidResponse {

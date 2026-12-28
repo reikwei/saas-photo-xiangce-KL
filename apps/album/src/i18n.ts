@@ -60,6 +60,9 @@ const zh = {
   gateNetwork: '网络连接失败，请重试',
   gateRetry: '你暂时不能输入密码，请 {time} 后再试',
   gateTitleSuffix: '相册',
+  inAppTitle: '请点击右上角 ···',
+  inAppDesc: '选择「在浏览器中打开」/「在 Safari 中打开」体验更好',
+  inAppContinue: '继续在微信中查看',
 };
 
 export type Dict = typeof zh;
@@ -124,6 +127,9 @@ const en: Dict = {
   gateNetwork: 'Connection failed, please try again',
   gateRetry: "You can't enter the password right now, please try again in {time}",
   gateTitleSuffix: '',
+  inAppTitle: 'Tap ··· in the top-right corner',
+  inAppDesc: 'Choose "Open in Browser" / "Open in Safari" for a better experience',
+  inAppContinue: 'Continue in this app',
 };
 
 const ms: Dict = {
@@ -186,6 +192,9 @@ const ms: Dict = {
   gateNetwork: 'Sambungan gagal, sila cuba lagi',
   gateRetry: 'Anda tidak boleh memasukkan kata laluan buat masa ini, cuba lagi dalam {time}',
   gateTitleSuffix: '',
+  inAppTitle: 'Tekan ··· di penjuru kanan atas',
+  inAppDesc: 'Pilih "Buka dalam Pelayar" / "Buka dalam Safari" untuk pengalaman lebih baik',
+  inAppContinue: 'Teruskan dalam aplikasi ini',
 };
 
 export function dictFor(lang: Lang): Dict {
