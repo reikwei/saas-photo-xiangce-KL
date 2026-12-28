@@ -37,6 +37,7 @@ export interface Plan {
   custom_domain: number;
   staff_portal: number;
   languages: string;
+  store_max: number;
 }
 
 export interface AuthResponse {

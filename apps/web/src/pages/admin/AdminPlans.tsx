@@ -30,6 +30,7 @@ interface PlanDraft {
   photo_max: string;
   video_max: string;
   zone_max: string;
+  store_max: string;
   custom_domain: boolean;
   staff_portal: boolean;
   languages: string[];
@@ -44,6 +45,7 @@ function toDraft(plan: Plan): PlanDraft {
     photo_max: String(plan.photo_max),
     video_max: String(plan.video_max),
     zone_max: String(plan.zone_max),
+    store_max: String(plan.store_max),
     custom_domain: Boolean(plan.custom_domain),
     staff_portal: Boolean(plan.staff_portal),
     languages: plan.languages
@@ -99,6 +101,7 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
       ['photo_max', '照片上限'],
       ['video_max', '视频上限'],
       ['zone_max', '分区上限'],
+      ['store_max', '门店上限'],
     ];
     const numbers: Record<string, number> = {};
     for (const [key, label] of fields) {
@@ -108,6 +111,10 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
         return;
       }
       numbers[key] = parsed.value;
+    }
+    if (numbers.store_max < 1 || numbers.store_max > 99) {
+      setError('门店上限需为 1–99 的整数');
+      return;
     }
     const orderedLangs = LANG_OPTIONS.map((l) => l.code).filter((c) => draft.languages.includes(c));
     if (orderedLangs.length === 0) {
@@ -125,6 +132,7 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
         photo_max: numbers.photo_max,
         video_max: numbers.video_max,
         zone_max: numbers.zone_max,
+        store_max: numbers.store_max,
         custom_domain: draft.custom_domain ? 1 : 0,
         staff_portal: draft.staff_portal ? 1 : 0,
         languages: orderedLangs.join(','),
@@ -180,7 +188,7 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor={`plan-month-${plan.id}`} className="mb-1.5 block text-xs font-medium text-zinc-600">
-              月费（RM）
+              月费（USDT）
             </label>
             <input
               id={`plan-month-${plan.id}`}
@@ -193,7 +201,7 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
           </div>
           <div>
             <label htmlFor={`plan-year-${plan.id}`} className="mb-1.5 block text-xs font-medium text-zinc-600">
-              年费（RM）
+              年费（USDT）
             </label>
             <input
               id={`plan-year-${plan.id}`}
@@ -227,6 +235,20 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
               min={0}
               value={draft.zone_max}
               onChange={(e) => setField('zone_max', e.target.value)}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label htmlFor={`plan-store-${plan.id}`} className="mb-1.5 block text-xs font-medium text-zinc-600">
+              门店上限
+            </label>
+            <input
+              id={`plan-store-${plan.id}`}
+              type="number"
+              min={1}
+              max={99}
+              value={draft.store_max}
+              onChange={(e) => setField('store_max', e.target.value)}
               className={inputClass}
             />
           </div>

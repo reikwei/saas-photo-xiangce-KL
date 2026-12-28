@@ -128,6 +128,7 @@ export const adminPlanUpdateSchema = z.object({
   zone_max: z.number().int().min(0).max(100000).optional(),
   custom_domain: boolInt.optional(),
   staff_portal: boolInt.optional(),
+  store_max: z.number().int().min(1).max(99).optional(),
   languages: z
     .string()
     .trim()

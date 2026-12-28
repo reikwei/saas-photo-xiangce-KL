@@ -351,7 +351,7 @@ function cleanup() {
     }
     if (planBackup) {
       dbRun(
-        "UPDATE plans SET name = ?, price_month = ?, price_year = ?, staff_max = ?, photo_max = ?, video_max = ?, zone_max = ?, custom_domain = ?, staff_portal = ?, languages = ? WHERE id = 'basic'",
+        "UPDATE plans SET name = ?, price_month = ?, price_year = ?, staff_max = ?, photo_max = ?, video_max = ?, zone_max = ?, store_max = ?, custom_domain = ?, staff_portal = ?, languages = ? WHERE id = 'basic'",
         planBackup.name,
         planBackup.price_month,
         planBackup.price_year,
@@ -359,6 +359,7 @@ function cleanup() {
         planBackup.photo_max,
         planBackup.video_max,
         planBackup.zone_max,
+        planBackup.store_max,
         planBackup.custom_domain,
         planBackup.staff_portal,
         planBackup.languages,
@@ -830,7 +831,7 @@ async function main() {
         res.json?.cancelled === 0,
       JSON.stringify(res.json),
     );
-    check('stats mrr >= 199', res.json?.mrr >= 199, `mrr=${res.json?.mrr}`);
+    check('stats mrr >= 50', res.json?.mrr >= 50, `mrr=${res.json?.mrr}`);
     check('stats leads_new 数字', typeof res.json?.leads_new === 'number');
     check('stats expiring_30d >= 3', res.json?.expiring_30d >= 3, `got ${res.json?.expiring_30d}`);
     check(
@@ -892,7 +893,7 @@ async function main() {
       [res.json?.tenant?.id, res.json?.tenant?.slug, res.json?.tenant?.route_status],
       [tenant1Id, slug1, 'active'],
     );
-    eq('详情 plan', [res.json?.plan?.id, res.json?.plan?.price_month], ['pro', 199]);
+    eq('详情 plan', [res.json?.plan?.id, res.json?.plan?.price_month], ['pro', 50]);
     eq('详情 shop', [res.json?.shop?.shop_name, res.json?.shop?.whatsapp], ['烟测养生馆', '60123456789']);
     eq('详情 owner', [res.json?.owner?.email, res.json?.owner?.name], [email1, '烟测店长']);
     check(
@@ -921,7 +922,7 @@ async function main() {
     const res = await req('PATCH', `/api/admin/tenants/${tenant1Id}`, {
       cookie: adminCookie,
       body: {
-        plan: 'multi',
+        plan: 'premium',
         status: 'active',
         name: '烟测养生馆改',
         period_ends_at: future,
@@ -938,7 +939,7 @@ async function main() {
         res.json?.tenant?.period_ends_at,
         res.json?.tenant?.custom_domain,
       ],
-      ['multi', 'active', '烟测养生馆改', future, customDomain],
+      ['premium', 'active', '烟测养生馆改', future, customDomain],
     );
     const au = dbGet(
       "SELECT * FROM audit_logs WHERE tenant_id = ? AND action = 'tenant.update' ORDER BY created_at DESC, id DESC LIMIT 1",
@@ -1190,12 +1191,12 @@ async function main() {
   section('套餐配置');
   {
     const list = await req('GET', '/api/admin/plans', { cookie: adminCookie });
-    eq('plans 列表', [list.status, list.json?.items?.map((p) => p.id)], [200, ['basic', 'pro', 'multi']]);
+    eq('plans 列表', [list.status, list.json?.items?.map((p) => p.id)], [200, ['basic', 'pro', 'premium']]);
     const basicBefore = list.json.items.find((p) => p.id === 'basic');
     planBackup = { ...basicBefore };
     const patch = await req('PATCH', '/api/admin/plans/basic', {
       cookie: adminCookie,
-      body: { name: '基础版Plus', price_month: 109, staff_max: 16, custom_domain: 1, languages: 'zh,en,ms' },
+      body: { name: '基础版Plus', price_month: 109, staff_max: 16, store_max: 2, custom_domain: 1, languages: 'zh,en,ms' },
     });
     check('PATCH plan 200', patch.status === 200, `status ${patch.status} ${patch.text.slice(0, 200)}`);
     eq(
@@ -1204,10 +1205,11 @@ async function main() {
         patch.json?.plan?.name,
         patch.json?.plan?.price_month,
         patch.json?.plan?.staff_max,
+        patch.json?.plan?.store_max,
         patch.json?.plan?.custom_domain,
         patch.json?.plan?.languages,
       ],
-      ['基础版Plus', 109, 16, 1, 'zh,en,ms'],
+      ['基础版Plus', 109, 16, 2, 1, 'zh,en,ms'],
     );
     const audit = dbGet(
       "SELECT * FROM audit_logs WHERE action = 'plan.update' AND target = 'plan:basic' ORDER BY created_at DESC, id DESC LIMIT 1",
@@ -1218,6 +1220,8 @@ async function main() {
     );
     const badPrice = await req('PATCH', '/api/admin/plans/basic', { cookie: adminCookie, body: { price_month: -1 } });
     eq('非法 price_month 400', [badPrice.status, badPrice.json?.error], [400, 'invalid_request']);
+    const badStore = await req('PATCH', '/api/admin/plans/basic', { cookie: adminCookie, body: { store_max: 0 } });
+    eq('非法 store_max 400', [badStore.status, badStore.json?.error], [400, 'invalid_request']);
     const badLang = await req('PATCH', '/api/admin/plans/basic', { cookie: adminCookie, body: { languages: 'fr' } });
     eq('非法 languages 400', [badLang.status, badLang.json?.error], [400, 'invalid_request']);
     const nf = await req('PATCH', '/api/admin/plans/nope', { cookie: adminCookie, body: { name: 'x' } });
@@ -1228,14 +1232,15 @@ async function main() {
         name: basicBefore.name,
         price_month: basicBefore.price_month,
         staff_max: basicBefore.staff_max,
+        store_max: basicBefore.store_max,
         custom_domain: basicBefore.custom_domain,
         languages: basicBefore.languages,
       },
     });
     eq(
       'PATCH plan 恢复',
-      [restore.status, restore.json?.plan?.price_month, restore.json?.plan?.name, restore.json?.plan?.languages],
-      [200, 99, '基础版', 'zh,en'],
+      [restore.status, restore.json?.plan?.price_month, restore.json?.plan?.name, restore.json?.plan?.store_max, restore.json?.plan?.languages],
+      [200, 20, '基础版', 1, 'en'],
     );
   }
 

@@ -98,10 +98,7 @@ export function PricingPage() {
             <p className="mt-2 text-sm leading-6 text-zinc-600">{t.pricing.paymentDesc}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <span className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700">
-                {lang === 'zh' ? '银行转账（Bank Transfer）' : 'Bank Transfer'}
-              </span>
-              <span className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700">
-                DuitNow
+                USDT
               </span>
             </div>
           </div>

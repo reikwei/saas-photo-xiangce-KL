@@ -42,7 +42,7 @@ function planFeatures(plan: Plan): { label: string; value: string }[] {
     { label: '视频 / 人', value: plan.video_max > 0 ? `${plan.video_max} 条` : '不支持' },
     { label: '分区数', value: plan.zone_max >= 999 ? '不限' : `${plan.zone_max} 个` },
     { label: '自定义域名', value: plan.custom_domain ? '支持' : '不支持' },
-    { label: '技师自助端', value: plan.staff_portal ? '支持' : '不支持' },
+    { label: '门店数', value: `${plan.store_max} 家` },
     { label: '语言', value: langLabel(plan.languages) },
   ];
 }
@@ -80,7 +80,7 @@ export function BillingPage() {
     const cycleLabel = cycle === 'month' ? '月付' : '年付';
     const ok = await confirm({
       title: `确认${cycleLabel}续费？`,
-      message: `将为当前套餐「${data.plan.name}」生成一张 ${formatMoney(amount)} 的待付款账单。生成后请通过线下转账 / DuitNow 付款，平台确认收款后会延长有效期。`,
+      message: `将为当前套餐「${data.plan.name}」生成一张 ${formatMoney(amount)} 的待付款账单。生成后请通过 USDT 付款，平台确认收款后会延长有效期。`,
       confirmText: `生成${cycleLabel}账单`,
     });
     if (!ok) return;
@@ -223,7 +223,7 @@ export function BillingPage() {
           </button>
         </div>
         <p className="mt-3 text-xs leading-5 text-zinc-500">
-          续费仅生成待付款账单，不会立即延长有效期。请通过线下转账 / DuitNow 付款，平台确认收款后自动延长。
+          续费仅生成待付款账单，不会立即延长有效期。请通过 USDT 付款，平台确认收款后自动延长。
         </p>
       </MobileCard>
 
@@ -247,16 +247,12 @@ export function BillingPage() {
           </div>
           <div className="mt-3 grid gap-2">
             <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5">
-              <p className="text-xs font-medium text-zinc-500">付款方式 1</p>
-              <p className="mt-0.5 text-sm font-semibold text-zinc-900">银行转账（Bank Transfer）</p>
-            </div>
-            <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5">
-              <p className="text-xs font-medium text-zinc-500">付款方式 2</p>
-              <p className="mt-0.5 text-sm font-semibold text-zinc-900">DuitNow</p>
+              <p className="text-xs font-medium text-zinc-500">付款方式</p>
+              <p className="mt-0.5 text-sm font-semibold text-zinc-900">USDT</p>
             </div>
           </div>
           <p className="mt-3 text-xs leading-5 text-emerald-900">
-            请按账单金额通过银行转账或 DuitNow 付款，并联系平台确认收款；平台在总控标记已付后，会自动延长租户有效期。
+            请按账单金额通过 USDT 付款，并联系平台确认收款；平台在总控标记已付后，会自动延长租户有效期。
           </p>
         </MobileCard>
       ) : null}
@@ -311,7 +307,7 @@ export function BillingPage() {
           })}
         </div>
         <p className="mt-3 text-xs leading-5 text-zinc-400">
-          开通费 RM 300（含代录 10 名技师与远程培训）；需要升级或降级套餐请联系平台客服，当前套餐变更后配额立即生效。
+          开通费 100 USDT（含代录 10 名技师、Telegram 频道教程、Telegram 客服支持 13:00-17:00）；需要升级或降级套餐请联系平台客服，当前套餐变更后配额立即生效。
         </p>
       </div>
     </div>

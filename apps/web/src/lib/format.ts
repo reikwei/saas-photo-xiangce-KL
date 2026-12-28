@@ -81,7 +81,7 @@ export function isTenantSuspended(
 }
 
 export function formatMoney(amount: number): string {
-  return `RM ${Number(amount).toLocaleString('en-MY')}`;
+  return `${Number(amount).toLocaleString('en-US')} USDT`;
 }
 
 export const STAFF_STATUS_LABEL: Record<StaffStatus, string> = {

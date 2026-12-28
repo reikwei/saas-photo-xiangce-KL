@@ -264,7 +264,7 @@ async function main() {
     eq('shop.watermark', res.json?.shop?.watermark, 0);
     eq('shop.lang', res.json?.shop?.lang, 'zh,en');
     eq('zones', res.json?.zones?.map((z) => z.name), ['A区', 'S区', 'T区']);
-    eq('plan', res.json?.plan, { id: 'pro', languages: 'zh,en', photo_max: 10, video_max: 3 });
+    eq('plan', res.json?.plan, { id: 'pro', languages: 'zh,en', photo_max: 5, video_max: 2 });
     eq('status', res.json?.status, 'active');
     eq('header nosniff', res.headers.get('x-content-type-options'), 'nosniff');
     check('header referrer-policy', !!res.headers.get('referrer-policy'));
@@ -418,7 +418,7 @@ async function main() {
     check('http 下不带 Secure', !/;\s*Secure/i.test(setCookie));
     eq('登录 user', [ok.json?.user?.email, ok.json?.user?.role, ok.json?.user?.tenant_id], ['owner@demo.kl', 'owner', 'tn_demo']);
     eq('登录 tenant', [ok.json?.tenant?.slug, ok.json?.tenant?.plan, ok.json?.tenant?.status, ok.json?.tenant?.period_ends_at], ['demo', 'pro', 'active', '2027-12-31T23:59:59.000Z']);
-    eq('登录 plan', [ok.json?.plan?.id, ok.json?.plan?.staff_max, ok.json?.plan?.photo_max, ok.json?.plan?.video_max, ok.json?.plan?.zone_max], ['pro', 40, 10, 3, 8]);
+    eq('登录 plan', [ok.json?.plan?.id, ok.json?.plan?.staff_max, ok.json?.plan?.photo_max, ok.json?.plan?.video_max, ok.json?.plan?.zone_max], ['pro', 30, 5, 2, 5]);
     check('登录响应不含 password_hash', !ok.text.includes('password_hash') && !ok.text.includes('pbkdf2'));
 
     const me = await req('GET', '/api/auth/me', { cookie: ownerCookie });
@@ -462,14 +462,14 @@ async function main() {
     check('GET /api/app/staff 200', list.status === 200);
     eq('app staff total', list.json?.total, 10);
     check('包含 off 技师 S04', list.json?.items?.some((s) => s.code === 'S04' && s.status === 'off'));
-    eq('quota', list.json?.quota, { staff_max: 40, staff_count: 10, photo_max: 10, video_max: 3, zone_max: 8, zone_count: 3 });
+    eq('quota', list.json?.quota, { staff_max: 30, staff_count: 10, photo_max: 5, video_max: 2, zone_max: 5, zone_count: 3 });
     check('app staff 含 active/created_at/media', list.json?.items?.every((s) => typeof s.active === 'number' && typeof s.created_at === 'string' && Array.isArray(s.media)));
 
     // 配额：临时把 staff_max 调成 10，新增应 403
     dbRun("UPDATE plans SET staff_max = 10 WHERE id = 'pro'");
     const over = await req('POST', '/api/app/staff', { cookie: ownerCookie, body: { code: `Q${RUN_ID}` } });
     eq('staff 超配额 403', [over.status, over.json?.error, over.json?.resource], [403, 'quota_exceeded', 'staff']);
-    dbRun("UPDATE plans SET staff_max = 40 WHERE id = 'pro'");
+    dbRun("UPDATE plans SET staff_max = 30 WHERE id = 'pro'");
 
     const code = `Z${RUN_ID}`;
     const created = await req('POST', '/api/app/staff', {
@@ -575,7 +575,7 @@ async function main() {
     const zones = await req('GET', '/api/app/zones', { cookie: ownerCookie });
     check('GET zones 200', zones.status === 200);
     eq('zones 数量与 staff_count', zones.json?.items?.map((z) => [z.name, z.staff_count]), [['A区', 3], ['S区', 4], ['T区', 3]]);
-    eq('zones quota', zones.json?.quota, { zone_max: 8, zone_count: 3 });
+    eq('zones quota', zones.json?.quota, { zone_max: 5, zone_count: 3 });
 
     const created = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `测试区${RUN_ID}` } });
     const zoneId = created.json?.zone?.id;
@@ -598,13 +598,13 @@ async function main() {
     eq('删除分区后技师 zone_id 为 null', [s2After?.zone_id, s2After?.zone_name], [null, null]);
     await req('DELETE', `/api/app/staff/${s2Id}`, { cookie: ownerCookie });
 
-    // 分区配额：补到 8 个，第 9 个 403
+    // 分区配额：补到 5 个，第 6 个 403
     const createdIds = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 2; i++) {
       const z = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `配额区${RUN_ID}-${i}` } });
       if (z.status === 201) createdIds.push(z.json.zone.id);
     }
-    eq('补到 8 个分区', createdIds.length, 5);
+    eq('补到 5 个分区', createdIds.length, 2);
     const over = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `超配额${RUN_ID}` } });
     eq('分区超配额 403', [over.status, over.json?.error, over.json?.resource], [403, 'quota_exceeded', 'zone']);
     for (const id of createdIds) await req('DELETE', `/api/app/zones/${id}`, { cookie: ownerCookie });
@@ -730,18 +730,18 @@ async function main() {
     const billing = await req('GET', '/api/app/billing', { cookie: ownerCookie });
     check('GET billing 200', billing.status === 200);
     eq('billing plan', [billing.json?.plan?.id, billing.json?.tenant?.plan, billing.json?.tenant?.status, billing.json?.tenant?.period_ends_at], ['pro', 'pro', 'active', '2027-12-31T23:59:59.000Z']);
-    eq('plans 三档', billing.json?.plans?.map((p) => [p.id, p.price_month, p.price_year, p.staff_max, p.photo_max, p.video_max, p.zone_max, p.custom_domain, p.staff_portal, p.languages]), [
-      ['basic', 99, 990, 15, 5, 0, 3, 0, 0, 'zh,en'],
-      ['pro', 199, 1990, 40, 10, 3, 8, 1, 1, 'zh,en'],
-      ['multi', 399, 3990, 100, 10, 5, 999, 1, 1, 'zh,en,ms'],
+    eq('plans 三档', billing.json?.plans?.map((p) => [p.id, p.price_month, p.price_year, p.staff_max, p.photo_max, p.video_max, p.zone_max, p.custom_domain, p.staff_portal, p.languages, p.store_max]), [
+      ['basic', 20, 200, 10, 3, 0, 1, 0, 0, 'en', 1],
+      ['pro', 50, 500, 30, 5, 2, 5, 0, 0, 'zh,en', 1],
+      ['premium', 99, 990, 100, 10, 5, 10, 1, 0, 'zh,en,ms', 3],
     ]);
     check('invoices 为数组', Array.isArray(billing.json?.invoices));
 
     const month = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'month' } });
     check('月付续费 201', month.status === 201 && String(month.json?.invoice?.id).startsWith('inv_'));
-    eq('月付 invoice', [month.json?.invoice?.plan_id, month.json?.invoice?.amount, month.json?.invoice?.status, month.json?.invoice?.period_start, month.json?.invoice?.period_end], ['pro', 199, 'unpaid', '2027-12-31T23:59:59.000Z', '2028-01-31T23:59:59.000Z']);
+    eq('月付 invoice', [month.json?.invoice?.plan_id, month.json?.invoice?.amount, month.json?.invoice?.status, month.json?.invoice?.period_start, month.json?.invoice?.period_end], ['pro', 50, 'unpaid', '2027-12-31T23:59:59.000Z', '2028-01-31T23:59:59.000Z']);
     const year = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'year' } });
-    eq('年付 invoice', [year.status, year.json?.invoice?.amount, year.json?.invoice?.period_end], [201, 1990, '2028-12-31T23:59:59.000Z']);
+    eq('年付 invoice', [year.status, year.json?.invoice?.amount, year.json?.invoice?.period_end], [201, 500, '2028-12-31T23:59:59.000Z']);
     const bad = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'week' } });
     eq('非法 cycle 400', [bad.status, bad.json?.error], [400, 'invalid_request']);
     const after = await req('GET', '/api/app/billing', { cookie: ownerCookie });
@@ -800,25 +800,24 @@ async function main() {
     const vGet = await fetch(BASE + mediaPath(v1.json.media.url));
     eq('视频 content-type', [vGet.status, vGet.headers.get('content-type')], [200, 'video/mp4']);
     const v2 = await uploadMedia('st_a01', mp4, 'v2.mp4', ownerCookie);
+    check('视频 2/2 201', v2.status === 201);
     const v3 = await uploadMedia('st_a01', mp4, 'v3.mp4', ownerCookie);
-    check('视频 2/3 201', v2.status === 201 && v3.status === 201);
-    const v4 = await uploadMedia('st_a01', mp4, 'v4.mp4', ownerCookie);
-    eq('视频超配额 403', [v4.status, v4.json?.error, v4.json?.resource], [403, 'quota_exceeded', 'video']);
-    for (const v of [v1, v2, v3]) {
+    eq('视频超配额 403', [v3.status, v3.json?.error, v3.json?.resource], [403, 'quota_exceeded', 'video']);
+    for (const v of [v1, v2]) {
       const d = await req('DELETE', `/api/app/media/${v.json.media.id}`, { cookie: ownerCookie });
       eq('删除视频 200', [d.status, d.json?.ok], [200, true]);
     }
 
-    // 图片配额：已有 1 张，再传 9 张到 10 张，第 11 张 403
+    // 图片配额：已有 1 张，再传 4 张到 5 张，第 6 张 403
     const imageIds = [media.id];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 4; i++) {
       const r = await uploadMedia('st_a01', pngBlob, `p${i}.png`, ownerCookie);
       if (r.status === 201) imageIds.push(r.json.media.id);
       else check(`第 ${i + 2} 张图片上传 201`, false, `status ${r.status}`);
     }
-    eq('图片达到 10 张', imageIds.length, 10);
-    const p11 = await uploadMedia('st_a01', pngBlob, 'p11.png', ownerCookie);
-    eq('图片超配额 403', [p11.status, p11.json?.error, p11.json?.resource], [403, 'quota_exceeded', 'photo']);
+    eq('图片达到 5 张', imageIds.length, 5);
+    const p6 = await uploadMedia('st_a01', pngBlob, 'p6.png', ownerCookie);
+    eq('图片超配额 403', [p6.status, p6.json?.error, p6.json?.resource], [403, 'quota_exceeded', 'photo']);
     for (const id of imageIds) {
       const d = await req('DELETE', `/api/app/media/${id}`, { cookie: ownerCookie });
       if (d.status !== 200) check('删除图片 200', false, `id=${id} status=${d.status}`);

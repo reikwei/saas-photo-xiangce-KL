@@ -99,7 +99,7 @@ Body：`{ "password": "1234" }`
     { "id": "zn_s", "name": "S区", "sort": 1 },
     { "id": "zn_t", "name": "T区", "sort": 2 }
   ],
-  "plan": { "id": "pro", "languages": "zh,en", "photo_max": 10, "video_max": 3 },
+  "plan": { "id": "pro", "languages": "zh,en", "photo_max": 5, "video_max": 2 },
   "status": "active"
 }
 ```
@@ -274,15 +274,16 @@ Body：`{ "password": "1234" }`
   "plan": {
     "id": "pro",
     "name": "专业版",
-    "price_month": 199,
-    "price_year": 1990,
-    "staff_max": 40,
-    "photo_max": 10,
-    "video_max": 3,
-    "zone_max": 8,
-    "custom_domain": 1,
-    "staff_portal": 1,
-    "languages": "zh,en"
+    "price_month": 50,
+    "price_year": 500,
+    "staff_max": 30,
+    "photo_max": 5,
+    "video_max": 2,
+    "zone_max": 5,
+    "custom_domain": 0,
+    "staff_portal": 0,
+    "languages": "zh,en",
+    "store_max": 1
   }
 }
 ```
@@ -369,11 +370,11 @@ Body：`{ "password": "1234" }`
   ],
   "total": 10,
   "quota": {
-    "staff_max": 40,
+    "staff_max": 30,
     "staff_count": 10,
-    "photo_max": 10,
-    "video_max": 3,
-    "zone_max": 8,
+    "photo_max": 5,
+    "video_max": 2,
+    "zone_max": 5,
     "zone_count": 3
   }
 }
@@ -555,7 +556,7 @@ Body：`{ "password": "1234" }`
     { "id": "zn_s", "name": "S区", "sort": 1, "staff_count": 4 },
     { "id": "zn_t", "name": "T区", "sort": 2, "staff_count": 3 }
   ],
-  "quota": { "zone_max": 8, "zone_count": 3 }
+  "quota": { "zone_max": 5, "zone_count": 3 }
 }
 ```
 
@@ -636,7 +637,7 @@ Body：`{ "password": "1234" }`
 
 ```json
 {
-  "plan": { "id": "pro", "name": "专业版", "price_month": 199, "price_year": 1990, "staff_max": 40, "photo_max": 10, "video_max": 3, "zone_max": 8, "custom_domain": 1, "staff_portal": 1, "languages": "zh,en" },
+  "plan": { "id": "pro", "name": "专业版", "price_month": 50, "price_year": 500, "staff_max": 30, "photo_max": 5, "video_max": 2, "zone_max": 5, "custom_domain": 0, "staff_portal": 0, "languages": "zh,en", "store_max": 1 },
   "tenant": { "plan": "pro", "status": "active", "trial_ends_at": null, "period_ends_at": "2027-12-31T23:59:59.000Z" },
   "invoices": [
     {
@@ -644,7 +645,7 @@ Body：`{ "password": "1234" }`
       "tenant_id": "tn_demo",
       "plan_id": "pro",
       "cycle": "month",
-      "amount": 199,
+      "amount": 50,
       "period_start": "2027-12-31T23:59:59.000Z",
       "period_end": "2028-01-31T23:59:59.000Z",
       "status": "unpaid",
@@ -924,7 +925,7 @@ Body：`{ "password": "1234" }`
   "suspended": 0,
   "cancelled": 0,
   "expiring_30d": 3,
-  "mrr": 199,
+  "mrr": 50,
   "leads_new": 2,
   "recent_signups": [
     { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "created_at": "2026-12-27 14:00:00" }
@@ -933,7 +934,7 @@ Body：`{ "password": "1234" }`
 ```
 
 - `expiring_30d`：`status IN ('trial','active')` 且到期时间（trial 取 `trial_ends_at ?? period_ends_at`，active 取 `period_ends_at`）`<= now + 30 天` 的租户数（含已过期未处理）。
-- `mrr`：`status = 'active'` 租户按当前套餐 `price_month` 求和（RM；trial 不计）。
+- `mrr`：`status = 'active'` 租户按当前套餐 `price_month` 求和（USDT；trial 不计）。
 - `leads_new`：`leads.status = 'new'` 数量。
 - `recent_signups`：最近 5 个租户（`created_at DESC, id DESC`）。
 
@@ -980,7 +981,7 @@ Body：`{ "password": "1234" }`
 ```json
 {
   "tenant": { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "plan": "pro", "status": "trial", "trial_ends_at": "...", "period_ends_at": null, "custom_domain": null, "route_status": "active", "route_error": null, "created_at": "..." },
-  "plan": { "id": "pro", "name": "专业版", "price_month": 199, "price_year": 1990, "staff_max": 40, "photo_max": 10, "video_max": 3, "zone_max": 8, "custom_domain": 1, "staff_portal": 1, "languages": "zh,en" },
+  "plan": { "id": "pro", "name": "专业版", "price_month": 50, "price_year": 500, "staff_max": 30, "photo_max": 5, "video_max": 2, "zone_max": 5, "custom_domain": 0, "staff_portal": 0, "languages": "zh,en", "store_max": 1 },
   "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "updated_at": "..." },
   "owner": { "id": "us_01...", "email": "owner@example.com", "name": "陈店长" },
   "users": [
@@ -1005,7 +1006,7 @@ Body：`{ "password": "1234" }`
 
 ```json
 {
-  "plan": "multi",
+  "plan": "premium",
   "status": "active",
   "trial_ends_at": "2027-01-31T23:59:59.000Z",
   "period_ends_at": "2027-12-31T23:59:59.000Z",
@@ -1020,7 +1021,7 @@ Body：`{ "password": "1234" }`
 - `name`：1–60 字。
 - `custom_domain`：合法域名（小写）或 `null`；与其他租户重复 → `409 domain_taken`。
 - **200**：`{ "tenant": { ...tenants 行 } }`
-- 审计：`action = "tenant.update"`，`detail = { "changes": { "plan": { "from": "pro", "to": "multi" }, ... } }`（只含实际变化的字段）。
+- 审计：`action = "tenant.update"`，`detail = { "changes": { "plan": { "from": "pro", "to": "premium" }, ... } }`（只含实际变化的字段）。
 - 错误：`404 not_found`；`400 invalid_request`；`409 domain_taken`。
 
 ### POST `/api/admin/tenants/:id/suspend`
@@ -1104,7 +1105,7 @@ Body：`{ "password": "1234" }`
       "tenant_slug": "kangle-kl",
       "plan_id": "pro",
       "cycle": "month",
-      "amount": 199,
+      "amount": 50,
       "period_start": "2027-12-31T23:59:59.000Z",
       "period_end": "2028-01-31T23:59:59.000Z",
       "status": "unpaid",
@@ -1146,9 +1147,9 @@ Body：`{ "password": "1234" }`
 
 ### PATCH `/api/admin/plans/:id`
 
-**请求**（字段均可选）：`{ name?, price_month?, price_year?, staff_max?, photo_max?, video_max?, zone_max?, custom_domain?, staff_portal?, languages? }`
+**请求**（字段均可选）：`{ name?, price_month?, price_year?, staff_max?, photo_max?, video_max?, zone_max?, store_max?, custom_domain?, staff_portal?, languages? }`
 
-- 数值字段为非负整数；`custom_domain` / `staff_portal` 接受 `0 | 1` 或布尔；`languages` 为逗号分隔的 `zh` / `en` / `ms`。
+- 数值字段为非负整数（`store_max` 为 1–99 的整数）；`custom_domain` / `staff_portal` 接受 `0 | 1` 或布尔；`languages` 为逗号分隔的 `zh` / `en` / `ms`。
 - 审计：`plan.update`（`tenant_id = NULL`，`target = "plan:<id>"`，`detail = { changes }`）。
 - **200**：`{ "plan": { ... } }`
 - 错误：`404 not_found`；`400 invalid_request`。
@@ -1438,7 +1439,7 @@ Telegram Bot API webhook 入口，无需登录。
 - **`suspend` / `resume` / `extend-trial` / `domain` 响应**：统一 `{ tenant }`；`PATCH /api/admin/tenants/:id` 即使没有字段变化也会写一条 `tenant.update` 审计（`changes` 为空对象）。
 - **`GET /api/admin/audit`**：`action` 为精确匹配；`tenant_name` / `user_email` 通过 LEFT JOIN 得到。
 - **登录响应**：额外包含 `impersonated: false`；`GET /api/auth/me` 普通 session 返回 `impersonated: false`（不省略），代登录 session 额外带 `impersonated_by`。
-- **`PATCH /api/admin/plans/:id`**：`custom_domain` / `staff_portal` 同时接受 `0/1` 与布尔值。
+- **`PATCH /api/admin/plans/:id`**：`custom_domain` / `staff_portal` 同时接受 `0/1` 与布尔值；`store_max` 为 1–99 的整数。
 - **`/admin`、`/admin/*`、`/signup` SPA shell**：返回 `/app/index.html`；`/admin/assets/*` 与带扩展名路径直接取静态文件（不存在 JSON 404）。
 - **`scripts/smoke.mjs`**：媒体 URL 断言兼容 `MEDIA_BASE_URL`（`https://pimg.welotg.com/...`）与相对 `/media/...` 两种形式；原 `/api/admin/*`、`/api/signup` 的 501 占位断言已更新为 M2 行为。
 

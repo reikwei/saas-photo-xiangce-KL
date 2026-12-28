@@ -15,10 +15,10 @@ DELETE FROM plans;
 INSERT INTO tenants (id, slug, name, plan, status, trial_ends_at, period_ends_at, custom_domain, route_status) VALUES
   ('tn_demo', 'demo', '康乐养生馆', 'pro', 'active', NULL, '2027-12-31T23:59:59.000Z', NULL, 'active');
 
-INSERT INTO plans (id, name, price_month, price_year, staff_max, photo_max, video_max, zone_max, custom_domain, staff_portal, languages) VALUES
-  ('basic', '基础版', 99, 990, 15, 5, 0, 3, 0, 0, 'zh,en'),
-  ('pro', '专业版', 199, 1990, 40, 10, 3, 8, 1, 1, 'zh,en'),
-  ('multi', '多门店', 399, 3990, 100, 10, 5, 999, 1, 1, 'zh,en,ms');
+INSERT INTO plans (id, name, price_month, price_year, staff_max, photo_max, video_max, zone_max, custom_domain, staff_portal, languages, store_max) VALUES
+  ('basic', '基础版', 20, 200, 10, 3, 0, 1, 0, 0, 'en', 1),
+  ('pro', '专业版', 50, 500, 30, 5, 2, 5, 0, 0, 'zh,en', 1),
+  ('premium', '旗舰版', 99, 990, 100, 10, 5, 10, 1, 0, 'zh,en,ms', 3);
 
 INSERT INTO zones (id, tenant_id, name, sort) VALUES
   ('zn_a', 'tn_demo', 'A区', 0),

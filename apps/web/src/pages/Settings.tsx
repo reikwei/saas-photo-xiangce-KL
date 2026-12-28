@@ -259,7 +259,7 @@ export function SettingsPage() {
                   className="h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
                 />
                 {opt.label}
-                {!allowed ? <span className="text-[11px]">（多门店版可用）</span> : null}
+                {!allowed ? <span className="text-[11px]">（旗舰版可用）</span> : null}
               </label>
             );
           })}

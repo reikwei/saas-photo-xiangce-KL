@@ -76,7 +76,7 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | 店长 owner | `owner@demo.kl` | `Demo@12345` |
 | 平台管理员 platform | `admin@klalbum.my` | `Admin@12345` |
 
-演示数据：3 个分区（A区 / S区 / T区）、10 名技师（A01–A03、S01–S04、T01–T03；状态含 free / busy / wait / off，3 名可外出）、店铺设置、渠道（S / X）、三档套餐（basic / pro / multi）。
+演示数据：3 个分区（A区 / S区 / T区）、10 名技师（A01–A03、S01–S04、T01–T03；状态含 free / busy / wait / off，3 名可外出）、店铺设置、渠道（S / X）、三档套餐（basic / pro / premium）。
 
 ## 脚本说明
 

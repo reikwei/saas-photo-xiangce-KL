@@ -1131,11 +1131,11 @@ async function main() {
     const renewMonth = await req('POST', '/api/app/billing/renew', { cookie: ownerT2Cookie, body: { cycle: 'month' } });
     check('月付续费 201 带 cycle', renewMonth.status === 201 && renewMonth.json?.invoice?.cycle === 'month', renewMonth.text.slice(0, 200));
     const invMonth = renewMonth.json?.invoice;
-    eq('月付金额 199', invMonth?.amount, 199);
+    eq('月付金额 50', invMonth?.amount, 50);
     const renewYear = await req('POST', '/api/app/billing/renew', { cookie: ownerT2Cookie, body: { cycle: 'year' } });
     check('年付续费 201 带 cycle', renewYear.status === 201 && renewYear.json?.invoice?.cycle === 'year', renewYear.text.slice(0, 200));
     const invYear = renewYear.json?.invoice;
-    eq('年付金额 1990', invYear?.amount, 1990);
+    eq('年付金额 500', invYear?.amount, 500);
 
     const list = await req('GET', `/api/admin/invoices?tenant_id=${T2}`, { cookie: adminCookie });
     check('GET /api/admin/invoices 200', list.status === 200, `status ${list.status} ${list.text.slice(0, 200)}`);
@@ -1147,7 +1147,7 @@ async function main() {
         itemMonth.tenant_name === 'M3发票店' &&
         itemMonth.tenant_slug === slugT2 &&
         itemMonth.cycle === 'month' &&
-        itemMonth.amount === 199 &&
+        itemMonth.amount === 50 &&
         itemMonth.status === 'unpaid' &&
         itemMonth.method === null &&
         itemMonth.paid_at === null,
