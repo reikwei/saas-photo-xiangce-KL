@@ -152,7 +152,7 @@ export function ShopPage() {
     const whatsapp = form.whatsapp.trim();
     const whatsappDigits = whatsapp.replace(/[\s\-+().]/g, '');
     if (whatsapp && !/^[1-9]\d{6,14}$/.test(whatsappDigits)) {
-      nextErrors.whatsapp = '请输入带国家区号的号码（如 +60 12-345 6789、+86 138 0013 8000）';
+      nextErrors.whatsapp = '请输入 WhatsApp 号码（含国家区号，如 +60 12-345 6789、+86 138 0013 8000）';
     }
     const telegram = form.telegram.trim();
     if (telegram && !/^@?[A-Za-z][A-Za-z0-9_]{4,31}$/.test(telegram)) {
@@ -386,7 +386,7 @@ export function ShopPage() {
                 value={form.whatsapp}
                 onChange={(e) => update('whatsapp', e.target.value)}
                 disabled={readOnly}
-                placeholder="如 +60 12-345 6789"
+                placeholder="如 +60 12-345 6789、+86 138 0013 8000"
                 className={`${mInput} ${errors.whatsapp ? 'border-red-400' : ''}`}
               />
               {errors.whatsapp ? (

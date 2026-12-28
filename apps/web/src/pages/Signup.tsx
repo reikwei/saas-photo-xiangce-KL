@@ -18,7 +18,7 @@ const FIELD_ERROR_TEXT: Record<string, Record<string, string>> = {
   contact_name: { required: '请输入联系人', too_long: '联系人不能超过 40 个字' },
   whatsapp: {
     required: '请输入 WhatsApp 号码',
-    invalid_whatsapp: '请输入带国家区号的号码（如 +60 12-345 6789、+86 138 0013 8000）',
+    invalid_whatsapp: '请输入 WhatsApp 号码（含国家区号，如 +60 12-345 6789、+86 138 0013 8000）',
   },
   email: { required: '请输入邮箱', invalid_email: '邮箱格式不正确' },
   password: {
@@ -571,7 +571,7 @@ export function SignupPage() {
                     setWhatsapp(e.target.value);
                     clearFieldError('whatsapp');
                   }}
-                  placeholder="如：+60 12-345 6789"
+                  placeholder="如：+60 12-345 6789、+86 138 0013 8000"
                   className={inputCls}
                 />
                 <FieldError message={fieldErrors.whatsapp} />
