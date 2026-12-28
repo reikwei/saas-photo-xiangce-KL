@@ -755,7 +755,7 @@ Body：`{ "password": "1234" }`
 
 ### GET `/api/signup/check-slug?slug=<slug>`
 
-实时检查 slug 是否可用。公开，无需登录；限流 60 次/分钟/IP（KV）→ 超限 `429 rate_limited`。
+实时检查 slug 是否可用。公开，无需登录；限流 20 次/分钟/IP（KV）→ 超限 `429 rate_limited`。
 
 - slug 会先 `trim` 并转小写（如 `MyShop` → `myshop`）。
 - 校验顺序：保留词（`reserved`）→ 格式（`invalid`）→ 已占用（`taken`）。
@@ -1425,7 +1425,7 @@ Telegram Bot API webhook 入口，无需登录。
 
 - **slug 归一化**：`check-slug` 与注册的 `slug` 均先 `trim` 并转小写；校验顺序为「保留词 → 格式 → 已占用」（`demo`、`www` 等保留词返回 `reserved`/`reserved_slug`，即使长度不足 5 位）。
 - **注册校验错误格式**：`POST /api/signup` 用 `400 { error: "validation_failed", fields }`（brief 要求），与 M1 的 `400 invalid_request` + `issues` 不同；`/api/admin/*` 仍用 `invalid_request` + `issues`。
-- **注册限流**：`POST /api/signup` 5 次/小时/IP（含校验失败请求）；`GET /api/signup/check-slug` 60 次/分钟/IP；`GET /api/signup/captcha` 20 次/分钟/IP。
+- **注册限流**：`POST /api/signup` 5 次/小时/IP（含校验失败请求）；`GET /api/signup/check-slug` 20 次/分钟/IP；`GET /api/signup/captcha` 20 次/分钟/IP。
 - **邮箱/slug 冲突顺序**：先查邮箱（`409 email_taken`），再查 slug（`409 slug_taken`）。
 - **自动 slug**：随机 6 位小写字母数字（`a-z0-9`），冲突重试；极端情况下退化为 8/10 位。
 - **无 `CF_API_TOKEN`**：注册保持 `route_status = "pending"`；`provision-route` 对已 `active` 租户保持 `active`，否则置 `pending` 并清空 `route_error`。

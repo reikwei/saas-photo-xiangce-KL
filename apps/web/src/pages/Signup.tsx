@@ -39,6 +39,10 @@ const FIELD_ERROR_TEXT: Record<string, Record<string, string>> = {
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+function isValidSlugFormat(slug: string): boolean {
+  return slug.length >= 5 && slug.length <= 20 && SLUG_RE.test(slug);
+}
+
 function randomSlug(): string {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
   const arr = new Uint32Array(6);
@@ -100,6 +104,7 @@ export function SignupPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [slug, setSlug] = useState('');
+  const [randomCooldown, setRandomCooldown] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
 
   const [captchaId, setCaptchaId] = useState('');
@@ -160,10 +165,20 @@ export function SignupPage() {
   }, [loading, auth]);
 
   useEffect(() => {
+    if (randomCooldown <= 0) return;
+    const id = window.setTimeout(() => setRandomCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [randomCooldown]);
+
+  useEffect(() => {
     const raw = slug.trim().toLowerCase();
     const seq = ++slugSeq.current;
     if (!raw) {
       setSlugCheck({ state: 'idle' });
+      return;
+    }
+    if (!isValidSlugFormat(raw)) {
+      setSlugCheck({ state: 'unavailable', reason: 'invalid', checkedSlug: raw });
       return;
     }
     setSlugCheck({ state: 'checking' });
@@ -182,9 +197,13 @@ export function SignupPage() {
             checkedSlug: raw,
           });
         }
-      } catch {
+      } catch (err) {
         if (seq !== slugSeq.current) return;
-        setSlugCheck({ state: 'idle' });
+        if (err instanceof ApiError && err.code === 'rate_limited') {
+          setSlugCheck({ state: 'unavailable', reason: 'rate_limited', checkedSlug: raw });
+        } else {
+          setSlugCheck({ state: 'idle' });
+        }
       }
     }, 400);
     return () => window.clearTimeout(timer);
@@ -462,7 +481,9 @@ export function SignupPage() {
           ? '该子域名为系统保留词，请换一个'
           : slugCheck.reason === 'taken'
             ? '该子域名已被占用，请换一个'
-            : '格式不合法：5–20 位小写字母/数字，可含连字符（不能开头/结尾/连续）';
+            : slugCheck.reason === 'rate_limited'
+              ? '查询太频繁，请稍后再试'
+              : '格式不合法：5–20 位小写字母/数字，可含连字符（不能开头/结尾/连续）';
       return (
         <p data-testid="slug-status" className="mt-1.5 text-xs text-red-600">
           {text}
@@ -622,13 +643,17 @@ export function SignupPage() {
                   </label>
                   <button
                     type="button"
+                    data-testid="slug-random"
+                    disabled={randomCooldown > 0}
                     onClick={() => {
+                      if (randomCooldown > 0) return;
                       setSlug(randomSlug());
                       clearFieldError('slug');
+                      setRandomCooldown(5);
                     }}
-                    className="text-xs font-medium text-red-600 transition hover:underline"
+                    className="text-xs font-medium text-red-600 transition hover:underline disabled:cursor-not-allowed disabled:text-zinc-400 disabled:no-underline"
                   >
-                    随机生成
+                    {randomCooldown > 0 ? `随机生成（${randomCooldown}s）` : '随机生成'}
                   </button>
                 </div>
                 <div className="flex items-center rounded-xl border border-zinc-300 bg-white shadow-sm transition focus-within:border-red-500 focus-within:ring-2 focus-within:ring-red-500/20">

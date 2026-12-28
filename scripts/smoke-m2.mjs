@@ -760,10 +760,10 @@ async function main() {
     clearKvRateLimits();
 
     let lastCheck = null;
-    for (let i = 0; i < 60; i++) lastCheck = await req('GET', `/api/signup/check-slug?slug=abcde${i % 10}`);
-    eq('check-slug 前 60 次 200', lastCheck.status, 200);
-    const check61 = await req('GET', '/api/signup/check-slug?slug=abcde');
-    eq('check-slug 第 61 次 429', [check61.status, check61.json?.error], [429, 'rate_limited']);
+    for (let i = 0; i < 20; i++) lastCheck = await req('GET', `/api/signup/check-slug?slug=abcde${i % 10}`);
+    eq('check-slug 前 20 次 200', lastCheck.status, 200);
+    const check21 = await req('GET', '/api/signup/check-slug?slug=abcde');
+    eq('check-slug 第 21 次 429', [check21.status, check21.json?.error], [429, 'rate_limited']);
     clearKvRateLimits();
   }
 

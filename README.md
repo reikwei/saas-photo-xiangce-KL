@@ -350,7 +350,7 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 - 密码：PBKDF2-SHA256 100000 次（Web Crypto），16 字节随机 salt，常量时间比较；格式 `pbkdf2$100000$<salt_b64>$<hash_b64>`。
 - Session：随机 32 字节 token，KV `sess:<token>` TTL 7 天；Cookie `kl_session` 为 `HttpOnly; Path=/; SameSite=Lax; Max-Age=604800`，仅 https 加 `Secure`。
 - 所有租户数据 SQL 强制带 `tenant_id`（取自 session）。
-- 写操作 CSRF Origin 校验；登录限流 5 次/分钟/IP+邮箱；注册 5 次/小时/IP；`check-slug` 60 次/分钟/IP；举报/统计接口按 IP 限流。
+- 写操作 CSRF Origin 校验；登录限流 5 次/分钟/IP+邮箱；注册 5 次/小时/IP；`check-slug` 20 次/分钟/IP；举报/统计接口按 IP 限流。
 - 总控 `/api/admin/*` 仅 `platform` 角色可访问；所有写操作写 `audit_logs`（操作人、租户、动作、变更字段）；代登录 session 在 KV 中记录 `impersonatedBy`，`/api/auth/me` 返回 `impersonated: true`，退出即清 KV + Cookie。
 - 注册/总控的 `CF_API_TOKEN`、`TELEGRAM_TZ_BOT_KEY`、`TELEGRAM_WEBHOOK_SECRET`、`RESEND_API_KEY` 只通过 `wrangler secret` / `.dev.vars` 注入，不写入仓库。
 - Telegram webhook 可选校验 `X-Telegram-Bot-Api-Secret-Token`；bot token 只出现在发往 Telegram API 的 URL 中，不写日志、不返回给前端（`GET /api/admin/telegram` 只返回 `configured` 布尔值）。
