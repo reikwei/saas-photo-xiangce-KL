@@ -575,11 +575,6 @@ export function SignupPage() {
                   className={inputCls}
                 />
                 <FieldError message={fieldErrors.whatsapp} />
-                {!fieldErrors.whatsapp ? (
-                  <p className="mt-1.5 text-xs text-zinc-400">
-                    支持任意国家区号，如 +60 12-345 6789、+86 138 0013 8000
-                  </p>
-                ) : null}
               </div>
 
               <div>
