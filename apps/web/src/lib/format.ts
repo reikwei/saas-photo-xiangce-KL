@@ -98,6 +98,12 @@ export const ROLE_LABEL: Record<Role, string> = {
   staff: '技师',
 };
 
+export const PLAN_NAMES: Record<string, string> = {
+  basic: '基础版',
+  pro: '专业版',
+  premium: '旗舰版',
+};
+
 export const TENANT_STATUS_LABEL: Record<TenantStatus, string> = {
   trial: '试用中',
   active: '生效中',

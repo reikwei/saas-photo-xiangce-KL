@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../lib/api';
-import { effectiveStatus, remainingMinutes, todayLabel } from '../lib/format';
+import { effectiveStatus, formatDate, PLAN_NAMES, remainingMinutes, todayLabel } from '../lib/format';
 import { useNow } from '../lib/hooks';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
@@ -138,6 +138,10 @@ export function DashboardPage() {
   if (!data) return null;
 
   const { shop, zones } = data;
+  const tenant = shop.tenant;
+  const planName = PLAN_NAMES[tenant.plan] ?? tenant.plan;
+  const planExpiry =
+    tenant.status === 'trial' ? (tenant.trial_ends_at ?? tenant.period_ends_at) : tenant.period_ends_at;
   const shopDone = Boolean(shop.shop.shop_name && shop.shop.whatsapp && shop.shop.address);
   const zonesDone = zones.items.length > 0;
   const staffDone = activeStaff.length > 0;
@@ -206,6 +210,30 @@ export function DashboardPage() {
           刷新
         </button>
       </div>
+
+      <MobileCard className="p-4" data-testid="dashboard-plan-card">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-zinc-500">当前套餐</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="text-[15px] font-semibold text-zinc-900" data-testid="dashboard-plan-name">
+                {planName}
+                {tenant.status === 'trial' ? '（试用中）' : ''}
+              </p>
+              <p className="text-xs text-zinc-500" data-testid="dashboard-plan-expiry">
+                到期：{formatDate(planExpiry)}
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/billing"
+            data-testid="dashboard-plan-detail"
+            className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-700 transition active:bg-zinc-100"
+          >
+            详情
+          </Link>
+        </div>
+      </MobileCard>
 
       <div className="grid grid-cols-4 gap-2">
         {statCards.map((card) => (
