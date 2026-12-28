@@ -15,7 +15,7 @@ import type {
 import { StaffStatusControl } from '../components/StaffStatusControl';
 import { StatusBadge } from '../components/StatusBadge';
 import {
-  CheckCircle2,
+  CheckIcon,
   RefreshIcon,
   UsersIcon,
 } from '../components/Icons';
@@ -24,7 +24,6 @@ import {
   MobileEmpty,
   MobileError,
   PageSkeleton,
-  SectionHeader,
 } from '../components/MobileUI';
 import { ProgressBar, Spinner } from '../components/UI';
 
@@ -150,34 +149,39 @@ export function DashboardPage() {
   const checklist = [
     {
       key: 'shop',
-      title: '店铺信息',
-      desc: shopDone ? '店名、地址与 WhatsApp 已填写' : '补全店名、地址与 WhatsApp，方便顾客联系',
+      title: '填写店铺信息',
+      desc: '写上店名、地址和 WhatsApp，客人才能联系你',
+      action: '去填写',
       done: shopDone,
       to: '/shop',
     },
     {
       key: 'zones',
-      title: '分区',
-      desc: zonesDone ? `已设置 ${zones.items.length} 个分区` : '至少添加一个分区，方便相册按区域筛选',
+      title: '添加分区',
+      desc: '比如 A区、S区、T区，客人按区域找技师',
+      action: '去添加',
       done: zonesDone,
       to: '/zones',
     },
     {
       key: 'staff',
-      title: '技师',
-      desc: staffDone ? `已有 ${activeStaff.length} 位在岗技师` : '添加技师并设置编号、分区与简介',
+      title: '添加技师',
+      desc: '把店里的技师加进来，写上编号和姓名',
+      action: '去添加',
       done: staffDone,
-      to: '/staff',
+      to: staffDone ? '/staff' : '/staff/new',
     },
     {
       key: 'photo',
-      title: '照片',
-      desc: photoDone ? `已上传 ${photoCount} 张技师照片` : '为技师上传照片，相册才会更吸引顾客',
+      title: '上传技师照片',
+      desc: '给技师上传照片，客人才会来预约',
+      action: '去上传',
       done: photoDone,
-      to: activeStaff[0] ? `/staff/${activeStaff[0].id}` : '/staff',
+      to: activeStaff[0] ? `/staff/${activeStaff[0].id}` : '/staff/new',
     },
   ];
   const completed = checklist.filter((c) => c.done).length;
+  const nextKey = checklist.find((c) => !c.done)?.key;
   const hasBusyOrWait = stats.busy + stats.wait > 0;
 
   const statCards = [
@@ -217,6 +221,89 @@ export function DashboardPage() {
           </div>
         ))}
       </div>
+
+      {completed < checklist.length ? (
+        <MobileCard
+          data-testid="newbie-guide"
+          className="overflow-hidden border-emerald-200"
+        >
+          <div className="border-b border-emerald-100 bg-emerald-50/70 px-4 py-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-[15px] font-semibold text-zinc-900">新手指引</h2>
+                <p className="mt-0.5 text-xs leading-5 text-zinc-500">
+                  跟着 4 步做，客人就能看到你的相册
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-semibold tabular-nums text-emerald-700 shadow-sm">
+                已完成 {completed} / {checklist.length}
+              </span>
+            </div>
+            <ProgressBar value={completed} max={checklist.length} className="mt-3" />
+          </div>
+          <ol className="divide-y divide-zinc-100">
+            {checklist.map((item, index) => {
+              const isNext = item.key === nextKey;
+              return (
+                <li
+                  key={item.key}
+                  data-testid={`guide-step-${item.key}`}
+                  data-state={item.done ? 'done' : isNext ? 'next' : 'todo'}
+                  className={`flex items-center gap-3 px-4 py-3.5 ${
+                    isNext ? 'bg-emerald-50/80 ring-1 ring-inset ring-emerald-200' : ''
+                  }`}
+                >
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+                      item.done
+                        ? 'bg-emerald-100 text-emerald-600'
+                        : isNext
+                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
+                          : 'bg-zinc-100 text-zinc-500'
+                    }`}
+                  >
+                    {item.done ? (
+                      <CheckIcon className="h-4 w-4" strokeWidth={2.5} />
+                    ) : (
+                      index + 1
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p
+                        className={`text-sm font-semibold ${
+                          item.done ? 'text-zinc-500' : 'text-zinc-900'
+                        }`}
+                      >
+                        {item.title}
+                      </p>
+                      {isNext ? (
+                        <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                          下一步
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-0.5 text-xs leading-5 text-zinc-500">{item.desc}</p>
+                  </div>
+                  <Link
+                    to={item.to}
+                    data-testid={`guide-action-${item.key}`}
+                    className={`inline-flex shrink-0 items-center justify-center rounded-xl transition active:scale-[0.98] ${
+                      isNext
+                        ? 'h-12 bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm shadow-emerald-600/25 active:bg-emerald-700'
+                        : item.done
+                          ? 'h-11 border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-500 active:bg-zinc-100'
+                          : 'h-11 border border-emerald-200 bg-white px-3.5 text-sm font-semibold text-emerald-700 active:bg-emerald-50'
+                    }`}
+                  >
+                    {item.done ? '查看' : item.action}
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        </MobileCard>
+      ) : null}
 
       <MobileCard>
         <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3">
@@ -289,48 +376,6 @@ export function DashboardPage() {
             })
           )}
         </div>
-      </MobileCard>
-
-      <MobileCard>
-        <div className="border-b border-zinc-100 px-4 py-3.5">
-          <SectionHeader
-            title="资料完善度"
-            action={
-              <span className="text-xs font-semibold tabular-nums text-emerald-600">
-                {completed} / {checklist.length}
-              </span>
-            }
-          />
-          <ProgressBar value={completed} max={checklist.length} className="mt-3" />
-        </div>
-        <ul className="divide-y divide-zinc-100">
-          {checklist.map((item) => (
-            <li key={item.key} className="flex items-start gap-3 px-4 py-3">
-              <span className="mt-0.5 shrink-0">
-                {item.done ? (
-                  <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                ) : (
-                  <span className="block h-5 w-5 rounded-full border-2 border-zinc-300" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-zinc-800">{item.title}</p>
-                <p className="mt-0.5 text-xs leading-5 text-zinc-500">{item.desc}</p>
-              </div>
-              <Link
-                to={item.to}
-                className="inline-flex h-9 shrink-0 items-center rounded-lg px-2.5 text-xs font-medium text-emerald-600 transition active:bg-emerald-50"
-              >
-                {item.done ? '查看' : '去完善'}
-              </Link>
-            </li>
-          ))}
-        </ul>
-        {completed === checklist.length ? (
-          <p className="border-t border-zinc-100 px-4 py-3 text-xs text-emerald-700">
-            资料已完善，相册已准备就绪。
-          </p>
-        ) : null}
       </MobileCard>
     </div>
   );
