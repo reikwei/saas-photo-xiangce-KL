@@ -366,7 +366,7 @@ const zh: SiteDict = {
       },
       {
         q: '数据存在哪里？',
-        a: '数据存储于 Cloudflare 的 D1 / R2 / KV 基础设施，每日自动备份；我们不会向第三方出售你的数据。',
+        a: '数据存储在安全云端，并通过 HTTPS 加密传输，每日自动备份；我们不会向第三方出售你的数据。',
       },
       {
         q: '怎么付款？',
@@ -401,7 +401,7 @@ const zh: SiteDict = {
       {
         heading: '数据存储与安全',
         paragraphs: [
-          '数据存储于 Cloudflare 的 Workers / D1 / KV / R2 基础设施，并通过 HTTPS 传输。',
+          '数据存储在安全云端，并通过 HTTPS 加密传输。',
           '我们每日自动备份，保留最近 7 天；仅授权人员可访问相关数据。',
           '密码使用 PBKDF2 哈希存储，我们无法查看你的明文密码。',
         ],
@@ -410,7 +410,7 @@ const zh: SiteDict = {
         heading: '数据共享',
         paragraphs: [
           '我们不会向第三方出售你的数据。',
-          '仅在为提供服务所必需（如 Cloudflare 基础设施）或法律要求时，才会处理或披露相关数据。',
+          '仅在为提供服务所必需或法律要求时，才会处理或披露相关数据。',
         ],
       },
       {
@@ -713,7 +713,7 @@ const en: SiteDict = {
       },
       {
         q: 'Where is my data stored?',
-        a: 'Data is stored on Cloudflare D1 / R2 / KV infrastructure with daily automatic backups. We never sell your data to third parties.',
+        a: 'Data is stored in a secure cloud, encrypted in transit via HTTPS, with daily automatic backups. We never sell your data to third parties.',
       },
       {
         q: 'How do I pay?',
@@ -748,7 +748,7 @@ const en: SiteDict = {
       {
         heading: 'Storage and security',
         paragraphs: [
-          'Data is stored on Cloudflare Workers / D1 / KV / R2 infrastructure and transmitted over HTTPS.',
+          'Data is stored in a secure cloud and encrypted in transit via HTTPS.',
           'We run daily automatic backups retained for 7 days; only authorised personnel can access the data.',
           'Passwords are stored as PBKDF2 hashes; we cannot view your plaintext password.',
         ],
@@ -757,7 +757,7 @@ const en: SiteDict = {
         heading: 'Data sharing',
         paragraphs: [
           'We do not sell your data to third parties.',
-          'We process or disclose data only as necessary to provide the service (such as Cloudflare infrastructure) or when required by law.',
+          'We process or disclose data only as necessary to provide the service or when required by law.',
         ],
       },
       {
