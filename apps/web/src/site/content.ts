@@ -14,6 +14,7 @@ export interface SitePlan {
 export interface SiteFaq {
   q: string;
   a: string;
+  link?: { text: string; href: string };
 }
 
 export interface SiteSection {
@@ -302,7 +303,7 @@ const zh: SiteDict = {
     yearlyDesc: '年付相当于 10 个月价格，比月付省 2 个月；适合确定长期使用的门店。',
     paymentTitle: '付款方式',
     paymentDesc:
-      '支持 USDT 付款。在后台生成账单后付款，联系平台确认，平台标记已付后自动延长有效期。',
+      '支持 USDT、支付宝、微信付款。在后台生成账单后付款，联系平台确认，平台标记已付后自动延长有效期。',
     faqTitle: '价格常见问题',
     faqs: [
       {
@@ -317,7 +318,11 @@ const zh: SiteDict = {
         q: '开通费包含什么？',
         a: '开通费 100 USDT 含代录 10 名技师、Telegram 频道教程与 Telegram 客服支持（13:00-17:00）。',
       },
-      { q: '怎么付款？', a: '支持 USDT 付款，在后台生成账单后付款并联系平台确认。' },
+      {
+        q: '怎么付款？',
+        a: '支持 USDT、支付宝、微信付款。联系 Telegram',
+        link: { text: '@welo001', href: 'https://t.me/welo001' },
+      },
     ],
   },
   cases: {
@@ -644,7 +649,7 @@ const en: SiteDict = {
     yearlyDesc: 'Yearly costs 10 months and saves 2 months compared with monthly billing. Ideal for shops planning long term.',
     paymentTitle: 'Payment methods',
     paymentDesc:
-      'We accept USDT. Generate an invoice in the dashboard, pay, then contact us to confirm; once marked paid, your subscription is extended automatically.',
+      'We accept USDT, Alipay and WeChat Pay. Generate an invoice in the dashboard, pay, then contact us to confirm; once marked paid, your subscription is extended automatically.',
     faqTitle: 'Pricing FAQ',
     faqs: [
       {
@@ -659,7 +664,11 @@ const en: SiteDict = {
         q: 'What does the setup fee include?',
         a: 'The 100 USDT setup fee includes data entry for 10 staff, Telegram channel tutorials and Telegram support (13:00-17:00).',
       },
-      { q: 'How do I pay?', a: 'USDT. Generate an invoice in the dashboard, pay, then contact us to confirm.' },
+      {
+        q: 'How do I pay?',
+        a: 'We accept USDT, Alipay and WeChat Pay. Contact Telegram',
+        link: { text: '@welo001', href: 'https://t.me/welo001' },
+      },
     ],
   },
   cases: {

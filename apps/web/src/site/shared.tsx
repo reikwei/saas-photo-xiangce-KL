@@ -173,7 +173,22 @@ export function FaqList({ items }: { items: SiteFaq[] }) {
           className="rounded-2xl border border-zinc-200 bg-white px-4 py-4 shadow-sm sm:px-5"
         >
           <h3 className="text-sm font-semibold text-zinc-900">{item.q}</h3>
-          <p className="mt-1.5 text-sm leading-6 text-zinc-600">{item.a}</p>
+          <p className="mt-1.5 text-sm leading-6 text-zinc-600">
+            {item.a}
+            {item.link ? (
+              <>
+                {' '}
+                <a
+                  href={item.link.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-red-700 hover:underline"
+                >
+                  {item.link.text}
+                </a>
+              </>
+            ) : null}
+          </p>
         </div>
       ))}
     </div>

@@ -97,9 +97,16 @@ export function PricingPage() {
             <h3 className="text-base font-bold text-zinc-900">{t.pricing.paymentTitle}</h3>
             <p className="mt-2 text-sm leading-6 text-zinc-600">{t.pricing.paymentDesc}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <span className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700">
-                USDT
-              </span>
+              {(lang === 'zh' ? ['USDT', '支付宝', '微信'] : ['USDT', 'Alipay', 'WeChat Pay']).map(
+                (method) => (
+                  <span
+                    key={method}
+                    className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700"
+                  >
+                    {method}
+                  </span>
+                ),
+              )}
             </div>
           </div>
         </div>
