@@ -291,20 +291,22 @@ publicRoutes.get('/tgall', async (c) => {
     staffIds.push(s.id);
   }
 
-  const mediaByStaff = new Map<string, string[]>();
+  const mediaByStaff = new Map<string, { images: string[]; videos: string[] }>();
   if (staffIds.length > 0) {
     const staffPlaceholders = staffIds.map(() => '?').join(',');
     const mediaRows = await c.env.DB.prepare(
-      `SELECT staff_id, r2_key FROM media
+      `SELECT staff_id, r2_key, type FROM media
        WHERE tenant_id IN (${tenantPlaceholders}) AND staff_id IN (${staffPlaceholders})
        ORDER BY sort ASC, created_at ASC`,
     )
       .bind(...tenantIds, ...staffIds)
-      .all<{ staff_id: string; r2_key: string }>();
+      .all<{ staff_id: string; r2_key: string; type: string }>();
     for (const m of mediaRows.results ?? []) {
-      const list = mediaByStaff.get(m.staff_id) ?? [];
-      list.push(mediaUrl(c.env, m.r2_key));
-      mediaByStaff.set(m.staff_id, list);
+      const entry = mediaByStaff.get(m.staff_id) ?? { images: [], videos: [] };
+      const url = mediaUrl(c.env, m.r2_key);
+      if (m.type === 'video') entry.videos.push(url);
+      else entry.images.push(url);
+      mediaByStaff.set(m.staff_id, entry);
     }
   }
 
@@ -312,10 +314,19 @@ publicRoutes.get('/tgall', async (c) => {
     const staff = staffByTenant.get(row.tenant_id) ?? [];
     const thumbnails: string[] = [];
     for (const staffId of staff) {
-      const cover = mediaByStaff.get(staffId)?.[0];
+      const cover = mediaByStaff.get(staffId)?.images[0];
       if (!cover) continue;
       thumbnails.push(cover);
       if (thumbnails.length >= 3) break;
+    }
+    if (thumbnails.length < 3) {
+      for (const staffId of staff) {
+        for (const video of mediaByStaff.get(staffId)?.videos ?? []) {
+          thumbnails.push(video);
+          if (thumbnails.length >= 3) break;
+        }
+        if (thumbnails.length >= 3) break;
+      }
     }
     const area = (row.area ?? '').trim();
     return {

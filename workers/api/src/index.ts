@@ -13,6 +13,7 @@ import { securityHeaders } from './middleware/security';
 import { csrfProtection } from './middleware/csrf';
 import { basicAuthProtection } from './middleware/basicAuth';
 import { runScheduled } from './lib/cron';
+import { injectAlbumOg } from './lib/og';
 
 const app = new Hono<AppEnv>();
 
@@ -59,9 +60,10 @@ app.all('*', async (c) => {
   }
   const res = await c.env.ASSETS.fetch(c.req.raw);
   if (res.status === 404 && (c.req.method === 'GET' || c.req.method === 'HEAD')) {
-    return c.env.ASSETS.fetch(new URL('/index.html', c.req.url).toString());
+    const fallback = await c.env.ASSETS.fetch(new URL('/index.html', c.req.url).toString());
+    return injectAlbumOg(c, fallback);
   }
-  return res;
+  return injectAlbumOg(c, res);
 });
 
 async function serveAppShell(c: Context<AppEnv>): Promise<Response> {
