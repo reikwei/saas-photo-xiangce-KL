@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { PublicTgallGateResponse, PublicTgallResponse, PublicTgallShop } from '../types';
 
 const PAGE_TITLE = '今日在岗 · 樱花相册';
 const ALL_AREAS = '全部';
 const VIDEO_URL_RE = /\.(mp4|webm|mov)(\?|#|$)/i;
+const PIN_LEN = 4;
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
 type Phase = 'loading' | 'gate' | 'list' | 'disabled' | 'error';
 
@@ -33,6 +35,24 @@ function formatCountdown(seconds: number): string {
   const mm = String(Math.floor(safe / 60)).padStart(2, '0');
   const ss = String(safe % 60).padStart(2, '0');
   return `${mm}:${ss}`;
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-[100dvh] bg-[#faf9f6]">
+      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[430px] flex-col bg-white shadow-[0_0_40px_rgba(0,0,0,0.04)]">
+        <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-zinc-100 px-4">
+          <img
+            src="/app/logo.png"
+            alt="樱花相册"
+            className="h-8 w-8 shrink-0 rounded-xl object-cover shadow-sm"
+          />
+          <span className="text-sm font-bold tracking-wide text-zinc-900">樱花相册</span>
+        </header>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function ShopThumb({ url, name }: { url: string; name: string }) {
@@ -126,6 +146,8 @@ export function TgallPage() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [shaking, setShaking] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
   const [lockLeft, setLockLeft] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -202,11 +224,17 @@ export function TgallPage() {
     return () => window.clearInterval(timer);
   }, [lockLeft > 0]);
 
+  const triggerShake = useCallback(() => {
+    setShaking(true);
+    setShakeKey((prev) => prev + 1);
+  }, []);
+
   const submitPassword = useCallback(
     async (value: string) => {
       if (submitting || lockLeft > 0) return;
       if (!/^\d{4}$/.test(value)) {
         setErrorMsg('请输入 4 位数字密码');
+        triggerShake();
         return;
       }
       setSubmitting(true);
@@ -225,30 +253,32 @@ export function TgallPage() {
         if (data?.locked) {
           const retry = Number(data.retry_after ?? 0);
           setLockLeft(retry > 0 ? retry : 600);
-          setErrorMsg('密码错误次数过多，请稍后再试');
           setPassword('');
+          triggerShake();
           return;
         }
         setErrorMsg(data?.error || '密码错误');
         setPassword('');
+        triggerShake();
       } catch {
         setErrorMsg('网络异常，请稍后重试');
         setPassword('');
+        triggerShake();
       } finally {
         setSubmitting(false);
       }
     },
-    [loadShops, lockLeft, submitting],
+    [loadShops, lockLeft, submitting, triggerShake],
   );
 
   const pressDigit = useCallback(
     (digit: string) => {
       if (submitting || lockLeft > 0) return;
       setErrorMsg(null);
-      if (password.length >= 4) return;
+      if (password.length >= PIN_LEN) return;
       const next = password + digit;
       setPassword(next);
-      if (next.length === 4) void submitPassword(next);
+      if (next.length === PIN_LEN) void submitPassword(next);
     },
     [lockLeft, password, submitPassword, submitting],
   );
@@ -266,7 +296,7 @@ export function TgallPage() {
       if (/^\d$/.test(event.key)) {
         event.preventDefault();
         pressDigit(event.key);
-      } else if (event.key === 'Backspace') {
+      } else if (event.key === 'Backspace' || event.key === 'Delete') {
         event.preventDefault();
         pressBackspace();
       }
@@ -285,74 +315,77 @@ export function TgallPage() {
 
   if (phase === 'loading') {
     return (
-      <section className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-4 py-16 text-center">
-        <span className="h-8 w-8 animate-spin rounded-full border-2 border-red-200 border-t-red-600" />
-        <p className="text-sm text-zinc-500">加载中…</p>
-      </section>
+      <Shell>
+        <section className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+          <span className="h-8 w-8 animate-spin rounded-full border-2 border-red-200 border-t-red-600" />
+          <p className="text-sm text-zinc-500">加载中…</p>
+        </section>
+      </Shell>
     );
   }
 
   if (phase === 'error') {
     return (
-      <section className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 py-16 text-center">
-        <p className="text-base font-semibold text-zinc-900">{loadError || '加载失败'}</p>
-        <button
-          type="button"
-          onClick={() => void loadGate()}
-          className="inline-flex h-11 items-center justify-center rounded-xl bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700"
-        >
-          重新加载
-        </button>
-      </section>
+      <Shell>
+        <section className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center">
+          <p className="text-base font-semibold text-zinc-900">{loadError || '加载失败'}</p>
+          <button
+            type="button"
+            onClick={() => void loadGate()}
+            className="inline-flex h-11 items-center justify-center rounded-xl bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700"
+          >
+            重新加载
+          </button>
+        </section>
+      </Shell>
     );
   }
 
   if (phase === 'disabled') {
     return (
-      <section className="flex min-h-[60vh] flex-col items-center justify-center gap-2 px-4 py-16 text-center">
-        <h1 className="text-xl font-bold text-zinc-900">聚合页已关闭</h1>
-        <p className="text-sm text-zinc-500">平台暂时关闭了聚合相册，请稍后再试。</p>
-      </section>
+      <Shell>
+        <section className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-16 text-center">
+          <h1 className="text-xl font-bold text-zinc-900">聚合页已关闭</h1>
+          <p className="text-sm text-zinc-500">平台暂时关闭了聚合相册，请稍后再试。</p>
+        </section>
+      </Shell>
     );
   }
 
   if (phase === 'gate') {
     const locked = lockLeft > 0;
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
     return (
-      <section className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-red-50 via-white to-white px-4 py-8 sm:py-12">
-        <div className="mx-auto w-full max-w-sm">
+      <Shell>
+        <main className="flex flex-1 flex-col items-center justify-center px-6 py-10">
           <div className="flex flex-col items-center text-center">
-            <img
-              src="/app/logo.png"
-              alt="樱花相册"
-              className="h-14 w-14 rounded-2xl object-cover shadow-sm"
-            />
-            <h1 className="mt-4 text-xl font-bold tracking-tight text-zinc-900">
-              樱花相册 · 今日在岗
-            </h1>
-            <p className="mt-1.5 text-sm text-zinc-500">请输入访问密码</p>
+            <h1 className="text-2xl font-bold tracking-[0.08em] text-zinc-900">今日在岗</h1>
+            <p className="mt-3 text-[15px] text-zinc-500">请输入访问密码</p>
           </div>
 
-          <div className="mt-7 flex items-center justify-center gap-3" data-testid="tgall-password-boxes">
-            {[0, 1, 2, 3].map((index) => (
+          <div
+            key={shakeKey}
+            data-testid="tgall-password-boxes"
+            aria-hidden="true"
+            onAnimationEnd={() => setShaking(false)}
+            className={`mt-9 flex items-center justify-center gap-[18px] ${shaking ? 'animate-pin-shake' : ''}`}
+          >
+            {Array.from({ length: PIN_LEN }).map((_, index) => (
               <span
                 key={index}
-                className={`flex h-14 w-12 items-center justify-center rounded-xl border bg-white text-2xl font-bold text-zinc-900 shadow-sm transition ${
-                  password.length === index
-                    ? 'border-red-500 ring-2 ring-red-500/20'
-                    : 'border-zinc-200'
+                className={`h-3.5 w-3.5 rounded-full border-2 border-red-600 transition ${
+                  index < password.length ? 'bg-red-600' : 'bg-transparent'
                 }`}
-              >
-                {password.length > index ? '●' : ''}
-              </span>
+              />
             ))}
           </div>
 
-          <div className="mt-3 min-h-6 text-center text-sm font-medium text-red-600" role="alert">
+          <div
+            className="mt-4 min-h-[1.5rem] text-center text-sm font-medium text-red-600"
+            role="alert"
+          >
             {locked ? (
               <span data-testid="tgall-lock-countdown">
-                密码错误次数过多，请 {formatCountdown(lockLeft)} 后再试
+                你暂时不能输入密码，请 {formatCountdown(lockLeft)} 后再试
               </span>
             ) : errorMsg ? (
               <span data-testid="tgall-gate-error">{errorMsg}</span>
@@ -360,59 +393,51 @@ export function TgallPage() {
           </div>
 
           <div
-            className={`mt-4 grid grid-cols-3 gap-2.5 transition ${locked ? 'pointer-events-none opacity-40' : ''}`}
+            className={`mt-6 grid grid-cols-3 gap-x-7 gap-y-3 transition ${locked ? 'pointer-events-none opacity-40' : ''}`}
+            role="group"
+            aria-label="密码键盘"
           >
-            {keys.map((key) => (
+            {DIGITS.map((digit) => (
               <button
-                key={key}
+                key={digit}
                 type="button"
-                data-testid={`tgall-key-${key}`}
+                data-testid={`tgall-key-${digit}`}
                 disabled={locked || submitting}
-                onClick={() => pressDigit(key)}
-                className="h-14 rounded-2xl border border-zinc-200 bg-white text-xl font-semibold text-zinc-900 shadow-sm transition active:scale-[0.97] active:bg-red-50 disabled:opacity-50"
+                onClick={() => pressDigit(digit)}
+                className="flex h-[72px] w-[72px] items-center justify-center rounded-full text-[32px] font-light leading-none text-zinc-900 transition active:scale-95 active:bg-red-50 disabled:opacity-40"
               >
-                {key}
+                {digit}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => {
-                if (locked || submitting) return;
-                setErrorMsg(null);
-                setPassword('');
-              }}
-              disabled={locked || submitting}
-              className="h-14 rounded-2xl border border-zinc-200 bg-zinc-50 text-sm font-medium text-zinc-500 transition active:scale-[0.97] active:bg-zinc-100 disabled:opacity-50"
-            >
-              清空
-            </button>
+            <span aria-hidden="true" className="h-[72px] w-[72px]" />
             <button
               type="button"
               data-testid="tgall-key-0"
               disabled={locked || submitting}
               onClick={() => pressDigit('0')}
-              className="h-14 rounded-2xl border border-zinc-200 bg-white text-xl font-semibold text-zinc-900 shadow-sm transition active:scale-[0.97] active:bg-red-50 disabled:opacity-50"
+              className="flex h-[72px] w-[72px] items-center justify-center rounded-full text-[32px] font-light leading-none text-zinc-900 transition active:scale-95 active:bg-red-50 disabled:opacity-40"
             >
               0
             </button>
             <button
               type="button"
               data-testid="tgall-key-backspace"
+              aria-label="删除"
               disabled={locked || submitting}
               onClick={pressBackspace}
-              className="h-14 rounded-2xl border border-zinc-200 bg-zinc-50 text-sm font-medium text-zinc-500 transition active:scale-[0.97] active:bg-zinc-100 disabled:opacity-50"
+              className="flex h-[72px] w-[72px] items-center justify-center rounded-full text-[22px] text-zinc-500 transition active:scale-95 active:bg-zinc-100 disabled:opacity-40"
             >
-              删除
+              ⌫
             </button>
           </div>
-        </div>
-      </section>
+        </main>
+      </Shell>
     );
   }
 
   return (
-    <section className="min-h-[calc(100vh-4rem)] bg-gradient-to-b from-red-50 via-white to-white px-4 py-5 sm:py-8">
-      <div className="mx-auto w-full max-w-md">
+    <Shell>
+      <section className="flex-1 px-4 pb-8 pt-4">
         <div className="flex items-end justify-between gap-3">
           <h1 className="text-xl font-bold tracking-tight text-zinc-900">今日在岗</h1>
           <span className="text-xs text-zinc-500">共 {shops.length} 家店铺</span>
@@ -462,7 +487,7 @@ export function TgallPage() {
             ))}
           </div>
         )}
-      </div>
-    </section>
+      </section>
+    </Shell>
   );
 }

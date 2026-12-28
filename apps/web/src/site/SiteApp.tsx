@@ -105,6 +105,16 @@ export function SiteApp() {
       isActive ? 'bg-red-50 text-red-700' : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
     }`;
 
+  const isTgall = location.pathname.replace(/\/+$/, '') === '/tgall';
+
+  if (isTgall) {
+    return (
+      <SiteContext.Provider value={value}>
+        <TgallPage />
+      </SiteContext.Provider>
+    );
+  }
+
   return (
     <SiteContext.Provider value={value}>
       <div className="min-h-screen bg-white text-zinc-900">
