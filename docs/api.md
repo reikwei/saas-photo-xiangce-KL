@@ -1265,7 +1265,13 @@ Body：`{ "password": "1234" }`
 ### GET `/api/admin/leads?status=&page=`
 
 - `status`：`new | contacted | converted | lost`（非法值忽略）；每页 20，按 `created_at DESC, id DESC`。
-- **200**：`{ "items": [ ...leads 行 ], "total": 2, "page": 1, "page_size": 20 }`
+- **200**：`{ "items": [ ...leads 行 ], "total": 2, "page": 1, "page_size": 20, "new_count": 1 }`
+- `new_count`：全站 `leads.status = 'new'` 数量（不受 `status` 过滤影响），用于总控导航红点。
+
+### GET `/api/admin/leads/new-count`
+
+- 轻量接口，返回全站未处理（`status = 'new'`）线索数。
+- **200**：`{ "new_count": 1 }`
 
 ### PATCH `/api/admin/leads/:id`
 

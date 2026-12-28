@@ -56,7 +56,15 @@ function Brand() {
   );
 }
 
-function NavList({ onNavigate, unpaidCount }: { onNavigate?: () => void; unpaidCount: number }) {
+function NavList({
+  onNavigate,
+  unpaidCount,
+  newLeadsCount,
+}: {
+  onNavigate?: () => void;
+  unpaidCount: number;
+  newLeadsCount: number;
+}) {
   return (
     <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
       {NAV_ITEMS.map((item) => (
@@ -83,6 +91,15 @@ function NavList({ onNavigate, unpaidCount }: { onNavigate?: () => void; unpaidC
               className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white"
             >
               {unpaidCount > 99 ? '99+' : unpaidCount}
+            </span>
+          ) : null}
+          {item.to === '/leads' && newLeadsCount > 0 ? (
+            <span
+              data-testid="nav-leads-badge"
+              title={`${newLeadsCount} 条新线索`}
+              className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white"
+            >
+              {newLeadsCount > 99 ? '99+' : newLeadsCount}
             </span>
           ) : null}
         </NavLink>
@@ -128,11 +145,21 @@ export function AdminLayout() {
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [unpaidCount, setUnpaidCount] = useState(0);
+  const [newLeadsCount, setNewLeadsCount] = useState(0);
 
   const refreshUnpaid = useCallback(async () => {
     try {
       const res = await api.get<{ unpaid_count: number }>('/api/admin/invoices/unpaid-count');
       setUnpaidCount(Number(res.unpaid_count ?? 0));
+    } catch {
+      // 红点提示为尽力而为，失败不打扰页面
+    }
+  }, []);
+
+  const refreshNewLeads = useCallback(async () => {
+    try {
+      const res = await api.get<{ new_count: number }>('/api/admin/leads/new-count');
+      setNewLeadsCount(Number(res.new_count ?? 0));
     } catch {
       // 红点提示为尽力而为，失败不打扰页面
     }
@@ -148,18 +175,29 @@ export function AdminLayout() {
 
   useEffect(() => {
     void refreshUnpaid();
-    const timer = window.setInterval(() => void refreshUnpaid(), 30000);
-    const onChanged = (event: Event) => {
+    void refreshNewLeads();
+    const timer = window.setInterval(() => {
+      void refreshUnpaid();
+      void refreshNewLeads();
+    }, 30000);
+    const onUnpaidChanged = (event: Event) => {
       const detail = (event as CustomEvent<number>).detail;
       if (typeof detail === 'number') setUnpaidCount(detail);
       else void refreshUnpaid();
     };
-    window.addEventListener('admin:unpaid-changed', onChanged);
+    const onLeadsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<number>).detail;
+      if (typeof detail === 'number') setNewLeadsCount(detail);
+      else void refreshNewLeads();
+    };
+    window.addEventListener('admin:unpaid-changed', onUnpaidChanged);
+    window.addEventListener('admin:leads-changed', onLeadsChanged);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('admin:unpaid-changed', onChanged);
+      window.removeEventListener('admin:unpaid-changed', onUnpaidChanged);
+      window.removeEventListener('admin:leads-changed', onLeadsChanged);
     };
-  }, [location.pathname, refreshUnpaid]);
+  }, [location.pathname, refreshUnpaid, refreshNewLeads]);
 
   const handleLogout = async () => {
     await logout();
@@ -172,7 +210,7 @@ export function AdminLayout() {
     <div className="min-h-screen bg-zinc-50">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col bg-zinc-900 md:flex">
         <Brand />
-        <NavList unpaidCount={unpaidCount} />
+        <NavList unpaidCount={unpaidCount} newLeadsCount={newLeadsCount} />
         <UserFooter onLogout={() => void handleLogout()} />
       </aside>
 
@@ -194,7 +232,11 @@ export function AdminLayout() {
                 <XIcon className="h-5 w-5" />
               </button>
             </div>
-            <NavList onNavigate={() => setDrawerOpen(false)} unpaidCount={unpaidCount} />
+            <NavList
+              onNavigate={() => setDrawerOpen(false)}
+              unpaidCount={unpaidCount}
+              newLeadsCount={newLeadsCount}
+            />
             <UserFooter onLogout={() => void handleLogout()} onNavigate={() => setDrawerOpen(false)} />
           </div>
         </div>

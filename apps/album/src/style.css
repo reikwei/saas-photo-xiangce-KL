@@ -1522,37 +1522,8 @@ video {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.78);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
-}
-
-:root[data-theme='light'] .inapp-overlay {
-  background: rgba(20, 16, 10, 0.62);
-}
-
-.inapp-menu {
-  position: absolute;
-  top: calc(env(safe-area-inset-top) + 8px);
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  color: var(--text);
-  box-shadow: var(--shadow);
-  animation: inapp-pulse 1.6s ease-in-out infinite;
-}
-
-.inapp-menu-dots {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 1px;
+  background: var(--bg);
+  overflow: hidden;
 }
 
 .inapp-arrow {
@@ -1607,16 +1578,6 @@ video {
 
 .inapp-continue:active {
   background: var(--surface-2);
-}
-
-@keyframes inapp-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.08);
-  }
 }
 
 @keyframes inapp-float {

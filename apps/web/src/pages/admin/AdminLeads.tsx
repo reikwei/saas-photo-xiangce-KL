@@ -59,6 +59,7 @@ export function AdminLeadsPage() {
       const suffix = qs.toString() ? `?${qs.toString()}` : '';
       const res = await api.get<AdminLeadListResponse>(`/api/admin/leads${suffix}`);
       setData(res);
+      window.dispatchEvent(new CustomEvent('admin:leads-changed', { detail: res.new_count }));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -82,6 +83,7 @@ export function AdminLeadsPage() {
           ? { ...prev, items: prev.items.map((l) => (l.id === lead.id ? res.lead : l)) }
           : prev,
       );
+      window.dispatchEvent(new CustomEvent('admin:leads-changed'));
       toast.success(`线索状态已更新为「${LEAD_STATUS_LABEL[res.lead.status] ?? res.lead.status}」`);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -144,12 +146,25 @@ export function AdminLeadsPage() {
           ) : (
             <div className="space-y-3">
               {data.items.map((lead) => (
-                <Card key={lead.id} data-testid={`lead-item-${lead.id}`} className="p-4 sm:p-5">
+                <Card
+                  key={lead.id}
+                  data-testid={`lead-item-${lead.id}`}
+                  className={`p-4 sm:p-5 ${lead.status === 'new' ? 'ring-1 ring-red-200' : ''}`}
+                >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-sm font-semibold text-zinc-900">{lead.shop_name}</h2>
                         <LeadStatusBadge status={lead.status} />
+                        {lead.status === 'new' ? (
+                          <span
+                            data-testid={`lead-new-${lead.id}`}
+                            className="inline-flex items-center gap-1 rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 ring-1 ring-inset ring-red-600/20"
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                            新线索
+                          </span>
+                        ) : null}
                       </div>
                       <p className="mt-1 text-xs text-zinc-500">
                         联系人：{lead.contact || '—'} · {formatDateTime(lead.created_at)}

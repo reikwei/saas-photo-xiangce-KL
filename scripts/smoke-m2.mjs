@@ -1268,8 +1268,23 @@ async function main() {
         list.json?.page_size === 20 &&
         typeof list.json?.total === 'number',
     );
+    const noAuthLeadsCount = await req('GET', '/api/admin/leads/new-count');
+    eq('leads/new-count 未登录 401', [noAuthLeadsCount.status, noAuthLeadsCount.json?.error], [401, 'unauthorized']);
+    const newCount1 = await req('GET', '/api/admin/leads/new-count', { cookie: adminCookie });
+    check(
+      'leads/new-count 200 且含本线索',
+      newCount1.status === 200 && newCount1.json?.new_count >= 1,
+      JSON.stringify(newCount1.json),
+    );
+    check(
+      'leads 列表返回 new_count',
+      list.json?.new_count === newCount1.json?.new_count,
+      JSON.stringify({ list: list.json?.new_count, expected: newCount1.json?.new_count }),
+    );
     const patch = await req('PATCH', `/api/admin/leads/${leadId}`, { cookie: adminCookie, body: { status: 'contacted' } });
     eq('PATCH lead 200', [patch.status, patch.json?.lead?.status], [200, 'contacted']);
+    const newCount2 = await req('GET', '/api/admin/leads/new-count', { cookie: adminCookie });
+    eq('PATCH 后 new_count 减 1', newCount2.json?.new_count, newCount1.json?.new_count - 1);
     const audit = dbGet(
       "SELECT * FROM audit_logs WHERE action = 'lead.update' AND target = ? ORDER BY created_at DESC, id DESC LIMIT 1",
       `lead:${leadId}`,

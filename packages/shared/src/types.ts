@@ -355,6 +355,11 @@ export interface AdminLeadListResponse {
   total: number;
   page: number;
   page_size: number;
+  new_count: number;
+}
+
+export interface AdminNewLeadsCountResponse {
+  new_count: number;
 }
 
 export interface AdminPlanListResponse {

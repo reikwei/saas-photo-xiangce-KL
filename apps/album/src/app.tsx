@@ -20,7 +20,12 @@ import { StaffCard } from './components/StaffCard';
 import { StaffDrawer } from './components/StaffDrawer';
 import { Footer } from './components/Footer';
 import { Gate } from './components/Gate';
-import { InAppBrowserHint } from './components/InAppBrowserHint';
+import {
+  InAppBrowserHint,
+  detectInAppBrowser,
+  readInAppDismissed,
+  type InAppBrowser,
+} from './components/InAppBrowserHint';
 import { ReportModal } from './components/ReportModal';
 import { StateView } from './components/StateView';
 import { IconInbox } from './icons';
@@ -77,6 +82,25 @@ function LoadingShell() {
 }
 
 export function App() {
+  const [browser] = useState<InAppBrowser>(() =>
+    typeof navigator === 'undefined' ? null : detectInAppBrowser(navigator.userAgent || ''),
+  );
+  const [dismissed, setDismissed] = useState(readInAppDismissed);
+
+  if (browser && !dismissed) {
+    return (
+      <InAppBrowserHint
+        browser={browser}
+        dict={dictFor(readSavedLang())}
+        onContinue={() => setDismissed(true)}
+      />
+    );
+  }
+
+  return <AlbumApp />;
+}
+
+function AlbumApp() {
   const route = useMemo(() => resolveRoute(), []);
   const [slug, setSlug] = useState(route.slug);
 
@@ -457,57 +481,35 @@ export function App() {
   }, [overlayOpen]);
 
   if (pageState === 'loading') {
-    return (
-      <>
-        <LoadingShell />
-        <InAppBrowserHint dict={dict} />
-      </>
-    );
+    return <LoadingShell />;
   }
   if (pageState === 'locked') {
     return (
-      <>
-        <Gate
-          slug={slug}
-          name={gateInfo?.name ?? ''}
-          dict={dict}
-          initialLockSeconds={gateInfo?.lock_seconds ?? 0}
-          onUnlocked={() => setReloadToken((value) => value + 1)}
-        />
-        <InAppBrowserHint dict={dict} />
-      </>
+      <Gate
+        slug={slug}
+        name={gateInfo?.name ?? ''}
+        dict={dict}
+        initialLockSeconds={gateInfo?.lock_seconds ?? 0}
+        onUnlocked={() => setReloadToken((value) => value + 1)}
+      />
     );
   }
   if (pageState === 'suspended') {
-    return (
-      <>
-        <StateView kind="suspended" dict={dict} />
-        <InAppBrowserHint dict={dict} />
-      </>
-    );
+    return <StateView kind="suspended" dict={dict} />;
   }
   if (pageState === 'notfound') {
-    return (
-      <>
-        <StateView kind="notfound" dict={dict} />
-        <InAppBrowserHint dict={dict} />
-      </>
-    );
+    return <StateView kind="notfound" dict={dict} />;
   }
   if (pageState === 'error' || !shopData) {
     return (
-      <>
-        <StateView kind="error" dict={dict} onRetry={() => setReloadToken((value) => value + 1)} />
-        <InAppBrowserHint dict={dict} />
-      </>
+      <StateView kind="error" dict={dict} onRetry={() => setReloadToken((value) => value + 1)} />
     );
   }
 
   const shop = shopData.shop;
 
   return (
-    <>
-      <div class="page">
+    <div class="page">
       <Header
         shopName={shopData.shop.name}
         zones={shopData.zones}
@@ -592,8 +594,6 @@ export function App() {
           onClose={() => setReportOpen(false)}
         />
       )}
-      </div>
-      <InAppBrowserHint dict={dict} />
-    </>
+    </div>
   );
 }

@@ -25,6 +25,7 @@ import {
   type AdminInvoiceMarkPaidResponse,
   type AdminInvoiceVoidResponse,
   type AdminLeadListResponse,
+  type AdminNewLeadsCountResponse,
   type AdminPlanListResponse,
   type AdminStatsResponse,
   type AdminSystemConfigResponse,
@@ -812,12 +813,24 @@ adminRoutes.get('/leads', async (c) => {
   )
     .bind(...params, ADMIN_PAGE_SIZE, offset)
     .all<Lead>();
+  const newRow = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM leads WHERE status = 'new'",
+  ).first<{ cnt: number }>();
   const body: AdminLeadListResponse = {
     items: rows.results ?? [],
     total,
     page,
     page_size: ADMIN_PAGE_SIZE,
+    new_count: Number(newRow?.cnt ?? 0),
   };
+  return c.json(body);
+});
+
+adminRoutes.get('/leads/new-count', async (c) => {
+  const row = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS cnt FROM leads WHERE status = 'new'",
+  ).first<{ cnt: number }>();
+  const body: AdminNewLeadsCountResponse = { new_count: Number(row?.cnt ?? 0) };
   return c.json(body);
 });
 

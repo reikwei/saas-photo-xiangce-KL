@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'preact/hooks';
 import type { Dict } from '../i18n';
 
 const DISMISS_KEY = 'kl_album_inapp_dismissed';
@@ -11,7 +10,7 @@ export function detectInAppBrowser(ua: string): InAppBrowser {
   return null;
 }
 
-function readDismissed(): boolean {
+export function readInAppDismissed(): boolean {
   try {
     return sessionStorage.getItem(DISMISS_KEY) === '1';
   } catch {
@@ -19,30 +18,22 @@ function readDismissed(): boolean {
   }
 }
 
-export function InAppBrowserHint({ dict }: { dict: Dict }) {
-  const [browser] = useState<InAppBrowser>(() =>
-    typeof navigator === 'undefined' ? null : detectInAppBrowser(navigator.userAgent || ''),
-  );
-  const [dismissed, setDismissed] = useState(readDismissed);
-
-  useEffect(() => {
-    if (!browser || dismissed) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [browser, dismissed]);
-
-  if (!browser || dismissed) return null;
-
+export function InAppBrowserHint({
+  browser,
+  dict,
+  onContinue,
+}: {
+  browser: Exclude<InAppBrowser, null>;
+  dict: Dict;
+  onContinue: () => void;
+}) {
   const dismiss = () => {
     try {
       sessionStorage.setItem(DISMISS_KEY, '1');
     } catch {
       // storage may be unavailable
     }
-    setDismissed(true);
+    onContinue();
   };
 
   return (
@@ -54,9 +45,6 @@ export function InAppBrowserHint({ dict }: { dict: Dict }) {
       aria-modal="true"
       aria-label={dict.inAppTitle}
     >
-      <div class="inapp-menu" aria-hidden="true">
-        <span class="inapp-menu-dots">···</span>
-      </div>
       <svg class="inapp-arrow" viewBox="0 0 120 120" aria-hidden="true">
         <path
           d="M14 106 C 30 66, 56 38, 96 18"

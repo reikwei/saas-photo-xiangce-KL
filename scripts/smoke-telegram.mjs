@@ -724,6 +724,8 @@ async function main() {
     eq('unpaid-count 未登录 401', [noAuthCount.status, noAuthCount.json?.error], [401, 'unauthorized']);
     const ownerCount = await req('GET', '/api/admin/invoices/unpaid-count', { cookie: ownerCookie });
     eq('unpaid-count owner 403', [ownerCount.status, ownerCount.json?.error], [403, 'forbidden']);
+    const ownerLeadsCount = await req('GET', '/api/admin/leads/new-count', { cookie: ownerCookie });
+    eq('leads/new-count owner 403', [ownerLeadsCount.status, ownerLeadsCount.json?.error], [403, 'forbidden']);
     const count1 = await req('GET', '/api/admin/invoices/unpaid-count', { cookie: adminCookie });
     check(
       'unpaid-count 200 且含本单',
