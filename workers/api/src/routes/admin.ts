@@ -39,6 +39,7 @@ import {
   type Plan,
   type ProvisionRouteResponse,
   type ShopSettings,
+  type TelegramActionResponse,
   type TelegramBinding,
   type TelegramSetupResponse,
   type TelegramTestResponse,
@@ -64,7 +65,11 @@ import {
   BASIC_AUTH_ENABLED_KEY,
   BASIC_AUTH_PASSWORD_HASH_KEY,
   BASIC_AUTH_USERNAME_KEY,
+  TGALL_ENABLED_KEY,
+  TGALL_PASSWORD_KEY,
+  TG_CHANNEL_ID_KEY,
   loadBasicAuthSettings,
+  loadTgallSettings,
   savePlatformSetting,
   toBasicAuthStatus,
 } from '../lib/systemConfig';
@@ -133,6 +138,8 @@ async function loadShop(env: AppEnv['Bindings'], tenant: Tenant): Promise<ShopSe
     watermark_text: null,
     gate_password: '1234',
     lang: 'zh,en',
+    area: null,
+    listed: 0,
     updated_at: null,
   };
 }
@@ -919,6 +926,48 @@ adminRoutes.post('/telegram/test', async (c) => {
   return c.json(body);
 });
 
+adminRoutes.post('/telegram/channel/test', async (c) => {
+  const admin = c.get('user');
+  const settings = await loadTgallSettings(c.env);
+  const channelId = settings.channelId;
+  if (!channelId) return c.json({ error: 'channel_not_configured' }, 400);
+  const res = await callTelegramApi(c.env, 'sendMessage', {
+    chat_id: channelId,
+    text: '🔔 樱花相册频道测试消息：频道已连通，后续会在这里推送各店今日在岗。',
+  });
+  const description = res.description || (res.ok ? 'Message sent' : 'sendMessage failed');
+  await writeAudit(c.env, {
+    tenantId: null,
+    userId: admin.id,
+    action: 'telegram.channel_test',
+    target: 'telegram:channel',
+    detail: { channel_id: channelId, ok: res.ok, description },
+  });
+  const body: TelegramActionResponse = { ok: res.ok, description };
+  return c.json(body);
+});
+
+adminRoutes.post('/telegram/menu', async (c) => {
+  const admin = c.get('user');
+  const res = await callTelegramApi(c.env, 'setChatMenuButton', {
+    menu_button: {
+      type: 'web_app',
+      text: '今日在岗',
+      web_app: { url: 'https://photo.welotg.com/tgall' },
+    },
+  });
+  const description = res.description || (res.ok ? 'Menu button set' : 'setChatMenuButton failed');
+  await writeAudit(c.env, {
+    tenantId: null,
+    userId: admin.id,
+    action: 'telegram.menu',
+    target: 'telegram:menu',
+    detail: { ok: res.ok, description },
+  });
+  const body: TelegramActionResponse = { ok: res.ok, description };
+  return c.json(body);
+});
+
 adminRoutes.delete('/telegram/chats/:chatId', async (c) => {
   const admin = c.get('user');
   const chatId = c.req.param('chatId');
@@ -974,12 +1023,16 @@ adminRoutes.get('/audit', async (c) => {
 });
 
 const BASIC_AUTH_USERNAME_RE = /^[A-Za-z0-9._-]{3,32}$/;
+const TG_CHANNEL_ID_RE = /^(?:@[A-Za-z0-9_]{5,32}|-?\d{5,20})$/;
 
 adminRoutes.get('/system-config', async (c) => {
   const settings = await loadBasicAuthSettings(c.env);
+  const tgall = await loadTgallSettings(c.env);
   const hostname = new URL(c.req.url).hostname.toLowerCase();
   const body: AdminSystemConfigResponse = {
     basic_auth: toBasicAuthStatus(settings, c.env, hostname),
+    tgall: { enabled: tgall.enabled, password: tgall.password },
+    telegram_channel: { channel_id: tgall.channelId },
   };
   return c.json(body);
 });
@@ -998,6 +1051,14 @@ adminRoutes.patch('/system-config', async (c) => {
   }
   if (passwordInput && (passwordInput.length < 3 || passwordInput.length > 64)) {
     issues.push({ path: 'password', message: 'invalid_password' });
+  }
+  const tgallPasswordInput = input.tgall_password !== undefined ? input.tgall_password.trim() : '';
+  if (input.tgall_password !== undefined && !/^\d{4}$/.test(tgallPasswordInput)) {
+    issues.push({ path: 'tgall_password', message: 'invalid_tgall_password' });
+  }
+  const tgChannelInput = input.tg_channel_id !== undefined ? input.tg_channel_id.trim() : '';
+  if (input.tg_channel_id !== undefined && tgChannelInput && !TG_CHANNEL_ID_RE.test(tgChannelInput)) {
+    issues.push({ path: 'tg_channel_id', message: 'invalid_tg_channel_id' });
   }
   if (issues.length > 0) return invalid(c, issues);
 
@@ -1026,21 +1087,56 @@ adminRoutes.patch('/system-config', async (c) => {
     await savePlatformSetting(c.env, BASIC_AUTH_PASSWORD_HASH_KEY, nextPasswordHash);
   }
 
-  await writeAudit(c.env, {
-    tenantId: null,
-    userId: admin.id,
-    action: 'system_config.update',
-    target: 'system_config:basic_auth',
-    detail: { changed },
-  });
+  const tgallExisting = await loadTgallSettings(c.env);
+  const tgallChanged: string[] = [];
+  if (input.tgall_enabled !== undefined && input.tgall_enabled !== tgallExisting.enabled) {
+    await savePlatformSetting(c.env, TGALL_ENABLED_KEY, input.tgall_enabled ? '1' : '0');
+    tgallChanged.push('tgall_enabled');
+  }
+  if (input.tgall_password !== undefined && tgallPasswordInput !== tgallExisting.password) {
+    await savePlatformSetting(c.env, TGALL_PASSWORD_KEY, tgallPasswordInput);
+    tgallChanged.push('tgall_password');
+  }
+  if (input.tg_channel_id !== undefined && tgChannelInput !== tgallExisting.channelId) {
+    await savePlatformSetting(c.env, TG_CHANNEL_ID_KEY, tgChannelInput);
+    tgallChanged.push('tg_channel_id');
+  }
+
+  const basicProvided =
+    input.enabled !== undefined || input.username !== undefined || input.password !== undefined;
+  const tgallProvided =
+    input.tgall_enabled !== undefined ||
+    input.tgall_password !== undefined ||
+    input.tg_channel_id !== undefined;
+  if (basicProvided || !tgallProvided) {
+    await writeAudit(c.env, {
+      tenantId: null,
+      userId: admin.id,
+      action: 'system_config.update',
+      target: 'system_config:basic_auth',
+      detail: { changed },
+    });
+  }
+  if (tgallProvided) {
+    await writeAudit(c.env, {
+      tenantId: null,
+      userId: admin.id,
+      action: 'system_config.update',
+      target: 'system_config:tgall',
+      detail: { changed: tgallChanged },
+    });
+  }
 
   const hostname = new URL(c.req.url).hostname.toLowerCase();
+  const tgallNext = await loadTgallSettings(c.env);
   const body: AdminSystemConfigResponse = {
     basic_auth: toBasicAuthStatus(
       { username: nextUsername, passwordHash: nextPasswordHash, enabled: nextEnabled },
       c.env,
       hostname,
     ),
+    tgall: { enabled: tgallNext.enabled, password: tgallNext.password },
+    telegram_channel: { channel_id: tgallNext.channelId },
   };
   return c.json(body);
 });

@@ -28,7 +28,8 @@
 │  ├─ 0004_m3.sql       # M3：invoices.cycle、tenants.custom_hostname_id / custom_hostname_status
 │  ├─ 0005_telegram_bindings.sql # M3 追加：telegram_bindings（平台 + 商家绑定）
 │  ├─ 0009_platform_settings.sql # 平台级配置（总控 Basic Auth 门禁）
-│  └─ seed.sql          # 演示租户 tn_demo（可重复执行）
+│  ├─ 0011_tgall.sql    # 聚合相册 tgall：shop_settings.area / listed
+│  └─ seed.sql          # 演示租户 tn_demo（可重复执行；area=武吉免登、listed=1）
 ├─ scripts/
 │  ├─ assemble-dist.mjs # 合并前端产物到根 dist/（缺失时写占位页）
 │  ├─ hash-password.mjs # 生成 PBKDF2 密码哈希（与 Worker 校验一致）
@@ -76,7 +77,7 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | 店长 owner | `owner@demo.kl` | `Demo@12345` |
 | 平台管理员 platform | `admin@klalbum.my` | `Admin@12345` |
 
-演示数据：3 个分区（A区 / S区 / T区）、10 名技师（A01–A03、S01–S04、T01–T03；状态含 free / busy / wait / off，3 名可外出）、店铺设置、渠道（S / X）、三档套餐（basic / pro / premium）。
+演示数据：3 个分区（A区 / S区 / T区）、10 名技师（A01–A03、S01–S04、T01–T03；状态含 free / busy / wait / off，3 名可外出）、店铺设置（`area = '武吉免登'`、`listed = 1`，会出现在聚合页 tgall）、渠道（S / X）、三档套餐（basic / pro / premium）。
 
 ## 脚本说明
 
@@ -88,7 +89,7 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | `npm run dev:api:telegram` | 启动本地 Worker（18895，`--persist-to .wrangler/state-tg`），注入 mock Telegram 变量（`TELEGRAM_API_BASE=http://127.0.0.1:18798`、`TELEGRAM_TZ_BOT_KEY=test-token`、`TELEGRAM_WEBHOOK_SECRET=smoke-secret`） |
 | `npm run dev:api:telegram-notoken` | 启动本地 Worker（18896，`--persist-to .wrangler/state-tg`），不配置 `TELEGRAM_TZ_BOT_KEY`，验证无 token no-op |
 | `npm run dev:api:m3` | 手动启动 M3 本地 Worker（18895，`--persist-to .wrangler/state-tg`，`--test-scheduled`，mock CF/Telegram 变量）；`smoke:m3` 会自行启动，无需手动 |
-| `npm run db:migrate:tg` | 对 `.wrangler/state-tg` 本地 D1 应用迁移（0001–0005） |
+| `npm run db:migrate:tg` | 对 `.wrangler/state-tg` 本地 D1 应用迁移（0001–0011） |
 | `npm run db:seed:tg` | 对 `.wrangler/state-tg` 本地 D1 执行 seed |
 | `npm run dev:album` | 启动相册 H5 Vite dev server（5173） |
 | `npm run dev:web` | 启动商家后台 Vite dev server（5174，base `/app/`） |
@@ -114,7 +115,7 @@ npm run dev:api
 npm run smoke
 ```
 
-`scripts/smoke.mjs` 覆盖：公共接口（店铺 / 技师列表 / 分页 / 筛选 / 状态缓存 / 举报 / 统计）、停用与到期宽限、登录（错密码 / 限流 / 禁用账号 / 平台账号）、`/api/auth/me`、技师 CRUD 与状态切换（busy / add_minutes / 到点回 free / reset-free / 软删除）、分区 CRUD 与配额、店铺信息、团队账号与权限、账单与续费、媒体上传 / 读取 / Range / 配额 / 删除、CSRF、停用租户只读、静态资源与 SPA 回退、登出。脚本通过 `node:sqlite` 直接读写本地 D1 来重置 seed 与构造到期/过期场景，结束时恢复 seed。
+`scripts/smoke.mjs` 覆盖：公共接口（店铺 / 技师列表 / 分页 / 筛选 / 状态缓存 / 举报 / 统计）、相册访问密码门、**聚合相册 tgall**（默认 1234 解锁、未解锁 401、只列 `listed=1` 且 active/trial、按 on_duty 排序、错 3 次锁 10 分钟、商家 `area`/`listed`）、停用与到期宽限、登录（错密码 / 限流 / 禁用账号 / 平台账号）、`/api/auth/me`、技师 CRUD 与状态切换（busy / add_minutes / 到点回 free / reset-free / 软删除）、分区 CRUD 与配额、店铺信息、团队账号与权限、账单与续费、媒体上传 / 读取 / Range / 配额 / 删除、CSRF、停用租户只读、静态资源与 SPA 回退、登出。脚本通过 `node:sqlite` 直接读写本地 D1 来重置 seed 与构造到期/过期场景，结束时恢复 seed。
 
 ### M2 smoke（注册开通 + 总控后台）
 
@@ -143,7 +144,7 @@ npm run dev:api:telegram-notoken
 npm run smoke:telegram
 ```
 
-`scripts/smoke-telegram.mjs` 会在 `127.0.0.1:18798` 启动本地 mock Telegram API（记录 `sendMessage` / `setWebhook` / `getWebhookInfo` 请求并校验 bot token），覆盖：webhook secret 校验（错误/缺少 secret 忽略更新）、`/start`（回复「✅ 相册通知机器人正常运转」+ chat 入库 + 重复 `/start` upsert）、`/start@botname`、`/status`（平台概况）、其他文本帮助、注册成功 → 新店注册通知（所有 chat）、公开举报 → 新举报通知（含无 detail 显示「详情：无」）、总控鉴权（未登录 401 / owner 403）、`GET /api/admin/telegram`（configured / webhook / chats）、`POST /api/admin/telegram/setup`（mock 收到 `setWebhook`，url 为 `https://p.welotg.com/api/telegram/webhook`、`allowed_updates:["message"]`、`secret_token`）、`POST /api/admin/telegram/test`（`{sent:2}`）、`DELETE /api/admin/telegram/chats/:chatId`、无 token 实例（webhook 仍 200 且不调用 Telegram、`configured:false`、`webhook:null`、setup 400、test `{sent:0}`）、`telegram.*` 审计日志。结束时自动清理测试数据。
+`scripts/smoke-telegram.mjs` 会在 `127.0.0.1:18798` 启动本地 mock Telegram API（记录 `sendMessage` / `setWebhook` / `getWebhookInfo` 请求并校验 bot token），覆盖：webhook secret 校验（错误/缺少 secret 忽略更新）、`/start`（回复「✅ 相册通知机器人正常运转」+ chat id + 私聊带「今日在岗」web_app 按钮、群聊不带按钮）、`/start@botname`、`/status`（平台概况）、其他文本帮助、注册成功 → 新店注册通知（所有 chat）、公开举报 → 新举报通知（含无 detail 显示「详情：无」）、总控鉴权（未登录 401 / owner 403）、`GET /api/admin/telegram`（configured / webhook / chats）、`POST /api/admin/telegram/setup`（mock 收到 `setWebhook`，url 为 `https://p.welotg.com/api/telegram/webhook`、`allowed_updates:["message"]`、`secret_token`）、`POST /api/admin/telegram/test`（`{sent:2}`）、`DELETE /api/admin/telegram/chats/:chatId`、无 token 实例（webhook 仍 200 且不调用 Telegram、`configured:false`、`webhook:null`、setup 400、test `{sent:0}`）、`telegram.*` 审计日志。结束时自动清理测试数据。
 
 ### M3 smoke（Cron / 备份 / 发票 / 线索 / 自定义域名 / Telegram 绑定 / 账号）
 
@@ -159,6 +160,7 @@ npm run smoke:m3
 - **自定义域名**：mock CF 成功创建（Bearer / zone / ssl http+dv）、状态刷新为 active、`GET /api/public/resolve`、重复域名 409、非法/保留域名 400、CF 失败降级 `manual_required` + `guidance`、删除清空字段与审计；商家自助端点 `GET/POST/DELETE /api/app/domain`（非旗舰版 `allowed:false` + `403 plan_not_allowed`、前台 `403 forbidden`、旗舰版绑定成功 / 同域名刷新 / 更换域名 / CF 失败降级 / 刷新状态 / 移除、每租户 10 次/小时限流、审计 `user_id` 为商家 owner）。
 - **Cron**：构造 7/3/1 天到期、过期超宽限、宽限期内租户 → 触发 scheduled → 平台与租户绑定收到提醒/自动停用文案、KV 去重（二次触发不重复发）、租户置 `suspended`、审计 `reminder.sent` / `tenant.auto_suspend`；R2 今日备份对象（`application/json`）、8 个旧对象清理后保留 7 个、备份 JSON 含全部表且 `users` 无 `password_hash`、`system.backup` 审计。
 - **账号自助修改**：`PATCH /api/auth/account` 改名称、改邮箱（旧邮箱 401 / 新邮箱 200 / 重复 409）、改密码（旧密码 401 / 新密码 200 / 当前 session 仍有效）、错误/缺失 `current_password`、弱密码、platform 与 owner 均可用、审计不含密码。
+- **聚合相册 tgall**：`GET /api/admin/system-config` 默认 `tgall { enabled:true, password:'1234' }` / `telegram_channel { channel_id:'' }`；`PATCH` 校验 `tgall_password`（4 位）与 `tg_channel_id`（`@username` / 数字 ID）；改密后旧密码 403 / 新密码解锁 200；`tgall_enabled=false` 时公开 `GET /api/public/tgall` 403 `disabled`；未配置频道测试 400 `channel_not_configured`；频道测试成功/失败（mock Telegram API）与 `setChatMenuButton` 菜单按钮 payload；审计 `system_config.update`（只记字段名）、`telegram.channel_test`、`telegram.menu`。
 
 ---
 
@@ -191,6 +193,16 @@ npm run smoke:m3
   npx wrangler --profile account-b d1 execute kl-album --remote --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"
   ```
   本地：`npx wrangler d1 execute kl-album --local --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"`。
+
+### 聚合相册 tgall（第一期）
+
+- **页面**：`https://photo.welotg.com/tgall`（`apps/web/src/site/TgallPage.tsx`，H5 手机优先、官网红色系）。未解锁显示密码门（「樱花相册 · 今日在岗」+ 4 位密码 + 数字键盘 + 错误提示 + 锁定倒计时）；解锁后显示区域筛选胶囊（全部 + 各区域）与店铺卡片（店名、区域、在岗人数、最多 3 张缩略图、红色「查看相册」按钮 → `https://{slug}.welotg.com`）；空态「暂无店铺」；`document.title = "今日在岗 · 樱花相册"`。
+- **访问密码**：默认 `1234`，存于 `platform_settings.tgall_password`（总控「系统配置 → 聚合相册 tgall」可改）；`tgall_enabled = '0'` 关闭聚合页（公开接口 403 `disabled`，页面显示「聚合页已关闭」）。Cookie `kl_tgall` + KV `tgall:<token>` TTL 12 小时；同 IP 错 3 次锁 10 分钟（KV `tgallfail:<ip>` / `tgatellock:<ip>`）。
+- **公开接口**：`GET /api/public/tgall/gate`、`POST /api/public/tgall/unlock`、`GET /api/public/tgall`（注册在 `/:slug` 路由之前；`tgall` 已加入 `RESERVED_SLUGS`）。只列 `status IN ('active','trial')` 且 `shop_settings.listed = 1` 的店铺；`on_duty` 为 `active = 1 AND status != 'off'` 的技师数；`thumbnails` 取前 3 个有图/视频封面的在岗技师首个 `mediaUrl`；排序 `on_duty` 降序再按店名。
+- **商家后台**：店铺信息页新增「区域 / 商圈」（`area`，≤30 字，可空）与「加入聚合曝光」开关（`listed` 0/1，所有套餐可开启）；`GET/PATCH /api/app/shop` 与 `GET /api/public/:slug` 同步返回 `area` / `listed`。
+- **总控「系统配置」**：Basic Auth 卡片下新增「聚合相册 tgall」（启用聚合页开关 + 4 位访问密码 + 保存）与「Telegram 频道」（频道 ID `@yourchannel` 或 `-100...`、保存、发送测试消息、设置机器人菜单按钮（今日在岗））。对应 `POST /api/admin/telegram/channel/test`（未配置频道 400 `channel_not_configured`；返回 `{ ok, description }`）与 `POST /api/admin/telegram/menu`（`setChatMenuButton` web_app `https://photo.welotg.com/tgall`）；审计 `telegram.channel_test` / `telegram.menu`。使用前先把机器人设为频道管理员。
+- **机器人**：私聊 `/start` 回复带 inline_keyboard 按钮「今日在岗」（web_app 打开 `https://photo.welotg.com/tgall`）；群聊不带按钮。
+- **迁移**：`migrations/0011_tgall.sql`（`shop_settings.area TEXT`、`shop_settings.listed INTEGER NOT NULL DEFAULT 0`）；`seed.sql` 的 demo 店铺设置 `area = '武吉免登'`、`listed = 1`。线上 demo 需执行 `UPDATE shop_settings SET area='武吉免登', listed=1 WHERE tenant_id='tn_demo'`。
 
 ## M3 后端功能（Cron / 计费 / 线索 / 自定义域名 / Telegram 绑定 / 账号）
 
@@ -320,6 +332,7 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 | 商家后台 | https://p.welotg.com/app/ |
 | 总控后台 | https://p.welotg.com/admin |
 | 注册页 | https://p.welotg.com/signup |
+| 聚合页 tgall | https://photo.welotg.com/tgall |
 | API 示例 | https://p.welotg.com/api/public/demo |
 
 > `wrangler.toml` 已设置 `workers_dev = false` 与 `preview_urls = false`：不使用 `*.workers.dev` 域名与预览 URL，只通过自定义域名（`p.welotg.com` / `{slug}.welotg.com`）访问。Telegram webhook 与 `APP_BASE_URL` 均使用 `https://p.welotg.com`。
@@ -332,10 +345,10 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 
 - **Bot Token**：Worker 机密 `TELEGRAM_TZ_BOT_KEY`（用户已在 Cloudflare 控制台添加，不要覆盖；本地用 `--var` / `.dev.vars`）。
 - **Webhook 地址**：`https://p.welotg.com/api/telegram/webhook`（`POST /api/telegram/webhook`，公开；若配置 `TELEGRAM_WEBHOOK_SECRET` 则校验 `X-Telegram-Bot-Api-Secret-Token`；始终快速返回 `200 {ok:true}`，发送用 `waitUntil`）。
-- **平台订阅**：在 Telegram 里给机器人发送 `/start` → 回复 `✅ 相册通知机器人正常运转` 并 upsert 平台绑定（`tenant_id = ''`）；`/status` 查看平台概况（租户总数/活跃/试用中/新线索数）；其他文本回复帮助。
+- **平台订阅**：在 Telegram 里给机器人发送 `/start` → 回复 `✅ 相册通知机器人正常运转` + chat id 与手动绑定说明（私聊附带「今日在岗」web_app 按钮，打开 `https://photo.welotg.com/tgall`）；`/status` 查看平台概况（租户总数/活跃/试用中/新线索数）；其他文本回复帮助。
 - **商家绑定**：`/start <token>`（token 由商家后台 `POST /api/app/telegram/bind-link` 生成，KV TTL 10 分钟）→ 绑定该租户并回复「✅ 已绑定「{tenant.name}」相册通知：到期提醒、新举报会推送到这里。发送 /unbind 可解除绑定。」；无效/过期回复「绑定链接已过期，请回到商家后台重新获取。」；`/unbind` 解除该 chat 的所有租户绑定。
 - **设置 Webhook**：部署后由平台管理员调用 `POST /api/admin/telegram/setup`（或总控页面按钮），会调 Telegram `setWebhook`（`url = {APP_BASE_URL}/api/telegram/webhook`、`allowed_updates:["message"]`、有 secret 时带 `secret_token`）。
-- **总控接口**（仅 platform，写操作写审计）：`GET /api/admin/telegram`（configured / webhook 信息 / 平台绑定 chats，含 status/fail_count/last_error）、`POST /api/admin/telegram/setup`、`POST /api/admin/telegram/test`（给平台 active 绑定发测试消息，返回 `{sent}`）、`DELETE /api/admin/telegram/chats/:chatId`（只删平台绑定）。详见 [docs/api.md](docs/api.md) §7。
+- **总控接口**（仅 platform，写操作写审计）：`GET /api/admin/telegram`（configured / webhook 信息 / 平台绑定 chats，含 status/fail_count/last_error）、`POST /api/admin/telegram/setup`、`POST /api/admin/telegram/test`（给平台 active 绑定发测试消息，返回 `{sent}`）、`POST /api/admin/telegram/channel/test`（向配置的频道发测试消息，返回 `{ok, description}`；未配置频道 400 `channel_not_configured`）、`POST /api/admin/telegram/menu`（设置机器人菜单按钮「今日在岗」web_app，返回 `{ok, description}`）、`DELETE /api/admin/telegram/chats/:chatId`（只删平台绑定）。详见 [docs/api.md](docs/api.md) §7。
 - **通知内容**：注册成功 → `🎉 新店注册`（店名/相册地址/联系人/套餐，平台）；官网线索 → `📩 新线索：...`（平台）；公开举报 → `🚩 新举报`（平台 + 该租户）；Cron 到期提醒 → `⏰ 到期提醒：...`（平台 + 该租户）；自动停用 → `⛔ 已自动停用：...`（平台 + 该租户）。无 token 或发送失败只记日志，不影响主流程。
 - **发送失败自动解绑**：通过绑定发送失败累计 3 次 → `status = 'unbound'`、`unbound_at = now`，之后不再发送；商家后台 `GET /api/app/telegram` 显示 `unbound`（「未绑定」）。
 

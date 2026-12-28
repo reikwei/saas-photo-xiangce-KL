@@ -1190,7 +1190,13 @@ video {
   word-break: break-word;
 }
 
-.wa-btn {
+.book-row {
+  display: flex;
+  gap: 8px;
+}
+
+.wa-btn,
+.tg-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1198,20 +1204,42 @@ video {
   width: 100%;
   padding: 13px 16px;
   border-radius: 14px;
-  background: #25d366;
-  color: #052e14;
   font-size: 15px;
   font-weight: 700;
   text-decoration: none;
-  box-shadow: 0 8px 20px rgba(37, 211, 102, 0.22);
   transition: transform 0.15s, filter 0.15s;
 }
 
-.wa-btn:active {
+.wa-btn {
+  background: #25d366;
+  color: #052e14;
+  box-shadow: 0 8px 20px rgba(37, 211, 102, 0.22);
+}
+
+.tg-btn {
+  background: #2aabee;
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(42, 171, 238, 0.24);
+}
+
+.book-row .wa-btn,
+.book-row .tg-btn {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  white-space: nowrap;
+  gap: 6px;
+  padding: 12px 10px;
+  font-size: 14px;
+}
+
+.wa-btn:active,
+.tg-btn:active {
   transform: scale(0.985);
 }
 
-.wa-btn:hover {
+.wa-btn:hover,
+.tg-btn:hover {
   filter: brightness(1.04);
 }
 

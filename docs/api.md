@@ -5,6 +5,7 @@
 > 所有接口返回 JSON（`Content-Type: application/json; charset=UTF-8`），媒体读取除外。
 > M2 新增：注册开通（`/api/signup`、`/api/signup/check-slug`）、总控后台（`/api/admin/*`）、代登录（`/api/auth/me` 的 `impersonated`）、`/admin` 与 `/signup` SPA shell。
 > M3 新增：Cron（到期提醒 7/3/1 天、宽限期后自动停用、每日备份到 R2 保留 7 天）、总控发票（列表 / 标记已付 / 作废）、官网线索 `POST /api/leads`、自定义域名（Cloudflare for SaaS + `GET /api/public/resolve`）、账号自助修改 `PATCH /api/auth/account`、商家 Telegram 绑定（`/api/app/telegram/*`、`/start <token>`、`/unbind`、发送失败 3 次自动解绑）。
+> 聚合相册 tgall 新增：公开接口 `GET /api/public/tgall/gate`、`POST /api/public/tgall/unlock`、`GET /api/public/tgall`；总控 `system-config` 增加 `tgall` / `telegram_channel` 字段；`POST /api/admin/telegram/channel/test`、`POST /api/admin/telegram/menu`；商家 `PATCH /api/app/shop` 增加 `area` / `listed`；机器人 `/start` 私聊回复带「今日在岗」web_app 按钮。
 
 ## 通用约定
 
@@ -24,6 +25,8 @@
   - `404 { error: "owner_not_found" }` 代登录时该租户没有可用的 `owner` 账号
   - `409 { error: "code_exists" }` 技师编号重复；`409 { error: "email_exists" }` 邮箱已存在
   - `400 { error: "telegram_not_configured" }` 未配置 `TELEGRAM_TZ_BOT_KEY` 时调用 `POST /api/admin/telegram/setup`
+  - `400 { error: "channel_not_configured" }` 未配置 `tg_channel_id` 时调用 `POST /api/admin/telegram/channel/test`
+  - `401 { error: "locked" }` 聚合页未解锁调用 `GET /api/public/tgall`；`403 { error: "disabled" }` 聚合页已关闭（`tgall_enabled = '0'`）
   - `400 { error: "password_required" }` 开启 Basic Auth 时尚未保存密码且本次未传 `password`；`400 { error: "username_required" }` 开启时尚未保存账号
   - `409 { error: "email_taken" }` 注册邮箱已被占用；`409 { error: "slug_taken" }` 注册 slug 已被占用；`409 { error: "domain_taken" }` 自定义域名已被其他租户占用
   - `409 { error: "invalid_state" }` 发票不是 `unpaid` 时调用 `mark-paid` / `void`
@@ -73,6 +76,52 @@ Body：`{ "password": "1234" }`
 - `GET /api/public/:slug`、`GET /api/public/:slug/staff`、`GET /api/public/:slug/status` 未解锁返回 **401** `{ "error": "locked" }`（在 404/403 检查之后）。
 - `POST /api/public/:slug/report`、`POST /api/public/:slug/track`、`GET /api/public/resolve` 不受密码门限制。
 
+### 聚合相册 tgall（公开，`photo.welotg.com/tgall`）
+
+平台聚合页展示已开启「加入聚合曝光」（`shop_settings.listed = 1`）且状态为 `active` / `trial` 的店铺。访问密码存于 `platform_settings.tgall_password`（默认 `1234`，总控可改）；`platform_settings.tgall_enabled = '0'` 时关闭聚合页。`tgall` 已加入 `RESERVED_SLUGS`，租户不能注册该 slug。
+
+#### GET `/api/public/tgall/gate`
+
+**200**：`{ "locked": true, "lock_seconds": 0 }`
+
+- `locked`：当前浏览器是否未解锁（Cookie `kl_tgall` + KV `tgall:<token>`）；`lock_seconds`：当前 IP 剩余锁定秒数（未锁定为 0）。
+
+#### POST `/api/public/tgall/unlock`
+
+Body：`{ "password": "1234" }`
+
+- 与 `tgall_password` 常量时间比较；同一 IP 连续输错 3 次锁定 10 分钟（KV `tgallfail:<ip>` / `tgatellock:<ip>`，TTL 600 秒）。
+- **200**：`{ "ok": true }`，并设置 Cookie `kl_tgall=<token>; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`（12 小时，KV 存 `tgall:<token>`，仅 https 追加 `Secure`）。
+- **403**：`{ "ok": false, "error": "密码错误" }`；锁定期间：`{ "ok": false, "locked": true, "retry_after": 600, "error": "密码错误次数过多，请稍后再试" }`（即使密码正确也拒绝）。
+
+#### GET `/api/public/tgall`
+
+需先解锁；未解锁 → **401** `{ "error": "locked" }`；`tgall_enabled = '0'` → **403** `{ "error": "disabled" }`。
+
+**200 示例**
+
+```json
+{
+  "shops": [
+    {
+      "name": "康乐养生馆",
+      "slug": "demo",
+      "area": "武吉免登",
+      "on_duty": 9,
+      "thumbnails": ["https://pimg.welotg.com/..."],
+      "album_url": "https://demo.welotg.com"
+    }
+  ],
+  "areas": ["武吉免登"]
+}
+```
+
+- 只列 `tenants.status IN ('active', 'trial')` 且 `shop_settings.listed = 1` 的租户；`name` 取 `shop_settings.shop_name`（缺失回退 `tenants.name`）；`area` 为 trim 后的区域/商圈（空为 `null`）。
+- `on_duty`：该店 `active = 1` 且 `status != 'off'` 的技师数（`busy` 但 `end_time` 已过算空闲仍计入）。
+- `thumbnails`：按技师 `sort ASC, code ASC` 取前 3 个有图/视频封面的在岗技师的首个 `mediaUrl`。
+- `album_url`：`https://{slug}.{ALBUM_BASE_DOMAIN}`（`lib/cf.ts` `albumUrl`）。
+- 排序：`on_duty` 降序，再按店名；`areas` 为去重后的非空区域（按店铺顺序）。
+
 ### GET `/api/public/:slug`
 
 返回店铺信息、分区、套餐允许的语言与租户状态。需先解锁（见上）。
@@ -92,7 +141,9 @@ Body：`{ "password": "1234" }`
     "theme": "dark",
     "watermark": 0,
     "watermark_text": null,
-    "lang": "zh,en"
+    "lang": "zh,en",
+    "area": "武吉免登",
+    "listed": 1
   },
   "zones": [
     { "id": "zn_a", "name": "A区", "sort": 0 },
@@ -512,6 +563,8 @@ Body：`{ "password": "1234" }`
     "watermark_text": null,
     "gate_password": "1234",
     "lang": "zh,en",
+    "area": "武吉免登",
+    "listed": 1,
     "updated_at": "2026-12-27T12:45:57.000Z"
   },
   "tenant": {
@@ -532,7 +585,7 @@ Body：`{ "password": "1234" }`
 
 #### PATCH `/api/app/shop`
 
-部分更新：`shop_name?`、`address?`、`map_url?`、`whatsapp?`、`telegram?`、`hours?`、`theme?`、`watermark?`、`lang?`。
+部分更新：`shop_name?`、`address?`、`map_url?`、`whatsapp?`、`telegram?`、`hours?`、`theme?`、`watermark?`、`watermark_text?`、`gate_password?`、`lang?`、`area?`、`listed?`。
 
 - `whatsapp` 需匹配 `^60\d{6,12}$`（60 开头，6–12 位数字）。
 - `telegram`：店铺 Telegram 账号（可带或不带 `@`，5–32 位字母/数字/下划线，字母开头）；存储时去掉 `@`，空字符串归一化为 `null`；相册页展示为 `https://t.me/<username>` 链接。
@@ -541,6 +594,8 @@ Body：`{ "password": "1234" }`
 - `watermark_text`：照片水印自定义文字，最多 16 个字符；空字符串归一化为 `null`（相册端回退显示店铺名）。仅在 `watermark = 1` 时显示在照片左下角，视频不加水印。
 - `gate_password`：相册访问密码，必须为 4 位数字（`^\d{4}$`），默认 `1234`；不可置空/关闭，只能修改。
 - `lang`：逗号分隔的 `zh` / `en` / `ms`，如 `zh,en`、`zh,en,ms`。
+- `area`：区域 / 商圈，最多 30 个字符，可空；trim 后空字符串归一化为 `null`。
+- `listed`：`0 | 1` 或布尔，是否加入平台聚合曝光（默认 `0`；所有套餐都可开启，暂不按套餐限制）。
 - 更新时写 `updated_at`（ISO）。
 - **200**：`{ "shop": { ... } }`
 - 错误：`400 invalid_request`。
@@ -1242,22 +1297,27 @@ Body：`{ "password": "1234" }`
 
 ### GET `/api/admin/system-config`
 
-返回总控后台 Basic Auth 配置状态（绝不返回密码或哈希）。
+返回总控后台 Basic Auth、聚合相册 tgall 与 Telegram 频道配置（Basic Auth 绝不返回密码或哈希；tgall 密码为 4 位访问密码，供总控页面回显）。
 
-**200**：`{ "basic_auth": { "enabled": false, "username": "", "has_password": false, "enforced": false } }`
+**200**：`{ "basic_auth": { "enabled": false, "username": "", "has_password": false, "enforced": false }, "tgall": { "enabled": true, "password": "1234" }, "telegram_channel": { "channel_id": "" } }`
 
 - `enabled`：保存的开关值；`username`：已保存账号（未配置为空串）；`has_password`：是否已保存密码哈希；`enforced`：当前是否实际拦截 = 已存账号+密码 且（`enabled` 或生产环境）。
+- `tgall.enabled`：聚合页开关（`platform_settings.tgall_enabled`，默认开启，`'0'` 关闭）；`tgall.password`：当前 4 位访问密码（`platform_settings.tgall_password`，默认 `1234`）。
+- `telegram_channel.channel_id`：Telegram 频道 ID（`platform_settings.tg_channel_id`，默认空串）。
 
 ### PATCH `/api/admin/system-config`
 
-Body：`{ "enabled"?: boolean, "username"?: string, "password"?: string }`
+Body：`{ "enabled"?: boolean, "username"?: string, "password"?: string, "tgall_enabled"?: boolean, "tgall_password"?: string, "tg_channel_id"?: string }`
 
 - `username`：3–32 位字母、数字或 `._-`；留空/不传表示不修改已保存账号。
 - `password`：3–64 位；留空/不传表示不修改已保存密码（首次开启前必须先设密码）。
 - 开启（`enabled: true`）时若没有已保存密码且本次未传密码 → `400 { "error": "password_required" }`；没有已保存账号且本次未传账号 → `400 { "error": "username_required" }`。
-- 密码用 PBKDF2 哈希（`lib/password.ts` `hashPassword`）存 `platform_settings.basic_auth_password_hash`；写审计 `system_config.update`（`tenant_id = NULL`，`target = "system_config:basic_auth"`，`detail = { "changed": ["enabled","username","password"] }`，只记改了哪些字段，绝不记密码/哈希）。
-- **200**：返回与 GET 相同结构的 `{ basic_auth }`（保存后立即生效）。
-- 错误：`400 invalid_request`（`issues` 定位 `username` / `password`）；`400 password_required` / `username_required`。
+- `tgall_enabled`：聚合页开关（布尔）。
+- `tgall_password`：4 位数字（`^\d{4}$`），不合法 → `400 invalid_request`（`issues[].path = "tgall_password"`，`message = "invalid_tgall_password"`）。
+- `tg_channel_id`：trim 后允许空串（清空）或 `@username`（5–32 位字母/数字/下划线）或 `-?\d{5,20}` 数字 ID；不合法 → `400 invalid_request`（`issues[].path = "tg_channel_id"`，`message = "invalid_tg_channel_id"`）。
+- 密码用 PBKDF2 哈希（`lib/password.ts` `hashPassword`）存 `platform_settings.basic_auth_password_hash`；写审计 `system_config.update`（`tenant_id = NULL`，`target = "system_config:basic_auth"`，`detail = { "changed": ["enabled","username","password"] }`，只记改了哪些字段，绝不记密码/哈希）。tgall / 频道字段变更另写一条 `system_config.update`（`target = "system_config:tgall"`，`detail = { "changed": ["tgall_enabled","tgall_password","tg_channel_id"] }`，只记字段名，不记密码/频道值）。
+- **200**：返回与 GET 相同结构的 `{ basic_auth, tgall, telegram_channel }`（保存后立即生效）。
+- 错误：`400 invalid_request`（`issues` 定位 `username` / `password` / `tgall_password` / `tg_channel_id`）；`400 password_required` / `username_required`。
 
 ---
 
@@ -1274,7 +1334,7 @@ Telegram Bot API webhook 入口，无需登录。
 - 若配置了 `TELEGRAM_WEBHOOK_SECRET`，校验请求头 `X-Telegram-Bot-Api-Secret-Token`；不匹配时忽略该更新（仍返回 200）。
 - **始终快速返回 `200 { "ok": true }`**；回复消息通过 `waitUntil` 异步发送。
 - 处理 `message.text`（命令支持 `/cmd@botname` 形式）：
-  - `/start`（无参数）：upsert 平台绑定（`tenant_id = ''`、`status = 'active'`、`fail_count = 0`、清 `last_error` / `unbound_at`，更新 `username` / `first_name`）→ 回复 `✅ 相册通知机器人正常运转`。
+  - `/start`（无参数）：回复 `✅ 相册通知机器人正常运转` + chat id 与手动绑定说明（不自动订阅平台通知）；私聊（`chat.type === 'private'`）时附带 `reply_markup.inline_keyboard` 按钮「今日在岗」（`web_app.url = https://photo.welotg.com/tgall`，Mini App 打开聚合页），群聊不带按钮。
   - `/start <token>`：查 KV `tg:bind:<token>`（`{ tenantId, userId }`，TTL 10 分钟）并确认租户存在：
     - 有效 → upsert 该租户绑定（`tenant_id = tenantId`、`status = 'active'`、`fail_count = 0`、清 `last_error` / `unbound_at`）→ 回复 `✅ 已绑定「{tenant.name}」相册通知：到期提醒、新举报会推送到这里。发送 /unbind 可解除绑定。`
     - 无效/过期 → 回复 `绑定链接已过期，请回到商家后台重新获取。`（不建绑定）。
@@ -1287,7 +1347,7 @@ Telegram Bot API webhook 入口，无需登录。
     试用中：{trial}
     新线索：{leads_new}
     ```
-  - 其他文本：回复 `发送 /start 开启相册通知；/status 查看平台概况`。
+  - 其他文本：回复 `发送 /start 获取 chat id 并在商家后台绑定；/subscribe 订阅平台通知；/status 查看平台概况`。
 - 未配置 `TELEGRAM_TZ_BOT_KEY` 时不发送消息（no-op），仍返回 200。
 
 ### 通知路由与发送失败计数
@@ -1373,6 +1433,25 @@ Telegram Bot API webhook 入口，无需登录。
 仅 platform。给平台 `active` 绑定发送 `🔔 相册通知机器人测试消息`（失败按上节计数）；审计 `telegram.test`（`detail = { sent }`）。
 
 **200**：`{ "sent": 2 }`（无 token 或无 active 平台绑定时为 `0`）。
+
+### POST `/api/admin/telegram/channel/test`
+
+仅 platform。向 `platform_settings.tg_channel_id` 配置的频道发送测试消息：`callTelegramApi(env, 'sendMessage', { chat_id: tg_channel_id, text: '🔔 樱花相册频道测试消息：频道已连通，后续会在这里推送各店今日在岗。' })`。
+
+- 未配置频道 → `400 { "error": "channel_not_configured" }`。
+- **200**：`{ "ok": true, "description": "Message sent" }`（Telegram 返回失败时 `ok: false` + `description`，如 `Forbidden: bot was blocked by the user`）。
+- 审计：`telegram.channel_test`（`tenant_id = NULL`，`target = "telegram:channel"`，`detail = { channel_id, ok, description }`）。
+
+### POST `/api/admin/telegram/menu`
+
+仅 platform。调用 Telegram `setChatMenuButton` 设置机器人菜单按钮：
+
+```json
+{ "menu_button": { "type": "web_app", "text": "今日在岗", "web_app": { "url": "https://photo.welotg.com/tgall" } } }
+```
+
+- **200**：`{ "ok": true, "description": "Menu button set" }`（失败时 `ok: false` + `description`）。
+- 审计：`telegram.menu`（`tenant_id = NULL`，`target = "telegram:menu"`，`detail = { ok, description }`）。
 
 ### DELETE `/api/admin/telegram/chats/:chatId`
 
@@ -1523,3 +1602,16 @@ Telegram Bot API webhook 入口，无需登录。
 - **`GET /api/admin/telegram`**：`chats` 改为平台绑定（`telegram_bindings.tenant_id = ''`，含 `status` / `fail_count` / `last_error` / `last_ok_at` / `unbound_at`）；`DELETE /api/admin/telegram/chats/:chatId` 只删除平台绑定，不存在仍 `404 not_found`。
 - **举报通知**：同时发平台绑定与该租户绑定（`Promise.all`，`waitUntil`）。
 - **`scripts/smoke-m3.mjs`**：自包含脚本，会自行应用本地迁移、启动 mock Telegram（18798）/ mock CF（18799）/ `wrangler dev --test-scheduled`（18895，state `.wrangler/state-tg`），结束时清理测试数据、备份对象并停止 dev/workerd 与 mock 进程。
+
+### 聚合相册 tgall（第一期）
+
+- **迁移**：`migrations/0011_tgall.sql`（`shop_settings.area TEXT`、`shop_settings.listed INTEGER NOT NULL DEFAULT 0`）；`seed.sql` 的 demo 店铺设置 `area = '武吉免登'`、`listed = 1`。
+- **平台配置**（`platform_settings`，`lib/systemConfig.ts` `loadTgallSettings`）：`tgall_password`（默认 `1234`，`^\d{4}$`）、`tgall_enabled`（默认开启，`'0'` 关闭）、`tg_channel_id`（默认空串，`@username` 5–32 位字母数字下划线 或 `-?\d{5,20}`）。
+- **保留 slug**：`RESERVED_SLUGS` 增加 `tgall`。
+- **公开接口**：`GET /api/public/tgall/gate`、`POST /api/public/tgall/unlock`、`GET /api/public/tgall`（注册在 `/:slug` 路由之前）；Cookie `kl_tgall` + KV `tgall:<token>` TTL 12 小时；同 IP 错 3 次锁 10 分钟（KV `tgallfail:<ip>` / `tgatellock:<ip>`）。
+- **总控**：`GET/PATCH /api/admin/system-config` 增加 `tgall` / `telegram_channel`；`POST /api/admin/telegram/channel/test`、`POST /api/admin/telegram/menu`；审计 `telegram.channel_test` / `telegram.menu`。
+- **机器人**：`sendTelegramMessage` 支持 `reply_markup`；私聊 `/start` 回复带 inline_keyboard 按钮「今日在岗」（web_app `https://photo.welotg.com/tgall`）。
+- **商家后台**：`GET/PATCH /api/app/shop` 与 `GET /api/public/:slug` 增加 `area` / `listed`；`apps/web` 店铺页增加「区域 / 商圈」输入框与「加入聚合曝光」开关。
+- **聚合页**：`apps/web/src/site/TgallPage.tsx`（`photo.welotg.com/tgall`，H5 手机优先、官网红色系）：密码门（4 位密码 + 数字键盘 + 错误提示 + 锁定倒计时）→ 区域筛选胶囊 + 店铺卡片（店名、区域、在岗人数、最多 3 张缩略图、红色「查看相册」按钮）；空态「暂无店铺」；`document.title = "今日在岗 · 樱花相册"`。
+- **总控页面**：`apps/web/src/pages/admin/AdminSystem.tsx` 在 Basic Auth 卡片下增加「聚合相册 tgall」与「Telegram 频道」两张卡片（开关、4 位密码、频道 ID、保存、发送测试消息、设置机器人菜单按钮）。
+- **smoke**：`scripts/smoke.mjs` 覆盖 tgall 默认 1234 解锁、未解锁 401、只列 `listed=1` 且 active/trial、排序、错 3 次锁 10 分钟、商家 `area`/`listed`；`scripts/smoke-m3.mjs` 覆盖总控 `tgall_password`/`tgall_enabled`/`tg_channel_id`、频道测试（mock Telegram API 成功/失败）、菜单按钮；`scripts/smoke-telegram.mjs` 覆盖 `/start` 私聊按钮与群聊不带按钮。

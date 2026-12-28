@@ -45,6 +45,8 @@ interface ShopForm {
   watermark: boolean;
   watermark_text: string;
   gate_password: string;
+  area: string;
+  listed: boolean;
   langs: string[];
 }
 
@@ -64,6 +66,8 @@ function formFromShop(shop: ShopSettings): ShopForm {
     watermark: shop.watermark === 1,
     watermark_text: shop.watermark_text ?? '',
     gate_password: shop.gate_password ?? '1234',
+    area: shop.area ?? '',
+    listed: shop.listed === 1,
     langs: langs.length > 0 ? langs : ['zh', 'en'],
   };
 }
@@ -82,6 +86,7 @@ export function ShopPage() {
     telegram?: string;
     map_url?: string;
     gate_password?: string;
+    area?: string;
     lang?: string;
   }>({});
   const [saving, setSaving] = useState(false);
@@ -117,7 +122,8 @@ export function ShopPage() {
       key === 'whatsapp' ||
       key === 'telegram' ||
       key === 'map_url' ||
-      key === 'gate_password'
+      key === 'gate_password' ||
+      key === 'area'
     ) {
       setErrors((prev) => ({ ...prev, [key]: undefined }));
     }
@@ -159,6 +165,8 @@ export function ShopPage() {
     if (!/^\d{4}$/.test(gatePassword)) {
       nextErrors.gate_password = '访问密码需为 4 位数字，例如 1234';
     }
+    const area = form.area.trim();
+    if (area.length > 30) nextErrors.area = '区域 / 商圈最多 30 个字符';
     if (form.langs.length === 0) nextErrors.lang = '至少选择一种语言';
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
@@ -178,6 +186,8 @@ export function ShopPage() {
         watermark: form.watermark ? 1 : 0,
         watermark_text: form.watermark_text.trim() || null,
         gate_password: gatePassword,
+        area: area || null,
+        listed: form.listed ? 1 : 0,
         lang: form.langs.join(','),
       });
       setShop(res.shop);
@@ -340,6 +350,30 @@ export function ShopPage() {
             </div>
 
             <div>
+              <label htmlFor="shop-area" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                区域 / 商圈
+              </label>
+              <input
+                id="shop-area"
+                data-testid="shop-area"
+                type="text"
+                maxLength={30}
+                value={form.area}
+                onChange={(e) => update('area', e.target.value)}
+                disabled={readOnly}
+                placeholder="例如 武吉免登 / Bukit Bintang"
+                className={`${mInput} ${errors.area ? 'border-red-400' : ''}`}
+              />
+              {errors.area ? (
+                <p className="mt-1.5 text-xs text-red-600">{errors.area}</p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+                  用于平台聚合页按区域 / 商圈筛选，最多 30 个字符，可留空。
+                </p>
+              )}
+            </div>
+
+            <div>
               <label htmlFor="shop-whatsapp" className="mb-1.5 block text-sm font-medium text-zinc-700">
                 WhatsApp 号码
               </label>
@@ -420,6 +454,23 @@ export function ShopPage() {
                 <p className="mt-1.5 text-xs text-zinc-400">顾客点击相册中的地址会打开此链接</p>
               )}
             </div>
+          </div>
+        </MobileCard>
+
+        <MobileCard className="p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold text-zinc-900">加入聚合曝光</h2>
+              <p className="mt-1 text-xs leading-5 text-zinc-500">
+                开启后店铺会出现在平台聚合页 photo.welotg.com/tgall，客人输入密码后可见；所有套餐都可开启。
+              </p>
+            </div>
+            <MobileSwitch
+              checked={form.listed}
+              onChange={(next) => update('listed', next)}
+              disabled={readOnly}
+              label="加入聚合曝光"
+            />
           </div>
         </MobileCard>
 

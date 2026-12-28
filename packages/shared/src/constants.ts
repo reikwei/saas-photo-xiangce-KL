@@ -55,6 +55,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'mail',
   'so',
   'tgdoc',
+  'tgall',
   'shop',
   'xinxi',
   'adkill',

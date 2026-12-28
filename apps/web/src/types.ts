@@ -145,6 +145,8 @@ export interface ShopSettings {
   watermark_text: string | null;
   gate_password: string;
   lang: string;
+  area: string | null;
+  listed: number;
   updated_at: string | null;
 }
 
@@ -163,6 +165,25 @@ export interface ShopTenant {
 export interface AppShopResponse {
   shop: ShopSettings;
   tenant: ShopTenant;
+}
+
+export interface PublicTgallGateResponse {
+  locked: boolean;
+  lock_seconds: number;
+}
+
+export interface PublicTgallShop {
+  name: string;
+  slug: string;
+  area: string | null;
+  on_duty: number;
+  thumbnails: string[];
+  album_url: string;
+}
+
+export interface PublicTgallResponse {
+  shops: PublicTgallShop[];
+  areas: string[];
 }
 
 export interface SlugCheckResponse {
@@ -290,8 +311,19 @@ export interface AdminBasicAuthConfig {
   enforced: boolean;
 }
 
+export interface AdminTgallConfig {
+  enabled: boolean;
+  password: string;
+}
+
+export interface AdminTelegramChannelConfig {
+  channel_id: string;
+}
+
 export interface AdminSystemConfigResponse {
   basic_auth: AdminBasicAuthConfig;
+  tgall: AdminTgallConfig;
+  telegram_channel: AdminTelegramChannelConfig;
 }
 
 export interface ImpersonateResponse {
@@ -340,6 +372,11 @@ export interface TelegramSetupResponse {
 
 export interface TelegramTestResponse {
   sent: number;
+}
+
+export interface TelegramActionResponse {
+  ok: boolean;
+  description: string;
 }
 
 export interface AdminInvoiceListItem {

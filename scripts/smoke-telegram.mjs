@@ -320,7 +320,7 @@ function messageUpdate(chatId, text, extra = {}) {
     update_id: Math.floor(Math.random() * 1_000_000),
     message: {
       message_id: 1,
-      chat: { id: Number(chatId), type: 'private', username, first_name: firstName },
+      chat: { id: Number(chatId), type: extra.chatType ?? 'private', username, first_name: firstName },
       from: { id: Number(chatId), username, first_name: firstName },
       text,
     },
@@ -413,7 +413,20 @@ async function main() {
     check('回复含可复制 chat id', startText.includes(`你的 chat id 是：<code>${CHAT1}</code>`), startText);
     check('回复含手动绑定说明', startText.includes('手动填写 chat id'), startText);
     eq('sendMessage 带 disable_web_page_preview:true', msgs?.[0]?.body?.disable_web_page_preview, true);
+    eq('/start 回复带「今日在岗」web_app 按钮', msgs?.[0]?.body?.reply_markup, {
+      inline_keyboard: [[{ text: '今日在岗', web_app: { url: 'https://photo.welotg.com/tgall' } }]],
+    });
     eq('/start 不自动订阅平台通知', dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT1), undefined);
+
+    const groupChat = '333333';
+    const groupStart = await webhook(
+      messageUpdate(groupChat, '/start', { chatType: 'group', username: 'group_user', first_name: '群' }),
+    );
+    eq('群聊 /start 返回 200 {ok:true}', [groupStart.status, groupStart.json], [200, { ok: true }]);
+    const groupMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === groupChat && String(b.text).includes('相册通知机器人正常运转'),
+    );
+    check('群聊 /start 回复不带 reply_markup', !!groupMsgs && !groupMsgs[0]?.body?.reply_markup, JSON.stringify(groupMsgs?.[0]?.body));
 
     const sub1 = await webhook(messageUpdate(CHAT1, '/subscribe', { username: 'smoke_user', first_name: '烟测' }));
     eq('/subscribe 返回 200 {ok:true}', [sub1.status, sub1.json], [200, { ok: true }]);

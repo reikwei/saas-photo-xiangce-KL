@@ -15,6 +15,10 @@ import {
 export const telegramRoutes = new Hono<AppEnv>();
 
 const START_REPLY = '✅ 相册通知机器人正常运转';
+const TGALL_MENU_URL = 'https://photo.welotg.com/tgall';
+const START_MENU_MARKUP = {
+  inline_keyboard: [[{ text: '今日在岗', web_app: { url: TGALL_MENU_URL } }]],
+};
 
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -72,7 +76,7 @@ telegramRoutes.post('/webhook', async (c) => {
   const obj = (update && typeof update === 'object' ? update : {}) as {
     message?: {
       text?: unknown;
-      chat?: { id?: unknown; username?: unknown; first_name?: unknown };
+      chat?: { id?: unknown; type?: unknown; username?: unknown; first_name?: unknown };
       from?: { username?: unknown; first_name?: unknown };
     };
   };
@@ -82,6 +86,7 @@ telegramRoutes.post('/webhook', async (c) => {
   if (!chat || chat.id === undefined || chat.id === null || !text) return c.json({ ok: true });
 
   const chatId = String(chat.id);
+  const chatType = typeof chat.type === 'string' ? chat.type : '';
   const username =
     typeof chat.username === 'string'
       ? chat.username
@@ -131,7 +136,13 @@ telegramRoutes.post('/webhook', async (c) => {
 
     // 普通 /start 只回复 chat id 与手动绑定说明，不自动订阅平台通知：
     // 商家也会发 /start 获取 chat id，若自动订阅会把平台线索通知推给商家。
-    runInBackground(c, sendTelegramMessage(c.env, chatId, startReply(chatId), { parse_mode: 'HTML' }));
+    runInBackground(
+      c,
+      sendTelegramMessage(c.env, chatId, startReply(chatId), {
+        parse_mode: 'HTML',
+        ...(chatType === 'private' ? { reply_markup: START_MENU_MARKUP } : {}),
+      }),
+    );
     return c.json({ ok: true });
   }
 

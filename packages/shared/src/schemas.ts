@@ -59,6 +59,8 @@ export const shopUpdateSchema = z.object({
     .trim()
     .regex(/^\d{4}$/, 'invalid_gate_password')
     .optional(),
+  area: z.string().trim().max(30, 'invalid_area').nullable().optional(),
+  listed: boolInt.optional(),
   lang: z
     .string()
     .trim()
@@ -182,6 +184,13 @@ export const adminSystemConfigUpdateSchema = z.object({
   enabled: z.boolean().optional(),
   username: z.string().trim().max(64).optional(),
   password: z.string().max(200).optional(),
+  tgall_enabled: z.boolean().optional(),
+  tgall_password: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, 'invalid_tgall_password')
+    .optional(),
+  tg_channel_id: z.string().trim().max(64).optional(),
 });
 
 export const accountUpdateSchema = z.object({

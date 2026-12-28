@@ -8,6 +8,7 @@ import { PricingPage } from './PricingPage';
 import { CasesPage } from './CasesPage';
 import { FaqPage } from './FaqPage';
 import { PrivacyPage, TermsPage } from './LegalPages';
+import { TgallPage } from './TgallPage';
 
 function readSavedLang(): SiteLang {
   try {
@@ -73,6 +74,7 @@ export function SiteApp() {
     else if (path === '/faq') title = `${t.faq.title} · ${t.brand}`;
     else if (path === '/privacy') title = `${t.privacy.title} · ${t.brand}`;
     else if (path === '/terms') title = `${t.terms.title} · ${t.brand}`;
+    else if (path === '/tgall') title = '今日在岗 · 樱花相册';
     else if (path !== '/') title = `${t.notFound.title} · ${t.brand}`;
     document.title = title;
   }, [location.pathname, t]);
@@ -228,6 +230,7 @@ export function SiteApp() {
             <Route path="/faq" element={<FaqPage />} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />
+            <Route path="/tgall" element={<TgallPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </main>

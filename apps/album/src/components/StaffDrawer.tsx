@@ -7,6 +7,7 @@ import {
   IconChevronRight,
   IconClose,
   IconPlay,
+  IconTelegram,
   IconWhatsApp,
 } from '../icons';
 
@@ -131,6 +132,10 @@ export function StaffDrawer({
   const whatsapp = shop.whatsapp?.replace(/\D/g, '') ?? '';
   const waHref = whatsapp
     ? `https://wa.me/${whatsapp}?text=${encodeURIComponent(buildWaMessage(lang, item.code, item.name))}`
+    : '';
+  const telegram = (shop.telegram ?? '').trim().replace(/^@/, '');
+  const tgHref = telegram
+    ? `https://t.me/${encodeURIComponent(telegram)}?text=${encodeURIComponent(buildWaMessage(lang, item.code, item.name))}`
     : '';
 
   return (
@@ -323,17 +328,32 @@ export function StaffDrawer({
             {item.outcall === 1 && <span class="outcall-pill">{dict.outcall}</span>}
           </div>
           {item.bio && <p class="drawer-bio">{item.bio}</p>}
-          {waHref && (
-            <a
-              class="wa-btn"
-              href={waHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onWhatsAppClick}
-            >
-              <IconWhatsApp size={20} />
-              <span>{dict.bookWhatsApp}</span>
-            </a>
+          {(waHref || tgHref) && (
+            <div class="book-row">
+              {waHref && (
+                <a
+                  class="wa-btn"
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={onWhatsAppClick}
+                >
+                  <IconWhatsApp size={18} />
+                  <span>{dict.bookWhatsApp}</span>
+                </a>
+              )}
+              {tgHref && (
+                <a
+                  class="tg-btn"
+                  href={tgHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <IconTelegram size={18} />
+                  <span>{dict.bookTelegram}</span>
+                </a>
+              )}
+            </div>
           )}
         </div>
       </section>

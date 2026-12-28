@@ -273,7 +273,7 @@ function clearKvKeys() {
     try {
       const kv = new DatabaseSync(join(dir, f));
       kv.prepare(
-        "DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key LIKE 'remind:%' OR key LIKE 'tg:bind:%' OR key = 'tg:bot_username' OR key = 'tg:webhook_secret_registered' OR key LIKE 'sessver:%'",
+        "DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key LIKE 'remind:%' OR key LIKE 'tg:bind:%' OR key = 'tg:bot_username' OR key = 'tg:webhook_secret_registered' OR key LIKE 'sessver:%' OR key LIKE 'tgall%'",
       ).run();
       kv.close();
     } catch {
@@ -668,8 +668,9 @@ function cleanupData() {
     dbRun("DELETE FROM users WHERE email LIKE 'm3-%@smoke.kl'");
     dbRun("DELETE FROM leads WHERE shop_name LIKE 'M3烟测%' OR contact LIKE 'm3-%'");
     dbRun(
-      "DELETE FROM audit_logs WHERE tenant_id LIKE 'tn_m3_%' OR action = 'system.backup' OR (tenant_id IS NULL AND action LIKE 'telegram.%')",
+      "DELETE FROM audit_logs WHERE tenant_id LIKE 'tn_m3_%' OR action = 'system.backup' OR (tenant_id IS NULL AND (action LIKE 'telegram.%' OR target = 'system_config:tgall'))",
     );
+    dbRun("DELETE FROM platform_settings WHERE key IN ('tgall_password','tgall_enabled','tg_channel_id')");
     const placeholders = TEST_CHATS.map(() => '?').join(',');
     dbRun(
       `DELETE FROM telegram_bindings WHERE tenant_id LIKE 'tn_m3_%' OR (tenant_id = '' AND chat_id IN (${placeholders}))`,
@@ -1071,6 +1072,174 @@ async function main() {
     // 重新订阅平台绑定供后续测试
     await webhook(webhookUpdate(PLATFORM_CHAT, '/subscribe', { username: 'platform_user', first_name: '平台' }));
     await sleep(150);
+  }
+
+  // ================================================================ 聚合相册 tgall
+  section('聚合相册 tgall（总控配置 / 频道测试 / 菜单按钮）');
+  {
+    dbRun("DELETE FROM platform_settings WHERE key IN ('tgall_password','tgall_enabled','tg_channel_id')");
+    clearKvKeys();
+    const cfg0 = await req('GET', '/api/admin/system-config', { cookie: adminCookie });
+    eq(
+      'system-config 默认 tgall',
+      [cfg0.status, cfg0.json?.tgall, cfg0.json?.telegram_channel],
+      [200, { enabled: true, password: '1234' }, { channel_id: '' }],
+    );
+
+    const badPwd = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tgall_password: '12' },
+    });
+    eq(
+      'tgall_password 非 4 位 400',
+      [badPwd.status, badPwd.json?.error, badPwd.json?.issues?.[0]?.path],
+      [400, 'invalid_request', 'tgall_password'],
+    );
+    const badChannel = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tg_channel_id: 'bad channel' },
+    });
+    eq(
+      'tg_channel_id 非法 400',
+      [badChannel.status, badChannel.json?.error, badChannel.json?.issues?.[0]?.path],
+      [400, 'invalid_request', 'tg_channel_id'],
+    );
+    const badChannel2 = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tg_channel_id: '@abc' },
+    });
+    eq('tg_channel_id @ 太短 400', [badChannel2.status, badChannel2.json?.error], [400, 'invalid_request']);
+
+    const savedPwd = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tgall_password: '5678' },
+    });
+    eq(
+      'PATCH tgall_password 5678',
+      [savedPwd.status, savedPwd.json?.tgall?.password, savedPwd.json?.tgall?.enabled],
+      [200, '5678', true],
+    );
+    const pwdAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE action = 'system_config.update' AND target = 'system_config:tgall' ORDER BY created_at DESC, id DESC LIMIT 1",
+    );
+    check(
+      'audit system_config.update tgall 只记字段名',
+      pwdAudit && pwdAudit.detail.includes('tgall_password') && !pwdAudit.detail.includes('5678'),
+      pwdAudit?.detail,
+    );
+
+    const oldUnlock = await req('POST', '/api/public/tgall/unlock', { body: { password: '1234' } });
+    eq('改密后旧密码 403', [oldUnlock.status, oldUnlock.json?.error], [403, '密码错误']);
+    const newUnlock = await req('POST', '/api/public/tgall/unlock', { body: { password: '5678' } });
+    eq('新密码解锁 200', [newUnlock.status, newUnlock.json?.ok], [200, true]);
+    const setCookies =
+      typeof newUnlock.headers.getSetCookie === 'function'
+        ? newUnlock.headers.getSetCookie()
+        : [newUnlock.headers.get('set-cookie')].filter(Boolean);
+    const tgallCookie = (setCookies.find((sc) => sc.startsWith('kl_tgall=')) ?? '').split(';')[0];
+    check('tgall cookie 已设置', /^kl_tgall=[a-f0-9]{32}$/.test(tgallCookie), tgallCookie);
+
+    const disabled = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tgall_enabled: false },
+    });
+    eq('PATCH tgall_enabled false', [disabled.status, disabled.json?.tgall?.enabled], [200, false]);
+    const listDisabled = await req('GET', '/api/public/tgall', { cookie: tgallCookie });
+    eq('关闭后 GET tgall 403 disabled', [listDisabled.status, listDisabled.json?.error], [403, 'disabled']);
+    const enabled = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tgall_enabled: true },
+    });
+    eq('PATCH tgall_enabled true', [enabled.status, enabled.json?.tgall?.enabled], [200, true]);
+    const listEnabled = await req('GET', '/api/public/tgall', { cookie: tgallCookie });
+    eq('重新开启后 GET tgall 200', listEnabled.status, 200);
+
+    const noChannel = await req('POST', '/api/admin/telegram/channel/test', { cookie: adminCookie });
+    eq('未配置频道 400 channel_not_configured', [noChannel.status, noChannel.json?.error], [400, 'channel_not_configured']);
+
+    const savedChannel = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tg_channel_id: ' @testchannel ' },
+    });
+    eq(
+      'PATCH tg_channel_id @testchannel',
+      [savedChannel.status, savedChannel.json?.telegram_channel?.channel_id],
+      [200, '@testchannel'],
+    );
+    const channelAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE action = 'system_config.update' AND target = 'system_config:tgall' ORDER BY created_at DESC, id DESC LIMIT 1",
+    );
+    check(
+      'audit tg_channel_id 只记字段名',
+      channelAudit && channelAudit.detail.includes('tg_channel_id') && !channelAudit.detail.includes('@testchannel'),
+      channelAudit?.detail,
+    );
+
+    await fetch(`${TG_MOCK_BASE}/_mock/reset`, { method: 'POST' });
+    const channelTest = await req('POST', '/api/admin/telegram/channel/test', { cookie: adminCookie });
+    eq(
+      '频道测试 200 {ok:true}',
+      [channelTest.status, channelTest.json?.ok, channelTest.json?.description],
+      [200, true, 'Message sent'],
+    );
+    const sentChannel = await waitForTg(
+      (b) => String(b.chat_id) === '@testchannel' && String(b.text).includes('樱花相册频道测试消息'),
+    );
+    check('mock 收到频道测试 sendMessage', !!sentChannel, JSON.stringify(tgMock.requests));
+    eq(
+      '频道测试文案',
+      sentChannel?.[0]?.body?.text,
+      '🔔 樱花相册频道测试消息：频道已连通，后续会在这里推送各店今日在岗。',
+    );
+    const channelTestAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE action = 'telegram.channel_test' ORDER BY created_at DESC, id DESC LIMIT 1",
+    );
+    check('audit telegram.channel_test', !!channelTestAudit && channelTestAudit.tenant_id === null, JSON.stringify(channelTestAudit));
+
+    const failChannel = await req('PATCH', '/api/admin/system-config', {
+      cookie: adminCookie,
+      body: { tg_channel_id: '999123456' },
+    });
+    eq(
+      'PATCH 数字频道 ID',
+      [failChannel.status, failChannel.json?.telegram_channel?.channel_id],
+      [200, '999123456'],
+    );
+    const channelFail = await req('POST', '/api/admin/telegram/channel/test', { cookie: adminCookie });
+    eq(
+      '频道测试失败返回 {ok:false, description}',
+      [channelFail.status, channelFail.json?.ok, channelFail.json?.description],
+      [200, false, 'Forbidden: bot was blocked by the user'],
+    );
+
+    await fetch(`${TG_MOCK_BASE}/_mock/reset`, { method: 'POST' });
+    const menu = await req('POST', '/api/admin/telegram/menu', { cookie: adminCookie });
+    eq(
+      '设置菜单按钮 200 {ok:true}',
+      [menu.status, menu.json?.ok, menu.json?.description],
+      [200, true, 'Menu button set'],
+    );
+    const setMenuReq = await waitFor(
+      () => tgMock.requests.find((r) => r.method === 'setChatMenuButton'),
+      3000,
+    );
+    check('mock 收到 setChatMenuButton', !!setMenuReq, JSON.stringify(tgMock.requests));
+    eq('菜单按钮 payload', setMenuReq?.body, {
+      menu_button: { type: 'web_app', text: '今日在岗', web_app: { url: 'https://photo.welotg.com/tgall' } },
+    });
+    const menuAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE action = 'telegram.menu' ORDER BY created_at DESC, id DESC LIMIT 1",
+    );
+    check('audit telegram.menu', !!menuAudit && menuAudit.tenant_id === null, JSON.stringify(menuAudit));
+
+    dbRun("DELETE FROM platform_settings WHERE key IN ('tgall_password','tgall_enabled','tg_channel_id')");
+    clearKvKeys();
+    const cfgRestored = await req('GET', '/api/admin/system-config', { cookie: adminCookie });
+    eq(
+      '清理后 tgall 恢复默认',
+      [cfgRestored.json?.tgall, cfgRestored.json?.telegram_channel],
+      [{ enabled: true, password: '1234' }, { channel_id: '' }],
+    );
   }
 
   // ================================================================ 官网线索

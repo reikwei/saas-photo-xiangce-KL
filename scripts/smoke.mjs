@@ -252,6 +252,131 @@ async function main() {
     eq('清除锁定后正确密码 200', [ok2.status, ok2.json?.ok], [200, true]);
   }
 
+  // ---------------------------------------------------------------- 聚合相册 tgall
+  section('聚合相册 tgall');
+  {
+    clearKvKeys('tgall%');
+    const gate0 = await req('GET', '/api/public/tgall/gate');
+    eq('tgall gate 默认锁定', [gate0.status, gate0.json?.locked, gate0.json?.lock_seconds], [200, true, 0]);
+    const locked = await req('GET', '/api/public/tgall');
+    eq('未解锁 GET tgall 401 locked', [locked.status, locked.json?.error], [401, 'locked']);
+
+    const wrong = await req('POST', '/api/public/tgall/unlock', { body: { password: '0000' } });
+    eq('tgall 错误密码 403', [wrong.status, wrong.json?.ok, wrong.json?.error], [403, false, '密码错误']);
+    const bad = await req('POST', '/api/public/tgall/unlock', { body: { password: '12' } });
+    eq('tgall 非 4 位密码 403', [bad.status, bad.json?.error], [403, '密码错误']);
+
+    const unlock = await req('POST', '/api/public/tgall/unlock', { body: { password: '1234' } });
+    eq('tgall 默认密码 1234 解锁 200', [unlock.status, unlock.json?.ok], [200, true]);
+    const setCookies =
+      typeof unlock.headers.getSetCookie === 'function'
+        ? unlock.headers.getSetCookie()
+        : [unlock.headers.get('set-cookie')].filter(Boolean);
+    const tgallCookieHeader = setCookies.find((sc) => sc.startsWith('kl_tgall=')) ?? '';
+    check(
+      'tgall Set-Cookie kl_tgall（HttpOnly/SameSite=Lax/Max-Age=43200）',
+      /kl_tgall=[^;]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=43200/.test(tgallCookieHeader),
+      tgallCookieHeader,
+    );
+    const tgallCookie = tgallCookieHeader.split(';')[0];
+    check('tgall cookie 格式', /^kl_tgall=[a-f0-9]{32}$/.test(tgallCookie), tgallCookie);
+
+    const gate1 = await req('GET', '/api/public/tgall/gate', { cookie: tgallCookie });
+    eq('解锁后 tgall gate locked=false', [gate1.status, gate1.json?.locked], [200, false]);
+
+    const list = await req('GET', '/api/public/tgall', { cookie: tgallCookie });
+    eq('GET tgall 200', list.status, 200);
+    const demoShop = (list.json?.shops ?? []).find((s) => s.slug === 'demo');
+    check('tgall 含 demo 店', !!demoShop, JSON.stringify(list.json));
+    eq(
+      'demo 店字段',
+      demoShop && {
+        name: demoShop.name,
+        area: demoShop.area,
+        on_duty: demoShop.on_duty,
+        album_url: demoShop.album_url,
+        thumbnails: demoShop.thumbnails,
+      },
+      {
+        name: '康乐养生馆',
+        area: '武吉免登',
+        on_duty: 9,
+        album_url: 'https://demo.welotg.com',
+        thumbnails: [],
+      },
+    );
+    eq('tgall areas', list.json?.areas, ['武吉免登']);
+
+    // 只列 listed=1 且 active/trial 的租户；排序 on_duty 降序
+    const tgTenant = `tn_tg_${RUN_ID}`;
+    const tgSlug = `tg${RUN_ID.toLowerCase()}`;
+    dbRun(
+      `INSERT INTO tenants (id, slug, name, plan, status, trial_ends_at, period_ends_at, custom_domain, route_status) VALUES (?, ?, '聚合烟测店', 'basic', 'trial', '2027-12-31T23:59:59.000Z', NULL, NULL, 'active')`,
+      tgTenant,
+      tgSlug,
+    );
+    dbRun(
+      `INSERT INTO shop_settings (tenant_id, shop_name, theme, watermark, lang, area, listed, updated_at) VALUES (?, '聚合烟测店', 'dark', 0, 'zh,en', '茨厂街', 1, datetime('now'))`,
+      tgTenant,
+    );
+    dbRun(
+      `INSERT INTO staff (id, tenant_id, code, name, zone_id, bio, status, end_time, outcall, sort, active) VALUES (?, ?, 'T01', '烟测技师', NULL, NULL, 'free', NULL, 0, 0, 1)`,
+      `st_tg_${RUN_ID}`,
+      tgTenant,
+    );
+    const tgOffTenant = `tn_tgoff_${RUN_ID}`;
+    dbRun(
+      `INSERT INTO tenants (id, slug, name, plan, status, trial_ends_at, period_ends_at, custom_domain, route_status) VALUES (?, ?, '未曝光店', 'basic', 'active', NULL, '2027-12-31T23:59:59.000Z', NULL, 'active')`,
+      tgOffTenant,
+      `tgoff${RUN_ID.toLowerCase()}`,
+    );
+    dbRun(
+      `INSERT INTO shop_settings (tenant_id, shop_name, theme, watermark, lang, area, listed, updated_at) VALUES (?, '未曝光店', 'dark', 0, 'zh,en', '未曝光区', 0, datetime('now'))`,
+      tgOffTenant,
+    );
+    const tgSuspTenant = `tn_tgsusp_${RUN_ID}`;
+    dbRun(
+      `INSERT INTO tenants (id, slug, name, plan, status, trial_ends_at, period_ends_at, custom_domain, route_status) VALUES (?, ?, '停用店', 'basic', 'suspended', NULL, '2027-12-31T23:59:59.000Z', NULL, 'active')`,
+      tgSuspTenant,
+      `tgsusp${RUN_ID.toLowerCase()}`,
+    );
+    dbRun(
+      `INSERT INTO shop_settings (tenant_id, shop_name, theme, watermark, lang, area, listed, updated_at) VALUES (?, '停用店', 'dark', 0, 'zh,en', '停用区', 1, datetime('now'))`,
+      tgSuspTenant,
+    );
+    const list2 = await req('GET', '/api/public/tgall', { cookie: tgallCookie });
+    eq(
+      'tgall 只列 listed=1 且 active/trial，按 on_duty 降序',
+      (list2.json?.shops ?? []).map((s) => s.slug),
+      ['demo', tgSlug],
+    );
+    eq('tgall areas 去重且不含未曝光/停用', list2.json?.areas, ['武吉免登', '茨厂街']);
+    const trialShop = (list2.json?.shops ?? []).find((s) => s.slug === tgSlug);
+    eq('trial 店 on_duty=1', trialShop?.on_duty, 1);
+    dbRun('DELETE FROM staff WHERE tenant_id = ?', tgTenant);
+    dbRun('DELETE FROM shop_settings WHERE tenant_id IN (?, ?, ?)', tgTenant, tgOffTenant, tgSuspTenant);
+    dbRun('DELETE FROM tenants WHERE id IN (?, ?, ?)', tgTenant, tgOffTenant, tgSuspTenant);
+
+    // 连续 3 次错误 → 锁定 10 分钟
+    const w1 = await req('POST', '/api/public/tgall/unlock', { body: { password: '0001' } });
+    const w2 = await req('POST', '/api/public/tgall/unlock', { body: { password: '0002' } });
+    const w3 = await req('POST', '/api/public/tgall/unlock', { body: { password: '0003' } });
+    eq(
+      'tgall 前两次错误 403',
+      [w1.status, w1.json?.error, w2.status, w2.json?.error],
+      [403, '密码错误', 403, '密码错误'],
+    );
+    eq('tgall 第 3 次错误 → 锁定 600s', [w3.status, w3.json?.locked, w3.json?.retry_after], [403, true, 600]);
+    const lockedTry = await req('POST', '/api/public/tgall/unlock', { body: { password: '1234' } });
+    eq('tgall 锁定期间正确密码也拒绝', [lockedTry.status, lockedTry.json?.locked], [403, true]);
+    const gateLocked = await req('GET', '/api/public/tgall/gate', { cookie: 'x=1' });
+    check('tgall gate 返回 lock_seconds', gateLocked.json?.lock_seconds > 0, String(gateLocked.json?.lock_seconds));
+    clearKvKeys('tgatellock:%');
+    clearKvKeys('tgallfail:%');
+    const unlock2 = await req('POST', '/api/public/tgall/unlock', { body: { password: '1234' } });
+    eq('tgall 清除锁定后正确密码 200', [unlock2.status, unlock2.json?.ok], [200, true]);
+  }
+
   // ---------------------------------------------------------------- 公共接口
   section('公共接口');
   {
@@ -259,6 +384,8 @@ async function main() {
     check('GET /api/public/demo 200', res.status === 200, `status ${res.status}`);
     eq('shop.name', res.json?.shop?.name, '康乐养生馆');
     eq('shop.slug', res.json?.shop?.slug, 'demo');
+    eq('shop.area', res.json?.shop?.area, '武吉免登');
+    eq('shop.listed', res.json?.shop?.listed, 1);
     check('shop.whatsapp 60 开头', String(res.json?.shop?.whatsapp).startsWith('60'));
     eq('shop.theme', res.json?.shop?.theme, 'dark');
     eq('shop.watermark', res.json?.shop?.watermark, 0);
@@ -644,6 +771,20 @@ async function main() {
       body: { hours: '10:00 - 02:00', watermark: 0, theme: 'dark', address: 'No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur' },
     });
     eq('恢复店铺信息', [restored.status, restored.json?.shop?.hours, restored.json?.shop?.watermark, restored.json?.shop?.theme], [200, '10:00 - 02:00', 0, 'dark']);
+
+    const areaPatch = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { area: '  茨厂街  ', listed: 0 },
+    });
+    eq('PATCH shop area/listed', [areaPatch.status, areaPatch.json?.shop?.area, areaPatch.json?.shop?.listed], [200, '茨厂街', 0]);
+    const areaPub = await req('GET', '/api/public/demo');
+    eq('公开接口反映 area/listed', [areaPub.json?.shop?.area, areaPub.json?.shop?.listed], ['茨厂街', 0]);
+    const areaClear = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { area: '   ', listed: 1 } });
+    eq('PATCH shop area 空串归一化 null', [areaClear.status, areaClear.json?.shop?.area, areaClear.json?.shop?.listed], [200, null, 1]);
+    const areaRestore = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { area: '武吉免登' } });
+    eq('恢复 area', [areaRestore.status, areaRestore.json?.shop?.area], [200, '武吉免登']);
+    const areaTooLong = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { area: 'a'.repeat(31) } });
+    eq('area 超 30 字 400', [areaTooLong.status, areaTooLong.json?.error], [400, 'invalid_request']);
 
     // 修改相册访问密码后旧 gate 解锁令牌失效
     const gateBefore = await req('GET', '/api/public/demo');

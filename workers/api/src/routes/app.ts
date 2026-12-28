@@ -169,6 +169,8 @@ async function loadShop(c: Context<AppEnv>, tenant: Tenant): Promise<ShopSetting
     watermark_text: null,
     gate_password: '1234',
     lang: 'zh,en',
+    area: null,
+    listed: 0,
     updated_at: null,
   };
 }
@@ -504,6 +506,10 @@ appRoutes.patch('/shop', async (c) => {
     const raw = (input.watermark_text ?? '').trim();
     input.watermark_text = raw.length > 0 ? raw : null;
   }
+  if (input.area !== undefined) {
+    const raw = (input.area ?? '').trim();
+    input.area = raw.length > 0 ? raw : null;
+  }
   const existing = await loadShop(c, tenant);
 
   const sets: string[] = [];
@@ -520,6 +526,8 @@ appRoutes.patch('/shop', async (c) => {
     'watermark_text',
     'gate_password',
     'lang',
+    'area',
+    'listed',
   ] as const;
   for (const col of columns) {
     if (input[col] !== undefined) {
@@ -543,8 +551,8 @@ appRoutes.patch('/shop', async (c) => {
         .run();
     } else {
       await c.env.DB.prepare(
-        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, hours, theme, watermark, watermark_text, gate_password, lang, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, hours, theme, watermark, watermark_text, gate_password, lang, area, listed, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           tenant.id,
@@ -559,6 +567,8 @@ appRoutes.patch('/shop', async (c) => {
           input.watermark_text ?? null,
           input.gate_password ?? '1234',
           input.lang ?? 'zh,en',
+          input.area ?? null,
+          input.listed ?? 0,
           updatedAt,
         )
         .run();

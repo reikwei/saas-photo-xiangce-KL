@@ -16,6 +16,8 @@ import {
   type PublicStaffListResponse,
   type PublicStatusItem,
   type PublicStatusResponse,
+  type PublicTgallResponse,
+  type PublicTgallShop,
   type ShopSettings,
   type Staff,
   type Tenant,
@@ -24,8 +26,10 @@ import {
 import type { AppEnv } from '../env';
 import { findTenantBySlug } from '../lib/tenant';
 import { runInBackground } from '../lib/http';
+import { albumUrl } from '../lib/cf';
 import { mediaUrl } from '../lib/media';
 import { loadPlan } from '../lib/plans';
+import { loadTgallSettings } from '../lib/systemConfig';
 import { notifyTelegram, notifyTenant } from '../lib/telegram';
 import { parseJson } from '../lib/validate';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
@@ -137,6 +141,199 @@ publicRoutes.get('/resolve', async (c) => {
     .first<{ slug: string }>();
   if (!row) return c.json({ error: 'not_found' }, 404);
   return c.json({ slug: row.slug });
+});
+
+// ---------------------------------------------------------------- 聚合相册 tgall
+const TGALL_COOKIE_NAME = 'kl_tgall';
+const TGALL_COOKIE_TTL_SECONDS = 12 * 3600;
+const TGALL_FAIL_LIMIT = 3;
+const TGALL_LOCK_SECONDS = 600;
+
+async function isTgallUnlocked(c: Context<AppEnv>): Promise<boolean> {
+  const token = readCookie(c, TGALL_COOKIE_NAME);
+  if (!token) return false;
+  try {
+    const hit = await c.env.KV.get(`tgall:${token}`);
+    return hit === '1';
+  } catch {
+    return false;
+  }
+}
+
+async function tgallLockRemaining(c: Context<AppEnv>, ip: string): Promise<number> {
+  try {
+    const raw = await c.env.KV.get(`tgatellock:${ip}`);
+    if (!raw) return 0;
+    const left = Math.ceil((Number(raw) - Date.now()) / 1000);
+    if (left > 0) return left;
+    await c.env.KV.delete(`tgatellock:${ip}`);
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+publicRoutes.get('/tgall/gate', async (c) => {
+  const locked = !(await isTgallUnlocked(c));
+  const lockSeconds = locked ? await tgallLockRemaining(c, clientIp(c)) : 0;
+  return c.json({ locked, lock_seconds: lockSeconds });
+});
+
+publicRoutes.post('/tgall/unlock', async (c) => {
+  const ip = clientIp(c);
+  const lockKey = `tgatellock:${ip}`;
+  const failKey = `tgallfail:${ip}`;
+
+  const remaining = await tgallLockRemaining(c, ip);
+  if (remaining > 0) {
+    return c.json({ ok: false, locked: true, retry_after: remaining, error: '请稍后再试' }, 403);
+  }
+
+  let body: { password?: unknown } | null = null;
+  try {
+    body = (await c.req.json()) as { password?: unknown };
+  } catch {
+    body = null;
+  }
+  const given = typeof body?.password === 'string' ? body.password.trim() : '';
+  if (!/^\d{4}$/.test(given)) {
+    return c.json({ ok: false, error: '密码错误' }, 403);
+  }
+
+  const settings = await loadTgallSettings(c.env);
+  if (!timingSafeEqual(settings.password, given)) {
+    let fails = 0;
+    try {
+      fails = Number((await c.env.KV.get(failKey)) ?? '0') || 0;
+    } catch {
+      fails = 0;
+    }
+    fails += 1;
+    if (fails >= TGALL_FAIL_LIMIT) {
+      try {
+        await c.env.KV.put(lockKey, String(Date.now() + TGALL_LOCK_SECONDS * 1000), {
+          expirationTtl: TGALL_LOCK_SECONDS,
+        });
+        await c.env.KV.delete(failKey);
+      } catch {
+        // ignore KV errors
+      }
+      return c.json(
+        { ok: false, locked: true, retry_after: TGALL_LOCK_SECONDS, error: '密码错误次数过多，请稍后再试' },
+        403,
+      );
+    }
+    try {
+      await c.env.KV.put(failKey, String(fails), { expirationTtl: TGALL_LOCK_SECONDS });
+    } catch {
+      // ignore KV errors
+    }
+    return c.json({ ok: false, error: '密码错误' }, 403);
+  }
+
+  try {
+    await c.env.KV.delete(failKey);
+  } catch {
+    // ignore KV errors
+  }
+  const token = crypto.randomUUID().replace(/-/g, '');
+  try {
+    await c.env.KV.put(`tgall:${token}`, '1', { expirationTtl: TGALL_COOKIE_TTL_SECONDS });
+  } catch {
+    return c.json({ ok: false, error: 'unlock_failed' }, 500);
+  }
+  const secure = new URL(c.req.url).protocol === 'https:' ? '; Secure' : '';
+  c.header(
+    'Set-Cookie',
+    `${TGALL_COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TGALL_COOKIE_TTL_SECONDS}${secure}`,
+  );
+  return c.json({ ok: true });
+});
+
+publicRoutes.get('/tgall', async (c) => {
+  if (!(await isTgallUnlocked(c))) return c.json({ error: 'locked' }, 401);
+  const settings = await loadTgallSettings(c.env);
+  if (!settings.enabled) return c.json({ error: 'disabled' }, 403);
+
+  const shopRows = await c.env.DB.prepare(
+    `SELECT t.id AS tenant_id, t.slug AS slug, t.name AS tenant_name, s.shop_name AS shop_name, s.area AS area
+     FROM tenants t
+     JOIN shop_settings s ON s.tenant_id = t.id
+     WHERE t.status IN ('active', 'trial') AND s.listed = 1`,
+  ).all<{
+    tenant_id: string;
+    slug: string;
+    tenant_name: string;
+    shop_name: string | null;
+    area: string | null;
+  }>();
+  const rows = shopRows.results ?? [];
+  if (rows.length === 0) {
+    const empty: PublicTgallResponse = { shops: [], areas: [] };
+    return c.json(empty);
+  }
+
+  const tenantIds = rows.map((r) => r.tenant_id);
+  const tenantPlaceholders = tenantIds.map(() => '?').join(',');
+  const staffRows = await c.env.DB.prepare(
+    `SELECT tenant_id, id FROM staff
+     WHERE tenant_id IN (${tenantPlaceholders}) AND active = 1 AND status != 'off'
+     ORDER BY tenant_id ASC, sort ASC, code ASC`,
+  )
+    .bind(...tenantIds)
+    .all<{ tenant_id: string; id: string }>();
+  const staffByTenant = new Map<string, string[]>();
+  const staffIds: string[] = [];
+  for (const s of staffRows.results ?? []) {
+    const list = staffByTenant.get(s.tenant_id) ?? [];
+    list.push(s.id);
+    staffByTenant.set(s.tenant_id, list);
+    staffIds.push(s.id);
+  }
+
+  const mediaByStaff = new Map<string, string[]>();
+  if (staffIds.length > 0) {
+    const staffPlaceholders = staffIds.map(() => '?').join(',');
+    const mediaRows = await c.env.DB.prepare(
+      `SELECT staff_id, r2_key FROM media
+       WHERE tenant_id IN (${tenantPlaceholders}) AND staff_id IN (${staffPlaceholders})
+       ORDER BY sort ASC, created_at ASC`,
+    )
+      .bind(...tenantIds, ...staffIds)
+      .all<{ staff_id: string; r2_key: string }>();
+    for (const m of mediaRows.results ?? []) {
+      const list = mediaByStaff.get(m.staff_id) ?? [];
+      list.push(mediaUrl(c.env, m.r2_key));
+      mediaByStaff.set(m.staff_id, list);
+    }
+  }
+
+  const shops: PublicTgallShop[] = rows.map((row) => {
+    const staff = staffByTenant.get(row.tenant_id) ?? [];
+    const thumbnails: string[] = [];
+    for (const staffId of staff) {
+      const cover = mediaByStaff.get(staffId)?.[0];
+      if (!cover) continue;
+      thumbnails.push(cover);
+      if (thumbnails.length >= 3) break;
+    }
+    const area = (row.area ?? '').trim();
+    return {
+      name: (row.shop_name ?? row.tenant_name ?? '').trim(),
+      slug: row.slug,
+      area: area || null,
+      on_duty: staff.length,
+      thumbnails,
+      album_url: albumUrl(c.env, row.slug),
+    };
+  });
+  shops.sort((a, b) => b.on_duty - a.on_duty || a.name.localeCompare(b.name, 'zh'));
+  const areas: string[] = [];
+  for (const shop of shops) {
+    if (shop.area && !areas.includes(shop.area)) areas.push(shop.area);
+  }
+  const body: PublicTgallResponse = { shops, areas };
+  return c.json(body);
 });
 
 publicRoutes.get('/:slug/gate', async (c) => {
@@ -257,6 +454,8 @@ publicRoutes.get('/:slug', async (c) => {
       watermark: shopRow?.watermark ?? 0,
       watermark_text: shopRow?.watermark_text ?? null,
       lang: shopRow?.lang ?? 'zh,en',
+      area: shopRow?.area ?? null,
+      listed: shopRow?.listed ?? 0,
     },
     zones: zones.results ?? [],
     plan: {

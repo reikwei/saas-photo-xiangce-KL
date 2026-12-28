@@ -4,6 +4,16 @@ import { isProductionEnv } from './env';
 export const BASIC_AUTH_USERNAME_KEY = 'basic_auth_username';
 export const BASIC_AUTH_PASSWORD_HASH_KEY = 'basic_auth_password_hash';
 export const BASIC_AUTH_ENABLED_KEY = 'basic_auth_enabled';
+export const TGALL_PASSWORD_KEY = 'tgall_password';
+export const TGALL_ENABLED_KEY = 'tgall_enabled';
+export const TG_CHANNEL_ID_KEY = 'tg_channel_id';
+export const TGALL_DEFAULT_PASSWORD = '1234';
+
+export interface TgallSettings {
+  enabled: boolean;
+  password: string;
+  channelId: string;
+}
 
 export interface BasicAuthSettings {
   username: string;
@@ -53,6 +63,26 @@ export function toBasicAuthStatus(
     has_password: Boolean(settings.passwordHash),
     enforced: isBasicAuthEnforced(settings, env, hostname),
   };
+}
+
+export async function loadTgallSettings(env: Env): Promise<TgallSettings> {
+  try {
+    const rows = await env.DB.prepare(
+      'SELECT key, value FROM platform_settings WHERE key IN (?, ?, ?)',
+    )
+      .bind(TGALL_PASSWORD_KEY, TGALL_ENABLED_KEY, TG_CHANNEL_ID_KEY)
+      .all<{ key: string; value: string }>();
+    const map = new Map<string, string>();
+    for (const row of rows.results ?? []) map.set(row.key, row.value);
+    const rawPassword = (map.get(TGALL_PASSWORD_KEY) ?? '').trim();
+    return {
+      enabled: map.get(TGALL_ENABLED_KEY) !== '0',
+      password: /^\d{4}$/.test(rawPassword) ? rawPassword : TGALL_DEFAULT_PASSWORD,
+      channelId: (map.get(TG_CHANNEL_ID_KEY) ?? '').trim(),
+    };
+  } catch {
+    return { enabled: true, password: TGALL_DEFAULT_PASSWORD, channelId: '' };
+  }
 }
 
 export async function savePlatformSetting(env: Env, key: string, value: string): Promise<void> {
