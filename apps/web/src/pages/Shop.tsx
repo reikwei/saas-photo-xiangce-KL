@@ -258,7 +258,7 @@ export function ShopPage() {
         </div>
       </MobileCard>
 
-      <CustomDomainCard />
+      {auth?.tenant?.plan === 'premium' ? <CustomDomainCard /> : null}
 
       <MobileCard>
         <div className="border-b border-zinc-100 px-4 py-3">
@@ -391,11 +391,7 @@ export function ShopPage() {
               />
               {errors.whatsapp ? (
                 <p className="mt-1.5 text-xs text-red-600">{errors.whatsapp}</p>
-              ) : (
-                <p className="mt-1.5 text-xs text-zinc-400">
-                  支持任意国家区号，如 +60 12-345 6789、+86 138 0013 8000
-                </p>
-              )}
+              ) : null}
             </div>
 
             <div>

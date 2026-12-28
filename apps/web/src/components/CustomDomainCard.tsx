@@ -49,7 +49,7 @@ function statusMeta(status: string | null): { label: string; cls: string } {
 }
 
 export function CustomDomainCard() {
-  const { isOwner, readOnly } = useAuth();
+  const { auth, isOwner, readOnly } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const [data, setData] = useState<AppDomainResponse | null>(null);
@@ -173,6 +173,8 @@ export function CustomDomainCard() {
       setBusy(null);
     }
   };
+
+  if (auth?.tenant?.plan !== 'premium') return null;
 
   if (loading && !data) {
     return (

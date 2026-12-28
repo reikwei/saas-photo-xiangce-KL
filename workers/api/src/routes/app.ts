@@ -473,6 +473,27 @@ appRoutes.post('/staff/:id/media', async (c) => {
   return c.json({ media: { id: mediaId, type: mediaType, url: mediaUrl(c.env, r2Key), sort } }, 201);
 });
 
+appRoutes.post('/media/:id/cover', async (c) => {
+  const tenant = c.get('tenant')!;
+  const id = c.req.param('id');
+  const media = await c.env.DB.prepare('SELECT * FROM media WHERE id = ? AND tenant_id = ?')
+    .bind(id, tenant.id)
+    .first<Media>();
+  if (!media) return c.json({ error: 'not_found' }, 404);
+  if (media.type !== 'image') return c.json({ error: 'invalid_request' }, 400);
+  const minRow = await c.env.DB.prepare(
+    'SELECT COALESCE(MIN(sort), 0) AS mn FROM media WHERE tenant_id = ? AND staff_id = ?',
+  )
+    .bind(tenant.id, media.staff_id)
+    .first<{ mn: number }>();
+  const nextSort = Number(minRow?.mn ?? 0) - 1;
+  await c.env.DB.prepare('UPDATE media SET sort = ? WHERE id = ? AND tenant_id = ?')
+    .bind(nextSort, id, tenant.id)
+    .run();
+  const staff = await loadStaffItem(c, tenant.id, media.staff_id);
+  return c.json({ staff });
+});
+
 appRoutes.delete('/media/:id', async (c) => {
   const tenant = c.get('tenant')!;
   const id = c.req.param('id');

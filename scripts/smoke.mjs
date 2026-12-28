@@ -968,6 +968,8 @@ async function main() {
     check('视频 2/2 201', v2.status === 201);
     const v3 = await uploadMedia('st_a01', mp4, 'v3.mp4', ownerCookie);
     eq('视频超配额 403', [v3.status, v3.json?.error, v3.json?.resource], [403, 'quota_exceeded', 'video']);
+    const vCover = await req('POST', `/api/app/media/${v1.json.media.id}/cover`, { cookie: ownerCookie });
+    eq('视频设为封面 400', [vCover.status, vCover.json?.error], [400, 'invalid_request']);
     for (const v of [v1, v2]) {
       const d = await req('DELETE', `/api/app/media/${v.json.media.id}`, { cookie: ownerCookie });
       eq('删除视频 200', [d.status, d.json?.ok], [200, true]);
@@ -981,6 +983,13 @@ async function main() {
       else check(`第 ${i + 2} 张图片上传 201`, false, `status ${r.status}`);
     }
     eq('图片达到 5 张', imageIds.length, 5);
+    const coverNope = await req('POST', '/api/app/media/md_nope/cover', { cookie: ownerCookie });
+    eq('设为封面不存在媒体 404', [coverNope.status, coverNope.json?.error], [404, 'not_found']);
+    const setCover = await req('POST', `/api/app/media/${imageIds[1]}/cover`, { cookie: ownerCookie });
+    eq('设为封面 200 且返回最新 staff', [setCover.status, setCover.json?.staff?.media?.[0]?.id], [200, imageIds[1]]);
+    const pubCover = await req('GET', '/api/public/demo/staff');
+    const a01Cover = (pubCover.json?.items ?? []).find((s) => s.id === 'st_a01');
+    eq('公开列表封面变为所选图片', a01Cover?.media?.[0]?.id, imageIds[1]);
     const p6 = await uploadMedia('st_a01', pngBlob, 'p6.png', ownerCookie);
     eq('图片超配额 403', [p6.status, p6.json?.error, p6.json?.resource], [403, 'quota_exceeded', 'photo']);
     for (const id of imageIds) {

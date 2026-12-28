@@ -36,6 +36,7 @@ import {
 import {
   FixedActionBar,
   mBtnPrimary,
+  mBtnSmall,
   mInput,
   mTextarea,
   MobileCard,
@@ -105,8 +106,19 @@ export function StaffEditPage() {
   const [dragOver, setDragOver] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<MediaItem | null>(null);
+  const [coverBusyId, setCoverBusyId] = useState<string | null>(null);
+  const [justCreated, setJustCreated] = useState(false);
+  const [highlightMedia, setHighlightMedia] = useState(false);
+  const [formCollapsed, setFormCollapsed] = useState(false);
+  const mediaCardRef = useRef<HTMLDivElement | null>(null);
+  const skipLoadIdRef = useRef<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
 
   const load = useCallback(async () => {
+    if (id && skipLoadIdRef.current === id) {
+      skipLoadIdRef.current = null;
+      return;
+    }
     setLoading(true);
     setLoadError(null);
     setNotFound(false);
@@ -140,6 +152,27 @@ export function StaffEditPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!justCreated || isNew) return;
+    const raf = requestAnimationFrame(() => {
+      mediaCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setHighlightMedia(true);
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => {
+        setHighlightMedia(false);
+        highlightTimerRef.current = null;
+      }, 2000);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [justCreated, isNew]);
+
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+    },
+    [],
+  );
+
   const photoMax = auth?.plan?.photo_max ?? 0;
   const videoMax = auth?.plan?.video_max ?? 0;
   const photoCount = useMemo(
@@ -150,6 +183,12 @@ export function StaffEditPage() {
     () => (staff ? staff.media.filter((m) => m.type === 'video').length : 0),
     [staff],
   );
+  const coverMediaId = useMemo(() => {
+    if (!staff) return null;
+    const images = staff.media.filter((m) => m.type === 'image');
+    if (images.length === 0) return null;
+    return images.reduce((best, m) => (m.sort < best.sort ? m : best), images[0]).id;
+  }, [staff]);
 
   const updateField = <K extends keyof StaffForm>(key: K, value: StaffForm[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -197,7 +236,10 @@ export function StaffEditPage() {
         const res = await api.post<{ staff: AppStaffItem }>('/api/app/staff', payload);
         setStaff(res.staff);
         setForm(formFromStaff(res.staff));
+        setJustCreated(true);
+        setFormCollapsed(true);
         toast.success('技师已创建，现在可以上传照片和视频');
+        skipLoadIdRef.current = res.staff.id;
         navigate(`/staff/${res.staff.id}`, { replace: true });
       } else {
         const res = await api.patch<{ staff: AppStaffItem }>(`/api/app/staff/${id}`, payload);
@@ -352,6 +394,20 @@ export function StaffEditPage() {
     }
   };
 
+  const handleSetCover = async (media: MediaItem) => {
+    if (!staff || readOnly || coverBusyId || media.type !== 'image' || media.id === coverMediaId) return;
+    setCoverBusyId(media.id);
+    try {
+      const res = await api.post<{ staff: AppStaffItem }>(`/api/app/media/${media.id}/cover`);
+      setStaff(res.staff);
+      toast.success('已设为列表封面');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setCoverBusyId(null);
+    }
+  };
+
   if (loading) {
     return <PageSkeleton cards={2} />;
   }
@@ -409,6 +465,71 @@ export function StaffEditPage() {
         </div>
       ) : null}
 
+      {justCreated && !isNew ? (
+        <div
+          data-testid="staff-steps"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs font-semibold"
+        >
+          <span className="inline-flex items-center gap-1.5 text-emerald-700">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">
+              ✓
+            </span>
+            第 1 步 填写资料
+          </span>
+          <span className="text-emerald-400" aria-hidden="true">
+            →
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-emerald-900">
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[11px] font-bold text-emerald-700 ring-2 ring-emerald-500">
+              2
+            </span>
+            第 2 步 上传照片和视频
+          </span>
+        </div>
+      ) : null}
+
+      {!isNew && staff && formCollapsed ? (
+        <MobileCard className="p-4" data-testid="staff-summary">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold text-zinc-900">技师资料</h2>
+              <p className="mt-1 text-xs text-zinc-500">资料已保存，可以随时修改</p>
+            </div>
+            {!readOnly ? (
+              <button
+                type="button"
+                onClick={() => setFormCollapsed(false)}
+                data-testid="staff-edit-toggle"
+                className={mBtnSmall}
+              >
+                修改资料
+              </button>
+            ) : null}
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 text-sm">
+            <div>
+              <dt className="text-xs text-zinc-400">编号</dt>
+              <dd className="font-medium text-zinc-900">{staff.code}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-zinc-400">姓名</dt>
+              <dd className="font-medium text-zinc-900">{staff.name?.trim() || '未填写'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-zinc-400">分区</dt>
+              <dd className="font-medium text-zinc-900">
+                {zones.find((z) => z.id === staff.zone_id)?.name ?? '未分区'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-zinc-400">上架显示</dt>
+              <dd className="font-medium text-zinc-900">
+                {staff.active === 1 ? '已上架' : '已下架'}
+              </dd>
+            </div>
+          </dl>
+        </MobileCard>
+      ) : (
       <form id="staff-form" onSubmit={handleSubmit} noValidate className="space-y-3">
         <MobileCard className="p-4">
           <h2 className="text-[15px] font-semibold text-zinc-900">基本信息</h2>
@@ -555,6 +676,7 @@ export function StaffEditPage() {
           </button>
         </FixedActionBar>
       </form>
+      )}
 
       {isNew ? (
         <MobileCard className="flex flex-col items-center gap-2 px-5 py-8 text-center">
@@ -564,10 +686,32 @@ export function StaffEditPage() {
           <p className="text-sm font-medium text-zinc-800">保存后即可上传照片和视频</p>
         </MobileCard>
       ) : staff ? (
-        <MobileCard className="p-4">
-          <div>
-            <h2 className="text-[15px] font-semibold text-zinc-900">照片与视频</h2>
-          </div>
+        <div ref={mediaCardRef} className="scroll-mt-20">
+          <MobileCard
+            data-testid="media-card"
+            className={`p-4 transition-shadow duration-500 ${
+              highlightMedia
+                ? 'animate-media-highlight ring-4 ring-emerald-400 ring-offset-2 ring-offset-zinc-50'
+                : ''
+            }`}
+          >
+            {justCreated ? (
+              <div
+                data-testid="staff-created-banner"
+                className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-semibold text-emerald-800"
+              >
+                <span aria-hidden="true">✅</span>
+                <span>技师已创建，现在上传照片和视频</span>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-zinc-900">照片与视频</h2>
+              {justCreated && !readOnly ? (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  第 2 步
+                </span>
+              ) : null}
+            </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2">
             <div className="rounded-xl bg-zinc-50 p-3">
@@ -657,14 +801,19 @@ export function StaffEditPage() {
                 </p>
                 <p className="max-w-full truncate text-xs text-zinc-500">{uploading.name}</p>
               </>
-            ) : (
+            ) : readOnly ? (
               <>
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-emerald-600 shadow-sm">
                   <CameraIcon className="h-5 w-5" />
                 </span>
-                <p className="text-sm font-semibold text-zinc-800">
-                  {readOnly ? '只读模式下无法上传' : '拍照或从相册选择'}
-                </p>
+                <p className="text-sm font-semibold text-zinc-800">只读模式下无法上传</p>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20">
+                  <CameraIcon className="h-4.5 w-4.5" />
+                  选择照片或视频
+                </span>
                 <p className="text-xs text-zinc-500">支持多选 · 图片 JPG/PNG/WebP · 视频 MP4/WebM/MOV</p>
               </>
             )}
@@ -692,12 +841,12 @@ export function StaffEditPage() {
           ) : (
             <div className="mt-3 grid grid-cols-3 gap-2">
               {staff.media.map((m) => (
-                <div
-                  key={m.id}
-                  data-testid="media-tile"
-                  data-media-id={m.id}
-                  className="group relative aspect-[4/5] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100"
-                >
+                <div key={m.id} className="flex flex-col gap-1.5">
+                  <div
+                    data-testid="media-tile"
+                    data-media-id={m.id}
+                    className="group relative aspect-[4/5] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100"
+                  >
                   {m.type === 'image' ? (
                     <img
                       src={m.url}
@@ -736,6 +885,24 @@ export function StaffEditPage() {
                       <TrashIcon className="h-4 w-4" />
                     )}
                   </button>
+                  </div>
+                  {m.type === 'image' ? (
+                    <button
+                      type="button"
+                      data-testid="media-set-cover"
+                      onClick={() => void handleSetCover(m)}
+                      disabled={readOnly || coverBusyId !== null || m.id === coverMediaId}
+                      aria-pressed={m.id === coverMediaId}
+                      className={`inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border px-1.5 text-[11px] font-medium transition ${
+                        m.id === coverMediaId
+                          ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
+                          : 'border-zinc-300 bg-white text-zinc-700 active:bg-zinc-100 disabled:opacity-50'
+                      }`}
+                    >
+                      {coverBusyId === m.id ? <Spinner className="h-3.5 w-3.5" /> : null}
+                      {m.id === coverMediaId ? '该图是列表封面' : '设为封面'}
+                    </button>
+                  ) : null}
                 </div>
               ))}
               {!readOnly ? (
@@ -751,7 +918,8 @@ export function StaffEditPage() {
               ) : null}
             </div>
           )}
-        </MobileCard>
+          </MobileCard>
+        </div>
       ) : null}
 
       <Modal open={lightbox !== null} onClose={() => setLightbox(null)} title="媒体预览" size="lg">
