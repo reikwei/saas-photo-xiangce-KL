@@ -158,7 +158,7 @@ npm run smoke:m3
 - **官网线索**：`POST /api/leads` 创建 + 平台通知文案、缺省字段显示 `-`、校验失败、5 次/小时限流。
 - **总控发票**：`renew` 写入 `cycle`、列表筛选/分页字段、`mark-paid`（月付 `duitnow` / 年付空 body 默认 `bank_transfer`）延长租户 `period_ends_at` 并置 `active`、重复 `mark-paid` 409、`void`、非法 method、月末收敛（1/31 + 1 月 → 2/28）、审计。
 - **自定义域名**：mock CF 成功创建（Bearer / zone / ssl http+dv）、状态刷新为 active、`GET /api/public/resolve`、重复域名 409、非法/保留域名 400、CF 失败降级 `manual_required` + `guidance`、删除清空字段与审计；商家自助端点 `GET/POST/DELETE /api/app/domain`（非旗舰版 `allowed:false` + `403 plan_not_allowed`、前台 `403 forbidden`、旗舰版绑定成功 / 同域名刷新 / 更换域名 / CF 失败降级 / 刷新状态 / 移除、每租户 10 次/小时限流、审计 `user_id` 为商家 owner）。
-- **Cron**：构造 7/3/1 天到期、过期超宽限、宽限期内租户 → 触发 scheduled → 平台与租户绑定收到提醒/自动停用文案、KV 去重（二次触发不重复发）、租户置 `suspended`、审计 `reminder.sent` / `tenant.auto_suspend`；R2 今日备份对象（`application/json`）、8 个旧对象清理后保留 7 个、备份 JSON 含全部表且 `users` 无 `password_hash`、`system.backup` 审计。
+- **Cron**：构造 7/3/1 天到期、过期超宽限、宽限期内租户 → 触发 scheduled → 平台与租户绑定收到提醒/自动停用文案、KV 去重（二次触发不重复发）、租户置 `suspended`、审计 `reminder.sent` / `tenant.auto_suspend`；私有备份 bucket `kl-album-backup` 今日备份对象（`application/json`）、8 个旧对象清理后保留 7 个、备份 JSON 含全部表且 `users` 无 `password_hash`、`system.backup` 审计、媒体 bucket `kl-album-media` 无 `backups/` 对象。
 - **账号自助修改**：`PATCH /api/auth/account` 改名称、改邮箱（旧邮箱 401 / 新邮箱 200 / 重复 409）、改密码（旧密码 401 / 新密码 200 / 当前 session 仍有效）、错误/缺失 `current_password`、弱密码、platform 与 owner 均可用、审计不含密码。
 - **聚合相册 tgall**：`GET /api/admin/system-config` 默认 `tgall { enabled:true, password:'1234' }` / `telegram_channel { channel_id:'' }`；`PATCH` 校验 `tgall_password`（4 位）与 `tg_channel_id`（`@username` / 数字 ID）；改密后旧密码 403 / 新密码解锁 200；`tgall_enabled=false` 时公开 `GET /api/public/tgall` 403 `disabled`；未配置频道测试 400 `channel_not_configured`；频道测试成功/失败（mock Telegram API）与 `setChatMenuButton` 菜单按钮 payload；审计 `system_config.update`（只记字段名）、`telegram.channel_test`、`telegram.menu`。
 
@@ -212,7 +212,7 @@ npm run smoke:m3
 
 1. **到期提醒（7 / 3 / 1 天）**：`status IN ('trial','active')` 的租户，按 MYT 日历日计算距到期天数（trial 取 `trial_ends_at ?? period_ends_at`，active 取 `period_ends_at`）；`daysLeft ∈ {7,3,1}` 时给平台绑定发送 `⏰ 到期提醒：{name}（{slug}）将于 {YYYY-MM-DD} 到期（剩余 N 天，当前套餐 {plan}）`，给该租户绑定发送商家文案 `⏰ 到期提醒：您的相册「{name}」将于 {YYYY-MM-DD} 到期（剩余 N 天），请及时续费以免影响展示。`（平台/商家文案分开，不混发）；KV 去重 key `remind:{tenantId}:{YYYY-MM-DD}:{days}`（TTL 30 天）；写审计 `reminder.sent`。
 2. **宽限期后自动停用**：`到期时间 + 3 天宽限 < now` 且 `status IN ('trial','active')` → `status = 'suspended'`，写审计 `tenant.auto_suspend`，通知平台绑定 `⛔ 已自动停用：{name}（{slug}），到期日 {YYYY-MM-DD}，宽限期已过`，通知租户绑定 `⛔ 相册已暂停：您的相册「{name}」已于 {YYYY-MM-DD} 到期且宽限期已过，已自动暂停展示。续费后请联系平台恢复。`。
-3. **每日备份到 R2**：导出全部表（`tenants`、`users`（不含 `password_hash`）、`zones`、`staff`、`media`、`shop_settings`、`channels`、`plans`、`invoices`、`leads`、`audit_logs`、`telegram_chats`、`telegram_bindings`）到 R2 `backups/kl-album-YYYY-MM-DD.json`（`Content-Type: application/json`，每表 `LIMIT/OFFSET` 分批）；保留最近 7 个日期对象，删除更早的；写审计 `system.backup`（`tenant_id = NULL`，detail 含 key / size / counts / deleted）。
+3. **每日备份到私有 R2 bucket**：导出全部表（`tenants`、`users`（不含 `password_hash`）、`zones`、`staff`、`media`、`shop_settings`、`channels`、`plans`、`invoices`、`leads`、`audit_logs`、`telegram_chats`、`telegram_bindings`）到独立私有 bucket `kl-album-backup`（绑定 `BACKUP_BUCKET`，未连接自定义域、r2.dev 关闭）的 `backups/kl-album-YYYY-MM-DD.json`（`Content-Type: application/json`，`Cache-Control: private, no-store`，每表 `LIMIT/OFFSET` 分批；配置 `BACKUP_ENCRYPTION_KEY` 时内容为 AES-256-GCM 密文）；保留最近 7 个日期对象，删除更早的；写审计 `system.backup`（`tenant_id = NULL`，detail 含 key / size / counts / deleted）。媒体 bucket `kl-album-media`（`pimg.welotg.com`）不再存放备份。
 
 本地验证：`npm run smoke:m3`（自动启动 `wrangler dev --test-scheduled` 并触发 `/__scheduled`）。生产环境由 Cloudflare Cron Trigger 自动触发，无需手动操作。
 
@@ -303,6 +303,7 @@ wrangler --profile account-b secret put RESEND_API_KEY # 可选；不配则不�
 - D1：`kl-album` → `10da7a79-2b3d-4617-a6c5-c693f02b7886`
 - KV：`kl-album-kv` → `f18d38104567490fa405fa989f802fdc`
 - R2：`kl-album-media`（已建；自定义域 `pimg.welotg.com` 已连接，`[vars] MEDIA_BASE_URL = "https://pimg.welotg.com"`；本地 `wrangler dev` 使用本地模拟 R2，`MEDIA_BASE_URL` 为空时媒体走相对路径 `/media/<key>`）
+- R2（备份，私有）：`kl-album-backup`（绑定 `BACKUP_BUCKET`；无自定义域、r2.dev 公开访问关闭，仅 Worker 的 Cron 读写；每日备份写入 `backups/kl-album-YYYY-MM-DD.json`）
 - Cron：`0 18 * * *`（每天 02:00 MYT，M3 已实现到期提醒 / 自动停用 / 每日备份到 R2，见上文「Cron 定时任务」）
 - Worker 路由（zone `welotg.com`，精确路由）：`demo.welotg.com/*`、`p.welotg.com/*` → `kl-album-api`；`[assets]` 托管根 `dist/`，`run_worker_first` 为 `/`、`/api`、`/api/*`、`/media/*`、`/app`、`/app/*`、`/admin`、`/admin/*`、`/signup`、`/__scheduled`（最后一项用于本地 `wrangler dev --test-scheduled`，生产环境该路径仍回退到 SPA shell）。
 - M2 起注册新租户时自动调用 Cloudflare API 添加精确路由 `{slug}.welotg.com/*` → `kl-album-api`（`route_status` 记录在 `tenants` 表；失败可在总控 `provision-route` 重试）。
@@ -374,6 +375,7 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 - `wrangler.toml` 的 `[vars] MEDIA_BASE_URL = "https://pimg.welotg.com"`：接口返回的媒体 url 为 `https://pimg.welotg.com/<r2_key>`（如 `https://pimg.welotg.com/t/tn_demo/s/st_a01/<ULID>.png`）。
 - 本地开发或未配置时 `MEDIA_BASE_URL = ""`，媒体 url 为相对路径 `/media/<r2_key>`；Worker 的 `/media/*` 路由始终保留作为兜底（`https://p.welotg.com/media/<r2_key>` 也可读取）。
 - 修改 `MEDIA_BASE_URL` 后需重新 `npm run deploy`；若 `pimg.welotg.com` 尚未连接，请保持空值，避免图片 404。
+- 备份不在 `kl-album-media` 中：每日备份写入独立私有 bucket `kl-album-backup`（`BACKUP_BUCKET`），`pimg.welotg.com/backups/*` 与 `/media/backups/*` 均返回 404。
 
 ## 安全要点
 

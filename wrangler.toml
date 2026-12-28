@@ -31,6 +31,10 @@ id = "f18d38104567490fa405fa989f802fdc"
 binding = "R2"
 bucket_name = "kl-album-media"
 
+[[r2_buckets]]
+binding = "BACKUP_BUCKET"
+bucket_name = "kl-album-backup"
+
 [triggers]
 crons = ["0 18 * * *"]
 

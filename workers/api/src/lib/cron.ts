@@ -229,14 +229,14 @@ async function runBackup(
   const encryptionKey = (env.BACKUP_ENCRYPTION_KEY ?? '').trim();
   const body = encryptionKey ? await encryptBackupPayload(encryptionKey, plaintext) : plaintext;
   const size = new TextEncoder().encode(body).byteLength;
-  await env.R2.put(key, body, {
+  await env.BACKUP_BUCKET.put(key, body, {
     httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' },
   });
 
   const keys: string[] = [];
   let cursor: string | undefined;
   for (;;) {
-    const listed = await env.R2.list({ prefix: BACKUP_PREFIX, ...(cursor ? { cursor } : {}) });
+    const listed = await env.BACKUP_BUCKET.list({ prefix: BACKUP_PREFIX, ...(cursor ? { cursor } : {}) });
     for (const obj of listed.objects) keys.push(obj.key);
     if (!listed.truncated) break;
     cursor = listed.cursor;
@@ -249,7 +249,7 @@ async function runBackup(
   const keep = new Set(dated.slice(0, BACKUP_RETENTION_DAYS).map((entry) => entry.key));
   const deleted = dated.filter((entry) => !keep.has(entry.key)).map((entry) => entry.key);
   for (const oldKey of deleted) {
-    await env.R2.delete(oldKey);
+    await env.BACKUP_BUCKET.delete(oldKey);
   }
 
   await writeAudit(env, {

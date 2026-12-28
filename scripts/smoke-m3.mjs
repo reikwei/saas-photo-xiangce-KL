@@ -157,20 +157,24 @@ function findD1Db() {
   return null;
 }
 
-function findR2BucketDb() {
-  const dir = join(root, STATE_DIR, 'v3', 'r2', 'miniflare-R2BucketObject');
+const R2_ROOT = join(root, STATE_DIR, 'v3', 'r2');
+const R2_DB_DIR = join(R2_ROOT, 'miniflare-R2BucketObject');
+const BACKUP_BLOBS_DIR = join(R2_ROOT, 'kl-album-backup', 'blobs');
+
+function listR2BucketDbs() {
   let files;
   try {
-    files = readdirSync(dir)
+    files = readdirSync(R2_DB_DIR)
       .filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite')
-      .map((f) => ({ f, mtime: statSync(join(dir, f)).mtimeMs }))
+      .map((f) => ({ f, mtime: statSync(join(R2_DB_DIR, f)).mtimeMs }))
       .sort((a, b) => b.mtime - a.mtime);
   } catch {
-    return null;
+    return [];
   }
+  const dbs = [];
   for (const { f } of files) {
     try {
-      const db = new DatabaseSync(join(dir, f));
+      const db = new DatabaseSync(join(R2_DB_DIR, f));
       const table = db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_mf_objects'")
         .get();
@@ -178,47 +182,71 @@ function findR2BucketDb() {
         db.close();
         continue;
       }
-      return { db, path: join(dir, f) };
+      dbs.push({ db, path: join(R2_DB_DIR, f) });
     } catch {
       // try next
     }
   }
+  return dbs;
+}
+
+function allR2BlobsDirs() {
+  try {
+    return readdirSync(R2_ROOT, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name !== 'miniflare-R2BucketObject')
+      .map((d) => join(R2_ROOT, d.name, 'blobs'));
+  } catch {
+    return [];
+  }
+}
+
+function findBackupBucketDb() {
+  for (const found of listR2BucketDbs()) {
+    try {
+      const row = found.db.prepare("SELECT key FROM _mf_objects WHERE key LIKE 'backups/%' LIMIT 1").get();
+      if (row) return found;
+    } catch {
+      // try next
+    }
+    found.db.close();
+  }
   return null;
 }
 
-const R2_BLOBS_DIR = join(root, STATE_DIR, 'v3', 'r2', 'kl-album-media', 'blobs');
-
 function clearBackupsR2() {
-  const found = findR2BucketDb();
-  if (!found) return;
-  try {
-    const rows = found.db.prepare("SELECT key, blob_id FROM _mf_objects WHERE key LIKE 'backups/%'").all();
-    for (const row of rows) {
-      try {
-        const blobPath = join(R2_BLOBS_DIR, row.blob_id);
-        if (existsSync(blobPath)) unlinkSync(blobPath);
-      } catch {
-        // ignore blob cleanup errors
+  const blobsDirs = allR2BlobsDirs();
+  for (const found of listR2BucketDbs()) {
+    try {
+      const rows = found.db.prepare("SELECT key, blob_id FROM _mf_objects WHERE key LIKE 'backups/%'").all();
+      for (const row of rows) {
+        for (const dir of blobsDirs) {
+          try {
+            const blobPath = join(dir, row.blob_id);
+            if (existsSync(blobPath)) unlinkSync(blobPath);
+          } catch {
+            // ignore blob cleanup errors
+          }
+        }
       }
+      found.db.prepare("DELETE FROM _mf_objects WHERE key LIKE 'backups/%'").run();
+    } catch (err) {
+      console.error('清理 R2 backups 失败:', err);
+    } finally {
+      found.db.close();
     }
-    found.db.prepare("DELETE FROM _mf_objects WHERE key LIKE 'backups/%'").run();
-  } catch (err) {
-    console.error('清理 R2 backups 失败:', err);
-  } finally {
-    found.db.close();
   }
 }
 
 function insertOldBackupObjects(dates) {
-  const found = findR2BucketDb();
-  if (!found) throw new Error('找不到本地 R2 bucket 数据库');
-  mkdirSync(R2_BLOBS_DIR, { recursive: true });
+  const found = findBackupBucketDb();
+  if (!found) throw new Error('找不到备份 bucket 的本地 R2 数据库（需先触发一次 Cron 写入今日备份）');
+  mkdirSync(BACKUP_BLOBS_DIR, { recursive: true });
   try {
     for (const date of dates) {
       const key = `backups/kl-album-${date}.json`;
       const blobId = randomBytes(40).toString('hex');
       const content = JSON.stringify({ old: true, date });
-      writeFileSync(join(R2_BLOBS_DIR, blobId), content);
+      writeFileSync(join(BACKUP_BLOBS_DIR, blobId), content);
       const size = Buffer.byteLength(content);
       const etag = createHash('md5').update(content).digest('hex');
       const version = randomBytes(16).toString('hex');
@@ -236,7 +264,7 @@ function insertOldBackupObjects(dates) {
 }
 
 function listBackupKeys() {
-  const found = findR2BucketDb();
+  const found = findBackupBucketDb();
   if (!found) return [];
   try {
     return found.db
@@ -248,13 +276,34 @@ function listBackupKeys() {
   }
 }
 
+function listMediaBackupKeys() {
+  const backup = findBackupBucketDb();
+  const backupPath = backup?.path ?? null;
+  if (backup) backup.db.close();
+  const keys = [];
+  for (const found of listR2BucketDbs()) {
+    if (found.path === backupPath) {
+      found.db.close();
+      continue;
+    }
+    try {
+      for (const r of found.db.prepare("SELECT key FROM _mf_objects WHERE key LIKE 'backups/%'").all()) {
+        keys.push(r.key);
+      }
+    } finally {
+      found.db.close();
+    }
+  }
+  return keys;
+}
+
 function readR2Object(key) {
-  const found = findR2BucketDb();
+  const found = findBackupBucketDb();
   if (!found) return null;
   try {
     const row = found.db.prepare('SELECT * FROM _mf_objects WHERE key = ?').get(key);
     if (!row) return null;
-    const blobPath = join(R2_BLOBS_DIR, row.blob_id);
+    const blobPath = join(BACKUP_BLOBS_DIR, row.blob_id);
     const body = existsSync(blobPath) ? readFileSync(blobPath, 'utf8') : null;
     return { row, body };
   } finally {
@@ -825,7 +874,6 @@ async function main() {
   const today = mytDate(Date.now());
   const oldDates = [];
   for (let i = 10; i >= 3; i--) oldDates.push(addDays(today, -i));
-  insertOldBackupObjects(oldDates);
 
   // 2) 启动 mock 与 dev
   tgServer = await startTgMock();
@@ -1875,10 +1923,7 @@ async function main() {
       backupObj && String(backupObj.row.http_metadata || '').includes('application/json'),
       backupObj?.row?.http_metadata,
     );
-    const keysAfter = listBackupKeys();
-    eq('备份保留 7 个对象', keysAfter.length, 7);
-    check('保留今日 + 最近 6 个旧对象', keysAfter.includes(backupKey) && keysAfter.includes(`backups/kl-album-${addDays(today, -3)}.json`) && keysAfter.includes(`backups/kl-album-${addDays(today, -8)}.json`), JSON.stringify(keysAfter));
-    check('删除最旧 2 个对象', !keysAfter.includes(`backups/kl-album-${addDays(today, -9)}.json`) && !keysAfter.includes(`backups/kl-album-${addDays(today, -10)}.json`), JSON.stringify(keysAfter));
+    check('媒体 bucket 无 backups 对象', listMediaBackupKeys().length === 0, JSON.stringify(listMediaBackupKeys()));
 
     let backupJson = null;
     try {
@@ -1910,7 +1955,8 @@ async function main() {
       backupAudit?.detail?.slice(0, 300),
     );
 
-    // 二次触发：去重不重复发
+    // 二次触发：去重不重复发 + 备份保留 7 天
+    insertOldBackupObjects(oldDates);
     const reminderCountBefore = tgMessages((b) => String(b.text).includes('⏰ 到期提醒')).length;
     const suspendCountBefore = tgMessages(
       (b) => String(b.text).includes('⛔ 已自动停用') || String(b.text).includes('⛔ 相册已暂停'),
@@ -1929,7 +1975,11 @@ async function main() {
       0,
     );
     eq('二次触发不新增 reminder.sent 审计', dbGet("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'reminder.sent'").c, auditReminderBefore);
-    eq('二次触发后备份仍保留 7 个对象', listBackupKeys().length, 7);
+    const keysAfter = listBackupKeys();
+    eq('二次触发后备份仍保留 7 个对象', keysAfter.length, 7);
+    check('保留今日 + 最近 6 个旧对象', keysAfter.includes(backupKey) && keysAfter.includes(`backups/kl-album-${addDays(today, -3)}.json`) && keysAfter.includes(`backups/kl-album-${addDays(today, -8)}.json`), JSON.stringify(keysAfter));
+    check('删除最旧 2 个对象', !keysAfter.includes(`backups/kl-album-${addDays(today, -9)}.json`) && !keysAfter.includes(`backups/kl-album-${addDays(today, -10)}.json`), JSON.stringify(keysAfter));
+    check('保留后媒体 bucket 仍无 backups 对象', listMediaBackupKeys().length === 0, JSON.stringify(listMediaBackupKeys()));
     check('首次触发确实发送过提醒/停用', reminderCountBefore >= 6 && suspendCountBefore >= 2, `${reminderCountBefore}/${suspendCountBefore}`);
     const secondSetWebhook = tgMock.requests.find((r) => r.method === 'setWebhook');
     check(

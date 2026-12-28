@@ -1495,11 +1495,11 @@ Telegram Bot API webhook 入口，无需登录。
 - 通知平台绑定 + 该租户绑定：`⛔ 已自动停用：{name}（{slug}），到期日 {YYYY-MM-DD}，宽限期已过`。
 - 宽限期内（到期后 ≤ 3 天）不提醒也不停用；公开接口仍可访问，后台只读（见「租户状态」）。
 
-### 每日备份到 R2
+### 每日备份到私有 R2 bucket
 
 - 导出全部表：`tenants`、`users`（**不含 `password_hash`**）、`zones`、`staff`、`media`、`shop_settings`、`channels`、`plans`、`invoices`、`leads`、`audit_logs`、`telegram_chats`、`telegram_bindings`；每表按 `LIMIT 500 OFFSET` 分批读取。
-- 写入 R2：`backups/kl-album-YYYY-MM-DD.json`（MYT 日期），`Content-Type: application/json`；内容 `{ generated_at, date, tables, counts }`。
-- 保留最近 7 天：列出 `backups/` 下匹配 `kl-album-YYYY-MM-DD.json` 的对象，按日期倒序保留 7 个（含今日），删除更早的。
+- 写入独立私有 R2 bucket `kl-album-backup`（绑定 `BACKUP_BUCKET`，无自定义域、r2.dev 关闭）：`backups/kl-album-YYYY-MM-DD.json`（MYT 日期），`Content-Type: application/json`，`Cache-Control: private, no-store`；内容 `{ generated_at, date, tables, counts }`（配置 `BACKUP_ENCRYPTION_KEY` 时为 AES-256-GCM 密文 envelope `{ v, alg, iv, data }`）。媒体 bucket `kl-album-media`（`pimg.welotg.com`）不再写入备份。
+- 保留最近 7 天：列出备份 bucket `backups/` 下匹配 `kl-album-YYYY-MM-DD.json` 的对象，按日期倒序保留 7 个（含今日），删除更早的。
 - 审计：`system.backup`（`tenant_id = NULL`、`target = "backup:<key>"`、`detail = { key, size, counts, deleted }`）。
 
 ---
@@ -1603,7 +1603,7 @@ Telegram Bot API webhook 入口，无需登录。
 - **`void` 审计**：`detail = { invoice_id }`；`tenant_id` 取发票所属租户。
 - **Cron 日期口径**：到期日、`daysLeft`、备份文件名均按 MYT（UTC+8）日历日；自动停用按精确时间 `到期时间 + 3 天 < now`（与 `isTenantSuspended` 一致）。
 - **Cron 提醒去重**：KV key `remind:{tenantId}:{YYYY-MM-DD}:{days}`，TTL 30 天；提醒同时发平台绑定与租户绑定，审计 `detail` 记录 `sent_platform` / `sent_tenant`。
-- **Cron 备份**：`users` 导出列不含 `password_hash`；额外包含 `telegram_bindings`；保留策略为按日期倒序保留最近 7 个 `backups/kl-album-YYYY-MM-DD.json`（含今日），删除更早的；`system.backup` 审计 `detail` 含 `key` / `size` / `counts` / `deleted`。
+- **Cron 备份**：写入独立私有 bucket `kl-album-backup`（`BACKUP_BUCKET`），媒体 bucket `kl-album-media` 不再存放备份；`users` 导出列不含 `password_hash`；额外包含 `telegram_bindings`；保留策略为按日期倒序保留最近 7 个 `backups/kl-album-YYYY-MM-DD.json`（含今日），删除更早的；`system.backup` 审计 `detail` 含 `key` / `size` / `counts` / `deleted`。
 - **`wrangler.toml`**：`run_worker_first` 增加 `"/__scheduled"`，使 `wrangler dev --test-scheduled` 的 `/__scheduled` 中间件能拦截到请求（生产环境该路径仍回退到 SPA shell，无副作用）。
 - **`POST /api/leads`**：限流在参数校验之前计数（与 `/api/signup` 一致）；可选字段空字符串按未提供处理；`email` 提供时校验格式。
 - **自定义域名**：`POST /api/admin/tenants/:id/domain` 成功响应为 `{ ok: true, tenant, custom_domain, custom_hostname_id, custom_hostname_status }`（保留 `tenant` 兼容 M2 前端）；失败降级响应严格为 `{ ok: false, manual_required: true, error, guidance }`。同域名且已有 `custom_hostname_id` 时改为 GET 刷新，不重复创建；更换域名时尽力删除旧 custom hostname（失败忽略）。`GET domain/status` 刷新成功会回写 `tenants.custom_hostname_status`；失败返回已存状态。`DELETE domain` 返回 `{ ok: true, tenant }`。
