@@ -93,7 +93,10 @@ export function StaffDrawer({
               {safeIndex + 1} / {count}
             </span>
           )}
-          <div class={`carousel-stage${current?.type === 'video' ? ' is-video' : ''}`}>
+          <div
+            class={`carousel-stage${current?.type === 'video' ? ' is-video' : ''}`}
+            onContextMenu={(event) => event.preventDefault()}
+          >
             {current && current.type === 'image' && (
               <img class="carousel-blur" src={current.url} alt="" aria-hidden="true" />
             )}
@@ -110,8 +113,11 @@ export function StaffDrawer({
                     class="carousel-media"
                     src={current.url}
                     controls
+                    controlsList="nodownload"
+                    draggable={false}
                     playsInline
                     preload="metadata"
+                    onContextMenu={(event) => event.preventDefault()}
                     onLoadedMetadata={(event) => {
                       const video = event.currentTarget;
                       if (video.videoWidth > 0 && video.videoHeight > 0) {
@@ -129,6 +135,7 @@ export function StaffDrawer({
                       class="carousel-media"
                       src={current.url}
                       alt={name}
+                      draggable={false}
                       onLoad={(event) => {
                         const image = event.currentTarget;
                         if (image.naturalWidth > 0 && image.naturalHeight > 0) {
