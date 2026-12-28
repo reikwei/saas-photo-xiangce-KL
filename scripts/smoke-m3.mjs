@@ -782,6 +782,7 @@ async function triggerScheduled() {
 const T1 = `tn_m3_${RUN}_t1`;
 const T2 = `tn_m3_${RUN}_t2`;
 const T3 = `tn_m3_${RUN}_t3`;
+const T4 = `tn_m3_${RUN}_t4`;
 const R7 = `tn_m3_${RUN}_r7`;
 const R3 = `tn_m3_${RUN}_r3`;
 const R1 = `tn_m3_${RUN}_r1`;
@@ -790,6 +791,7 @@ const GRACE = `tn_m3_${RUN}_gr`;
 const slugT1 = `m3${RUN}t1`;
 const slugT2 = `m3${RUN}t2`;
 const slugT3 = `m3${RUN}t3`;
+const slugT4 = `m3${RUN}t4`;
 const slugR7 = `m3${RUN}r7`;
 const slugR3 = `m3${RUN}r3`;
 const slugR1 = `m3${RUN}r1`;
@@ -798,7 +800,9 @@ const slugGrace = `m3${RUN}gr`;
 const emailT1 = `m3-${RUN}-t1@smoke.kl`;
 const emailT2 = `m3-${RUN}-t2@smoke.kl`;
 const emailT3 = `m3-${RUN}-t3@smoke.kl`;
+const emailT4 = `m3-${RUN}-t4@smoke.kl`;
 const emailFrontdesk = `m3-${RUN}-fd@smoke.kl`;
+const emailFrontdesk4 = `m3-${RUN}-fd4@smoke.kl`;
 const PLATFORM_CHAT = '700001';
 
 async function main() {
@@ -835,6 +839,10 @@ async function main() {
   insertTenant({ id: T3, slug: slugT3, name: 'M3月末店', plan: 'pro', status: 'active', period_ends_at: '2027-01-31T23:59:59.000Z' });
   insertOwner(T3, emailT3, 'M3月末店长');
   insertShop(T3, 'M3月末店');
+  insertTenant({ id: T4, slug: slugT4, name: 'M3旗舰店', plan: 'premium', status: 'active', period_ends_at: future30 });
+  const ownerT4Id = insertOwner(T4, emailT4, 'M3旗舰店长');
+  insertFrontdesk(T4, emailFrontdesk4, 'M3旗舰前台');
+  insertShop(T4, 'M3旗舰店');
 
   const adminLogin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
   check('平台管理员登录 200', adminLogin.status === 200 && !!adminLogin.cookie, `status ${adminLogin.status}`);
@@ -1365,6 +1373,226 @@ async function main() {
     check('audit tenant.domain_remove', !!removeAudit && removeAudit.detail.includes('fail.example.com'));
     const resolveAfter = await req('GET', '/api/public/resolve?host=fail.example.com');
     eq('删除后 resolve 404', [resolveAfter.status, resolveAfter.json?.error], [404, 'not_found']);
+  }
+
+  // ================================================================ 商家自定义域名（旗舰版自助）
+  section('商家自定义域名（/api/app/domain，旗舰版自助）');
+  {
+    await fetch(`${CF_MOCK_BASE}/_mock/reset`, { method: 'POST' });
+    const APP_DOMAIN_GUIDANCE =
+      '域名已保存，平台将手动协助完成配置，请稍后点击「刷新状态」查看进度或联系客服';
+
+    const noAuth = await req('GET', '/api/app/domain');
+    eq('未登录 GET /api/app/domain 401', [noAuth.status, noAuth.json?.error], [401, 'unauthorized']);
+
+    // 非旗舰版（T1 = pro）
+    const proGet = await req('GET', '/api/app/domain', { cookie: ownerT1Cookie });
+    eq(
+      '非旗舰版 GET allowed=false',
+      [proGet.status, proGet.json?.allowed, proGet.json?.custom_domain, proGet.json?.custom_hostname_status, proGet.json?.cname_target],
+      [200, false, null, null, 'p.welotg.com'],
+    );
+    const proPost = await req('POST', '/api/app/domain', {
+      cookie: ownerT1Cookie,
+      body: { custom_domain: 'pro.example.com' },
+    });
+    eq('非旗舰版 POST 403 plan_not_allowed', [proPost.status, proPost.json?.error], [403, 'plan_not_allowed']);
+    const proDel = await req('DELETE', '/api/app/domain', { cookie: ownerT1Cookie });
+    eq('非旗舰版 DELETE 403 plan_not_allowed', [proDel.status, proDel.json?.error], [403, 'plan_not_allowed']);
+
+    // 旗舰版（T4 = premium）
+    const ownerT4Login = await login(emailT4, PASSWORD);
+    check('T4 owner 登录 200', ownerT4Login.status === 200 && !!ownerT4Login.cookie, `status ${ownerT4Login.status}`);
+    const ownerT4Cookie = ownerT4Login.cookie;
+    const fd4Login = await login(emailFrontdesk4, PASSWORD);
+    const fd4Cookie = fd4Login.cookie;
+
+    const fdGet = await req('GET', '/api/app/domain', { cookie: fd4Cookie });
+    eq(
+      '前台可读 GET allowed=true 未绑定',
+      [fdGet.status, fdGet.json?.allowed, fdGet.json?.custom_domain, fdGet.json?.custom_hostname_status, fdGet.json?.cname_target],
+      [200, true, null, null, 'p.welotg.com'],
+    );
+    const fdPost = await req('POST', '/api/app/domain', {
+      cookie: fd4Cookie,
+      body: { custom_domain: 'shop.example.com' },
+    });
+    eq('前台 POST 403 forbidden', [fdPost.status, fdPost.json?.error], [403, 'forbidden']);
+    const fdDel = await req('DELETE', '/api/app/domain', { cookie: fd4Cookie });
+    eq('前台 DELETE 403 forbidden', [fdDel.status, fdDel.json?.error], [403, 'forbidden']);
+
+    const bad1 = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'not a domain' },
+    });
+    eq('app 非法域名 400', [bad1.status, bad1.json?.error], [400, 'invalid_request']);
+    const bad2 = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'foo.welotg.com' },
+    });
+    eq('app *.welotg.com 子域 400', [bad2.status, bad2.json?.error], [400, 'invalid_request']);
+    const bad3 = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'welotg.com' },
+    });
+    eq('app 根域 welotg.com 400', [bad3.status, bad3.json?.error], [400, 'invalid_request']);
+    const bad4 = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: '*.example.com' },
+    });
+    eq('app 通配符域名 400', [bad4.status, bad4.json?.error], [400, 'invalid_request']);
+
+    const bind = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'Shop.Example.com' },
+    });
+    check('app POST 绑定成功 200', bind.status === 200 && bind.json?.ok === true, `status ${bind.status} ${bind.text.slice(0, 300)}`);
+    eq(
+      'app 绑定响应字段（小写 / hostname id / pending / cname_target）',
+      [bind.json?.custom_domain, bind.json?.custom_hostname_id, bind.json?.custom_hostname_status, bind.json?.cname_target],
+      ['shop.example.com', 'ch_m3_1', 'pending', 'p.welotg.com'],
+    );
+    const cfPost = cfMock.requests.find((r) => r.method === 'POST');
+    check(
+      'app mock CF 收到 POST custom_hostnames（Bearer / zone / ssl http+dv）',
+      cfPost &&
+        cfPost.authOk &&
+        cfPost.zoneId === 'd3817b2dfc1885116930e8e6a8680450' &&
+        cfPost.hostname === 'shop.example.com' &&
+        cfPost.ssl?.method === 'http' &&
+        cfPost.ssl?.type === 'dv',
+      JSON.stringify(cfPost),
+    );
+    const bindRow = dbGet('SELECT * FROM tenants WHERE id = ?', T4);
+    check(
+      'app 绑定写入 tenants',
+      bindRow.custom_domain === 'shop.example.com' &&
+        bindRow.custom_hostname_id === 'ch_m3_1' &&
+        bindRow.custom_hostname_status === 'pending',
+      JSON.stringify(bindRow),
+    );
+    const bindAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE tenant_id = ? AND action = 'tenant.domain' ORDER BY created_at DESC, id DESC LIMIT 1",
+      T4,
+    );
+    check(
+      'app 绑定写 audit tenant.domain（user_id 为商家 owner）',
+      bindAudit &&
+        bindAudit.user_id === ownerT4Id &&
+        bindAudit.detail.includes('shop.example.com') &&
+        bindAudit.detail.includes('ch_m3_1'),
+      JSON.stringify(bindAudit),
+    );
+
+    const dup = await req('POST', '/api/admin/tenants/' + T2 + '/domain', {
+      cookie: adminCookie,
+      body: { custom_domain: 'shop.example.com' },
+    });
+    eq('app 已绑定域名被其他租户占用 409', [dup.status, dup.json?.error], [409, 'domain_taken']);
+
+    const refresh = await req('GET', '/api/app/domain', { cookie: ownerT4Cookie });
+    eq(
+      'app GET 刷新为 active + ssl_status + verification',
+      [refresh.status, refresh.json?.custom_domain, refresh.json?.custom_hostname_status, refresh.json?.ssl_status, refresh.json?.verification?.type, refresh.json?.cname_target],
+      [200, 'shop.example.com', 'active', 'active', 'txt', 'p.welotg.com'],
+    );
+    eq('app 刷新回写 DB custom_hostname_status', dbGet('SELECT custom_hostname_status FROM tenants WHERE id = ?', T4)?.custom_hostname_status, 'active');
+
+    const postCountBefore = cfMock.requests.filter((r) => r.method === 'POST').length;
+    const same = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'shop.example.com' },
+    });
+    eq(
+      'app 同域名再次提交走刷新不重复创建',
+      [same.status, same.json?.ok, same.json?.custom_domain, same.json?.custom_hostname_id, same.json?.custom_hostname_status, cfMock.requests.filter((r) => r.method === 'POST').length],
+      [200, true, 'shop.example.com', 'ch_m3_1', 'active', postCountBefore],
+    );
+
+    const change = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'new.example.com' },
+    });
+    check('app 更换域名成功 200', change.status === 200 && change.json?.ok === true, `status ${change.status} ${change.text.slice(0, 300)}`);
+    eq(
+      'app 更换域名响应字段',
+      [change.json?.custom_domain, change.json?.custom_hostname_id, change.json?.custom_hostname_status, change.json?.cname_target],
+      ['new.example.com', 'ch_m3_2', 'pending', 'p.welotg.com'],
+    );
+    check(
+      'app 更换域名删除旧 custom hostname',
+      cfMock.requests.some((r) => r.method === 'DELETE' && r.id === 'ch_m3_1'),
+      JSON.stringify(cfMock.requests.filter((r) => r.method === 'DELETE')),
+    );
+
+    const failBind = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'fail.example.com' },
+    });
+    check(
+      'app CF 失败仍 200 降级 manual_required',
+      failBind.status === 200 && failBind.json?.ok === false && failBind.json?.manual_required === true,
+      failBind.text.slice(0, 300),
+    );
+    check('app 失败 error 含 mock 信息', String(failBind.json?.error).includes('mock custom hostname failure'), failBind.json?.error);
+    eq('app 失败 guidance 文案', failBind.json?.guidance, APP_DOMAIN_GUIDANCE);
+    eq(
+      'app 失败响应字段',
+      [failBind.json?.custom_domain, failBind.json?.custom_hostname_id, failBind.json?.custom_hostname_status, failBind.json?.cname_target],
+      ['fail.example.com', null, 'manual_required', 'p.welotg.com'],
+    );
+    const failRow = dbGet('SELECT * FROM tenants WHERE id = ?', T4);
+    check(
+      'app 失败仍保存 custom_domain + manual_required + 清空 hostname id',
+      failRow.custom_domain === 'fail.example.com' && failRow.custom_hostname_id === null && failRow.custom_hostname_status === 'manual_required',
+      JSON.stringify(failRow),
+    );
+    const failAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE tenant_id = ? AND action = 'tenant.domain' ORDER BY created_at DESC, id DESC LIMIT 1",
+      T4,
+    );
+    check('app 失败也写 audit tenant.domain', failAudit && failAudit.user_id === ownerT4Id && failAudit.detail.includes('manual_required'));
+
+    const failGet = await req('GET', '/api/app/domain', { cookie: ownerT4Cookie });
+    eq(
+      'app GET manual_required 返回已存状态 + guidance',
+      [failGet.status, failGet.json?.custom_domain, failGet.json?.custom_hostname_status, failGet.json?.guidance],
+      [200, 'fail.example.com', 'manual_required', APP_DOMAIN_GUIDANCE],
+    );
+
+    const remove = await req('DELETE', '/api/app/domain', { cookie: ownerT4Cookie });
+    eq(
+      'app DELETE 200 清空字段',
+      [remove.status, remove.json?.ok, remove.json?.custom_domain, remove.json?.custom_hostname_status],
+      [200, true, null, null],
+    );
+    const removeRow = dbGet('SELECT * FROM tenants WHERE id = ?', T4);
+    check(
+      'app DELETE 清空 tenants 字段',
+      removeRow.custom_domain === null && removeRow.custom_hostname_id === null && removeRow.custom_hostname_status === null,
+      JSON.stringify(removeRow),
+    );
+    const removeAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE tenant_id = ? AND action = 'tenant.domain_remove' ORDER BY created_at DESC, id DESC LIMIT 1",
+      T4,
+    );
+    check('app DELETE 写 audit tenant.domain_remove', removeAudit && removeAudit.user_id === ownerT4Id && removeAudit.detail.includes('fail.example.com'));
+
+    // 限流：每租户 10 次/小时（此前已成功 POST 4 次：bind / same / change / fail）
+    for (let i = 0; i < 6; i++) {
+      const okPost = await req('POST', '/api/app/domain', {
+        cookie: ownerT4Cookie,
+        body: { custom_domain: 'shop.example.com' },
+      });
+      if (okPost.status !== 200) {
+        check(`app 限流前第 ${i + 5} 次 POST 200`, false, `status ${okPost.status} ${okPost.text.slice(0, 200)}`);
+      }
+    }
+    const limited = await req('POST', '/api/app/domain', {
+      cookie: ownerT4Cookie,
+      body: { custom_domain: 'shop.example.com' },
+    });
+    eq('app 第 11 次 POST 429 rate_limited', [limited.status, limited.json?.error], [429, 'rate_limited']);
   }
 
   // ================================================================ Cron

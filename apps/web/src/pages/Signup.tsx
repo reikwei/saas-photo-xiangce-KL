@@ -456,8 +456,9 @@ export function SignupPage() {
           </div>
         </main>
 
-        <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-400">
-          © 2026 樱花相册 · Kuala Lumpur · Malaysia
+        <footer className="border-t border-zinc-200 bg-white px-4 py-6 text-center text-xs text-zinc-500">
+          <p>© 2026 樱花相册 Sakura Album.</p>
+          <p className="mt-1 text-[11px] text-zinc-400">让技师展示更简单，让门店经营更轻松。</p>
         </footer>
       </div>
     );
@@ -760,8 +761,9 @@ export function SignupPage() {
         </div>
       </main>
 
-      <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-400">
-        © 2026 樱花相册 · Kuala Lumpur · Malaysia
+      <footer className="border-t border-zinc-200 bg-white px-4 py-6 text-center text-xs text-zinc-500">
+        <p>© 2026 樱花相册 Sakura Album.</p>
+        <p className="mt-1 text-[11px] text-zinc-400">让技师展示更简单，让门店经营更轻松。</p>
       </footer>
     </div>
   );

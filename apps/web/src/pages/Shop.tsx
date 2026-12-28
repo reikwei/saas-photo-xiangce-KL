@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import type { AppShopResponse, ShopSettings, ShopTenant } from '../types';
 import { AlbumLinks } from '../components/AlbumLinks';
+import { CustomDomainCard } from '../components/CustomDomainCard';
 import {
   CardIcon,
   ChevronRightIcon,
@@ -245,6 +246,8 @@ export function ShopPage() {
           )}
         </div>
       </MobileCard>
+
+      <CustomDomainCard />
 
       <MobileCard>
         <div className="border-b border-zinc-100 px-4 py-3">

@@ -735,6 +735,51 @@ Body：`{ "password": "1234" }`
   - 失败（Telegram 返回 403 bot was blocked、400 chat not found、网络错误等）→ `fail_count + 1`、`last_error = description`；当 `fail_count >= 3` → `status = "unbound"`、`unbound_at = now`，之后不再向该绑定发送（`GET /api/app/telegram` 显示 `status: "unbound"`，前端显示「未绑定」）。
 - 未配置 `TELEGRAM_TZ_BOT_KEY` 时不计失败次数。
 
+### 3.7 商家自定义域名（旗舰版自助，M3）
+
+旗舰版（`plans.custom_domain = 1`）商家可在商家后台「店铺信息」自助绑定自己的域名；非旗舰版 `GET` 返回 `allowed: false`，写操作返回 `403 plan_not_allowed`。所有接口只操作当前登录租户（不接受 `tenant_id` 参数）；写操作仅 `owner`（`frontdesk` → `403 forbidden`）；租户停用/到期超宽限时写操作返回 `403 tenant_suspended`。绑定/移除写审计 `tenant.domain` / `tenant.domain_remove`（`user_id` 为操作的商家账号）。
+
+#### GET `/api/app/domain`
+
+- 返回当前租户的自定义域名配置；`allowed = plan.custom_domain === 1`。
+- 旗舰版且 `custom_hostname_id` 存在时，调用 Cloudflare API 刷新状态并回写 `tenants.custom_hostname_status`（失败返回已存状态，不报错）。
+- **200**：
+
+```json
+{
+  "allowed": true,
+  "custom_domain": "album.example.com",
+  "custom_hostname_status": "pending",
+  "ssl_status": "pending_validation",
+  "verification": { "type": "txt", "name": "_cf-custom-hostname.album.example.com", "value": "..." },
+  "cname_target": "p.welotg.com"
+}
+```
+
+- 未绑定：`custom_domain: null`、`custom_hostname_status: null`。
+- 非旗舰版：`{ "allowed": false, "custom_domain": null, "custom_hostname_status": null, "cname_target": "p.welotg.com" }`。
+- `custom_hostname_status = "manual_required"` 时附带 `guidance`（平台手动协助说明）。
+
+#### POST `/api/app/domain`（仅 owner）
+
+**请求**：`{ "custom_domain": "album.example.com" }`
+
+- 非旗舰版 → `403 { "error": "plan_not_allowed" }`。
+- 校验：小写、`DOMAIN_RE`（完整域名，含点，4–253 字符）、不能是 `welotg.com` 或其子域、不能是通配符 → 否则 `400 { "error": "invalid_request", "issues": [{ "path": "custom_domain", "message": "invalid_domain" }] }`。
+- 已被其他租户占用 → `409 { "error": "domain_taken" }`。
+- 限流：每租户 10 次/小时（KV `rl:domain:<tenantId>`）→ 超出 `429 { "error": "rate_limited" }`。
+- 调用 Cloudflare API `POST /zones/{CF_ZONE_ID}/custom_hostnames`（`ssl: { method: "http", type: "dv" }`）；同域名且已有 `custom_hostname_id` 时改为 GET 刷新；更换域名时尽力删除旧 custom hostname（失败忽略）。
+- **成功 200**：`{ "ok": true, "custom_domain": "album.example.com", "custom_hostname_id": "ch_...", "custom_hostname_status": "pending", "cname_target": "p.welotg.com" }`；保存 `custom_domain` / `custom_hostname_id` / `custom_hostname_status`，写审计 `tenant.domain`。
+- **CF 失败仍 200**：`{ "ok": false, "manual_required": true, "error": "...", "guidance": "域名已保存，平台将手动协助完成配置，请稍后点击「刷新状态」查看进度或联系客服", "custom_domain": "album.example.com", "custom_hostname_id": null, "custom_hostname_status": "manual_required", "cname_target": "p.welotg.com" }`；仍保存 `custom_domain`，`custom_hostname_id = NULL`，`custom_hostname_status = "manual_required"`，写审计 `tenant.domain`（`ok: false`）。
+- 商家侧 DNS：在域名服务商处添加 CNAME 记录 `<自定义域名>` → `p.welotg.com`（Fallback Origin），证书签发后状态 `pending` → `active`。
+
+#### DELETE `/api/app/domain`（仅 owner）
+
+- 非旗舰版 → `403 { "error": "plan_not_allowed" }`。
+- 若 `custom_hostname_id` 存在：调用 Cloudflare API 删除 custom hostname（失败忽略）。
+- 清空 `custom_domain` / `custom_hostname_id` / `custom_hostname_status`；写审计 `tenant.domain_remove`。
+- **200**：`{ "ok": true, "custom_domain": null, "custom_hostname_status": null }`。
+
 ---
 
 ## 4. 媒体读取
@@ -1469,6 +1514,7 @@ Telegram Bot API webhook 入口，无需登录。
 - **`wrangler.toml`**：`run_worker_first` 增加 `"/__scheduled"`，使 `wrangler dev --test-scheduled` 的 `/__scheduled` 中间件能拦截到请求（生产环境该路径仍回退到 SPA shell，无副作用）。
 - **`POST /api/leads`**：限流在参数校验之前计数（与 `/api/signup` 一致）；可选字段空字符串按未提供处理；`email` 提供时校验格式。
 - **自定义域名**：`POST /api/admin/tenants/:id/domain` 成功响应为 `{ ok: true, tenant, custom_domain, custom_hostname_id, custom_hostname_status }`（保留 `tenant` 兼容 M2 前端）；失败降级响应严格为 `{ ok: false, manual_required: true, error, guidance }`。同域名且已有 `custom_hostname_id` 时改为 GET 刷新，不重复创建；更换域名时尽力删除旧 custom hostname（失败忽略）。`GET domain/status` 刷新成功会回写 `tenants.custom_hostname_status`；失败返回已存状态。`DELETE domain` 返回 `{ ok: true, tenant }`。
+- **商家自定义域名（SAAS-31）**：新增 `GET/POST/DELETE /api/app/domain`（§3.7），与总控共用 `workers/api/src/lib/domain.ts` 的绑定/刷新/删除逻辑；`GET` 返回 `allowed`（非旗舰版不报错），`POST`/`DELETE` 非旗舰版 `403 plan_not_allowed`；`POST` 每租户限流 10 次/小时（KV `rl:domain:<tenantId>`，校验与查重通过后计数）；`cname_target` 取 `APP_BASE_URL` 主机名（默认 `p.welotg.com`）；商家侧 CF 失败 `guidance` 为面向商家的说明（总控仍保留原 Cloudflare 控制台说明）。
 - **`GET /api/public/resolve`**：仅按 `custom_domain` 匹配（不解析 `*.welotg.com` 子域名）；`host` 自动去端口/末尾点并转小写；不检查租户停用状态。
 - **`PATCH /api/auth/account`**：`current_password` 始终必填（即使只改名称）；错误密码返回 `400 wrong_password`（非 401）；校验错误统一 `400 invalid_request` + `issues`（`new_password` 的 `message` 为 `too_short` / `too_long` / `weak_password`）；审计 `detail.changes.password = { changed: true }`，不记录密码明文或哈希。
 - **Telegram 绑定**：`sendTelegramMessage` 返回 `{ ok, error_code?, description? }`；`notifyTelegram` 只发平台绑定（`tenant_id = ''`），`notifyTenant` 发租户绑定；发送失败计数与 3 次自动 `unbound` 仅针对通过绑定的通知发送（webhook 直接回复不计入绑定失败次数）；未配置 token 时不计失败次数。`GET /api/app/telegram` 的 `bot_username` 通过 `getMe` 获取并缓存 KV `tg:bot_username` 1 天（失败不缓存，返回 `null`）。

@@ -48,14 +48,16 @@ import {
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { writeAudit } from '../lib/audit';
+import { appBaseUrl, provisionTenantRoute } from '../lib/cf';
 import {
-  albumBaseDomain,
-  appBaseUrl,
-  createCustomHostname,
-  deleteCustomHostname,
-  getCustomHostname,
-  provisionTenantRoute,
-} from '../lib/cf';
+  ADMIN_DOMAIN_GUIDANCE,
+  DOMAIN_RE,
+  bindTenantDomain,
+  isDomainTaken,
+  isValidCustomDomain,
+  refreshTenantDomainStatus,
+  removeTenantDomain,
+} from '../lib/domain';
 import { loadPlan } from '../lib/plans';
 import { hashPassword } from '../lib/password';
 import {
@@ -88,7 +90,6 @@ export const adminRoutes = new Hono<AppEnv>();
 adminRoutes.use('*', authMiddleware, requireRole('platform'));
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/;
-const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
 function parsePage(raw: string | undefined): number {
   const n = Number.parseInt(raw ?? '1', 10);
@@ -537,88 +538,31 @@ adminRoutes.post('/tenants/:id/domain', async (c) => {
   const parsed = await parseJson(c, domainSchema);
   if (!parsed.ok) return parsed.response;
   const domain = parsed.data.custom_domain;
-  const baseDomain = albumBaseDomain(c.env).toLowerCase();
-  if (
-    !DOMAIN_RE.test(domain) ||
-    domain === baseDomain ||
-    domain.endsWith(`.${baseDomain}`) ||
-    domain.startsWith('*.')
-  ) {
+  if (!isValidCustomDomain(c.env, domain)) {
     return invalid(c, [{ path: 'custom_domain', message: 'invalid_domain' }]);
   }
-  const dup = await c.env.DB.prepare(
-    'SELECT id FROM tenants WHERE lower(custom_domain) = lower(?) AND id != ?',
-  )
-    .bind(domain, id)
-    .first<{ id: string }>();
-  if (dup) return c.json({ error: 'domain_taken' }, 409);
+  if (await isDomainTaken(c.env, domain, id)) return c.json({ error: 'domain_taken' }, 409);
 
-  let cfResult: { ok: boolean; id?: string; status?: string; error?: string };
-  if (existing.custom_hostname_id && existing.custom_domain === domain) {
-    const refreshed = await getCustomHostname(c.env, existing.custom_hostname_id);
-    cfResult = refreshed.ok
-      ? { ok: true, id: existing.custom_hostname_id, status: refreshed.status }
-      : { ok: false, error: refreshed.error };
-  } else {
-    if (existing.custom_hostname_id && existing.custom_domain && existing.custom_domain !== domain) {
-      await deleteCustomHostname(c.env, existing.custom_hostname_id);
-    }
-    cfResult = await createCustomHostname(c.env, domain);
-  }
-
-  if (cfResult.ok && cfResult.id) {
-    const hostnameStatus = cfResult.status || 'pending';
-    await c.env.DB.prepare(
-      'UPDATE tenants SET custom_domain = ?, custom_hostname_id = ?, custom_hostname_status = ? WHERE id = ?',
-    )
-      .bind(domain, cfResult.id, hostnameStatus, id)
-      .run();
-    await writeAudit(c.env, {
-      tenantId: id,
-      userId: admin.id,
-      action: 'tenant.domain',
-      target: `tenant:${id}`,
-      detail: {
-        custom_domain: { from: existing.custom_domain, to: domain },
-        custom_hostname_id: cfResult.id,
-        custom_hostname_status: hostnameStatus,
-        ok: true,
-      },
-    });
+  const result = await bindTenantDomain(c.env, existing, domain, {
+    userId: admin.id,
+    guidance: ADMIN_DOMAIN_GUIDANCE,
+  });
+  if (result.ok) {
     const tenant = await loadTenant(c.env, id);
     const body: AdminDomainBindResponse = {
       ok: true,
       tenant: tenant ?? undefined,
-      custom_domain: domain,
-      custom_hostname_id: cfResult.id,
-      custom_hostname_status: hostnameStatus,
+      custom_domain: result.custom_domain,
+      custom_hostname_id: result.custom_hostname_id ?? null,
+      custom_hostname_status: result.custom_hostname_status,
     };
     return c.json(body);
   }
-
-  const error = cfResult.error || 'cloudflare_api_failed';
-  await c.env.DB.prepare(
-    "UPDATE tenants SET custom_domain = ?, custom_hostname_id = NULL, custom_hostname_status = 'manual_required' WHERE id = ?",
-  )
-    .bind(domain, id)
-    .run();
-  await writeAudit(c.env, {
-    tenantId: id,
-    userId: admin.id,
-    action: 'tenant.domain',
-    target: `tenant:${id}`,
-    detail: {
-      custom_domain: { from: existing.custom_domain, to: domain },
-      custom_hostname_status: 'manual_required',
-      ok: false,
-      error,
-    },
-  });
   const body: AdminDomainBindResponse = {
     ok: false,
     manual_required: true,
-    error,
-    guidance: '需在 Cloudflare 控制台为 welotg.com 开通 Cloudflare for SaaS 并设置回退源，然后重试',
+    error: result.error,
+    guidance: result.guidance,
   };
   return c.json(body);
 });
@@ -628,28 +572,7 @@ adminRoutes.get('/tenants/:id/domain/status', async (c) => {
   const tenant = await loadTenant(c.env, id);
   if (!tenant) return c.json({ error: 'not_found' }, 404);
 
-  let status = tenant.custom_hostname_status;
-  let sslStatus: string | null | undefined;
-  let verification: unknown;
-  if (tenant.custom_hostname_id) {
-    const refreshed = await getCustomHostname(c.env, tenant.custom_hostname_id);
-    if (refreshed.ok) {
-      if (refreshed.status) status = refreshed.status;
-      sslStatus = refreshed.ssl_status ?? null;
-      verification = refreshed.verification ?? null;
-      if (status && status !== tenant.custom_hostname_status) {
-        await c.env.DB.prepare('UPDATE tenants SET custom_hostname_status = ? WHERE id = ?')
-          .bind(status, id)
-          .run();
-      }
-    }
-  }
-  const body: AdminDomainStatusResponse = {
-    custom_domain: tenant.custom_domain,
-    custom_hostname_status: status,
-    ...(sslStatus !== undefined ? { ssl_status: sslStatus } : {}),
-    ...(verification !== undefined && verification !== null ? { verification } : {}),
-  };
+  const body: AdminDomainStatusResponse = await refreshTenantDomainStatus(c.env, tenant);
   return c.json(body);
 });
 
@@ -659,24 +582,7 @@ adminRoutes.delete('/tenants/:id/domain', async (c) => {
   const existing = await loadTenant(c.env, id);
   if (!existing) return c.json({ error: 'not_found' }, 404);
 
-  if (existing.custom_hostname_id) {
-    await deleteCustomHostname(c.env, existing.custom_hostname_id);
-  }
-  await c.env.DB.prepare(
-    'UPDATE tenants SET custom_domain = NULL, custom_hostname_id = NULL, custom_hostname_status = NULL WHERE id = ?',
-  )
-    .bind(id)
-    .run();
-  await writeAudit(c.env, {
-    tenantId: id,
-    userId: admin.id,
-    action: 'tenant.domain_remove',
-    target: `tenant:${id}`,
-    detail: {
-      custom_domain: { from: existing.custom_domain, to: null },
-      custom_hostname_id: { from: existing.custom_hostname_id, to: null },
-    },
-  });
+  await removeTenantDomain(c.env, existing, admin.id);
   const tenant = await loadTenant(c.env, id);
   const body: AdminDomainRemoveResponse = { ok: true, tenant: tenant! };
   return c.json(body);

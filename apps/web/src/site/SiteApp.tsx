@@ -303,9 +303,11 @@ export function SiteApp() {
             </div>
           </div>
           <div className="border-t border-white/10">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-zinc-500 sm:px-6">
-              <span>{t.footer.rights}</span>
-              <span>Kuala Lumpur · Malaysia</span>
+            <div className="mx-auto flex max-w-6xl flex-col items-center gap-1 px-4 py-4 text-center text-xs text-zinc-500 sm:px-6">
+              <span data-testid="site-footer-rights">{t.footer.rights}</span>
+              <span data-testid="site-footer-tagline" className="text-[11px] text-zinc-600">
+                {t.footer.tagline2}
+              </span>
             </div>
           </div>
         </footer>

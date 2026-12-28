@@ -7,6 +7,7 @@ import {
   TELEGRAM_BIND_TTL_SECONDS,
   VIDEO_MIME_EXT,
   appTelegramBindSchema,
+  domainSchema,
   effectiveEndTime,
   effectiveStatus,
   parseDbTime,
@@ -21,6 +22,9 @@ import {
   zoneCreateSchema,
   zoneUpdateSchema,
   type AppBillingResponse,
+  type AppDomainBindResponse,
+  type AppDomainRemoveResponse,
+  type AppDomainResponse,
   type AppStaffItem,
   type AppStaffListResponse,
   type AppTeamUser,
@@ -43,6 +47,15 @@ import {
   type Zone,
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
+import {
+  APP_DOMAIN_GUIDANCE,
+  bindTenantDomain,
+  cnameTarget,
+  isDomainTaken,
+  isValidCustomDomain,
+  refreshTenantDomainStatus,
+  removeTenantDomain,
+} from '../lib/domain';
 import { mediaUrl } from '../lib/media';
 import { hashPassword } from '../lib/password';
 import { bumpSessionVersion, updateSessionVersion } from '../lib/session';
@@ -59,6 +72,7 @@ import {
 import { addMonthsClamped, addYearsClamped } from '../lib/time';
 import { parseJson } from '../lib/validate';
 import { authMiddleware } from '../middleware/auth';
+import { consumeRateLimit } from '../middleware/rateLimit';
 import { requireRole } from '../middleware/role';
 import { tenantMiddleware, tenantWriteGuard } from '../middleware/tenant';
 
@@ -564,6 +578,97 @@ appRoutes.patch('/shop', async (c) => {
 
   const shop = await loadShop(c, tenant);
   return c.json({ shop });
+});
+
+appRoutes.get('/domain', async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const cname = cnameTarget(c.env);
+  if (plan.custom_domain !== 1) {
+    const body: AppDomainResponse = {
+      allowed: false,
+      custom_domain: tenant.custom_domain,
+      custom_hostname_status: tenant.custom_hostname_status,
+      cname_target: cname,
+    };
+    return c.json(body);
+  }
+  const status = await refreshTenantDomainStatus(c.env, tenant);
+  const body: AppDomainResponse = {
+    allowed: true,
+    custom_domain: status.custom_domain,
+    custom_hostname_status: status.custom_hostname_status,
+    ...(status.ssl_status !== undefined ? { ssl_status: status.ssl_status } : {}),
+    ...(status.verification !== undefined ? { verification: status.verification } : {}),
+    cname_target: cname,
+    ...(status.custom_hostname_status === 'manual_required'
+      ? { guidance: APP_DOMAIN_GUIDANCE }
+      : {}),
+  };
+  return c.json(body);
+});
+
+appRoutes.post('/domain', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const user = c.get('user');
+  if (plan.custom_domain !== 1) return c.json({ error: 'plan_not_allowed' }, 403);
+
+  const parsed = await parseJson(c, domainSchema);
+  if (!parsed.ok) return parsed.response;
+  const domain = parsed.data.custom_domain;
+  if (!isValidCustomDomain(c.env, domain)) {
+    return c.json(
+      { error: 'invalid_request', issues: [{ path: 'custom_domain', message: 'invalid_domain' }] },
+      400,
+    );
+  }
+  if (await isDomainTaken(c.env, domain, tenant.id)) {
+    return c.json({ error: 'domain_taken' }, 409);
+  }
+
+  const rl = await consumeRateLimit(c.env.KV, `rl:domain:${tenant.id}`, 10, 3600);
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const result = await bindTenantDomain(c.env, tenant, domain, {
+    userId: user.id,
+    guidance: APP_DOMAIN_GUIDANCE,
+  });
+  const cname = cnameTarget(c.env);
+  const body: AppDomainBindResponse = result.ok
+    ? {
+        ok: true,
+        custom_domain: result.custom_domain,
+        custom_hostname_id: result.custom_hostname_id ?? null,
+        custom_hostname_status: result.custom_hostname_status,
+        cname_target: cname,
+      }
+    : {
+        ok: false,
+        manual_required: true,
+        error: result.error,
+        guidance: result.guidance,
+        custom_domain: result.custom_domain,
+        custom_hostname_id: null,
+        custom_hostname_status: result.custom_hostname_status,
+        cname_target: cname,
+      };
+  return c.json(body);
+});
+
+appRoutes.delete('/domain', requireRole('owner'), async (c) => {
+  const tenant = c.get('tenant')!;
+  const plan = c.get('plan')!;
+  const user = c.get('user');
+  if (plan.custom_domain !== 1) return c.json({ error: 'plan_not_allowed' }, 403);
+
+  await removeTenantDomain(c.env, tenant, user.id);
+  const body: AppDomainRemoveResponse = {
+    ok: true,
+    custom_domain: null,
+    custom_hostname_status: null,
+  };
+  return c.json(body);
 });
 
 appRoutes.get('/zones', async (c) => {

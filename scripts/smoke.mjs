@@ -617,6 +617,18 @@ async function main() {
   {
     const shop = await req('GET', '/api/app/shop', { cookie: ownerCookie });
     eq('GET shop', [shop.status, shop.json?.shop?.shop_name, shop.json?.tenant?.id], [200, '康乐养生馆', 'tn_demo']);
+    const domainNoAuth = await req('GET', '/api/app/domain');
+    eq('GET /api/app/domain 未登录 401', [domainNoAuth.status, domainNoAuth.json?.error], [401, 'unauthorized']);
+    const domainGet = await req('GET', '/api/app/domain', { cookie: ownerCookie });
+    eq(
+      'GET /api/app/domain 非旗舰版 allowed=false',
+      [domainGet.status, domainGet.json?.allowed, domainGet.json?.custom_domain, domainGet.json?.custom_hostname_status, domainGet.json?.cname_target],
+      [200, false, null, null, 'p.welotg.com'],
+    );
+    const domainPost = await req('POST', '/api/app/domain', { cookie: ownerCookie, body: { custom_domain: 'album.example.com' } });
+    eq('POST /api/app/domain 非旗舰版 403 plan_not_allowed', [domainPost.status, domainPost.json?.error], [403, 'plan_not_allowed']);
+    const domainDel = await req('DELETE', '/api/app/domain', { cookie: ownerCookie });
+    eq('DELETE /api/app/domain 非旗舰版 403 plan_not_allowed', [domainDel.status, domainDel.json?.error], [403, 'plan_not_allowed']);
     const patched = await req('PATCH', '/api/app/shop', {
       cookie: ownerCookie,
       body: { hours: '11:00 - 03:00', watermark: 1, theme: 'light', address: '测试地址 123' },

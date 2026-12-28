@@ -140,6 +140,7 @@ export interface SiteDict {
   };
   footer: {
     tagline: string;
+    tagline2: string;
     privacy: string;
     terms: string;
     contact: string;
@@ -504,10 +505,11 @@ const zh: SiteDict = {
   },
   footer: {
     tagline: '给吉隆坡养生按摩店用的今日在岗相册',
+    tagline2: '让技师展示更简单，让门店经营更轻松。',
     privacy: '隐私政策',
     terms: '服务条款',
     contact: '联系我们',
-    rights: '© 2026 樱花相册. 保留所有权利。',
+    rights: '© 2026 樱花相册 Sakura Album.',
   },
   notFound: {
     title: '页面不存在',
@@ -866,10 +868,11 @@ const en: SiteDict = {
   },
   footer: {
     tagline: "Today's Staff Album for KL wellness and massage shops",
+    tagline2: 'Making staff presentation simpler and making shop operations easier.',
     privacy: 'Privacy Policy',
     terms: 'Terms of Service',
     contact: 'Contact us',
-    rights: '© 2026 Sakura Album. All rights reserved.',
+    rights: '© 2026 Sakura Album.',
   },
   notFound: {
     title: 'Page not found',

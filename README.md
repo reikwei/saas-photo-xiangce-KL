@@ -156,7 +156,7 @@ npm run smoke:m3
 - **Telegram 绑定**：平台 `/start`、`bind-link` → `/start <token>` 绑定成功（回复文案 + 入库）、过期 token 回复、`/unbind`（有/无绑定）、手动绑定成功/失败（`telegram_send_failed`）、非法 chat_id、测试消息、**失败 3 次自动 `unbound` 且第 4 次不再调用 API**、成功发送重置 `fail_count`、`GET /api/app/telegram` 显示 `unbound`、举报同时通知平台与租户绑定、总控 Telegram 接口回归。
 - **官网线索**：`POST /api/leads` 创建 + 平台通知文案、缺省字段显示 `-`、校验失败、5 次/小时限流。
 - **总控发票**：`renew` 写入 `cycle`、列表筛选/分页字段、`mark-paid`（月付 `duitnow` / 年付空 body 默认 `bank_transfer`）延长租户 `period_ends_at` 并置 `active`、重复 `mark-paid` 409、`void`、非法 method、月末收敛（1/31 + 1 月 → 2/28）、审计。
-- **自定义域名**：mock CF 成功创建（Bearer / zone / ssl http+dv）、状态刷新为 active、`GET /api/public/resolve`、重复域名 409、非法/保留域名 400、CF 失败降级 `manual_required` + `guidance`、删除清空字段与审计。
+- **自定义域名**：mock CF 成功创建（Bearer / zone / ssl http+dv）、状态刷新为 active、`GET /api/public/resolve`、重复域名 409、非法/保留域名 400、CF 失败降级 `manual_required` + `guidance`、删除清空字段与审计；商家自助端点 `GET/POST/DELETE /api/app/domain`（非旗舰版 `allowed:false` + `403 plan_not_allowed`、前台 `403 forbidden`、旗舰版绑定成功 / 同域名刷新 / 更换域名 / CF 失败降级 / 刷新状态 / 移除、每租户 10 次/小时限流、审计 `user_id` 为商家 owner）。
 - **Cron**：构造 7/3/1 天到期、过期超宽限、宽限期内租户 → 触发 scheduled → 平台与租户绑定收到提醒/自动停用文案、KV 去重（二次触发不重复发）、租户置 `suspended`、审计 `reminder.sent` / `tenant.auto_suspend`；R2 今日备份对象（`application/json`）、8 个旧对象清理后保留 7 个、备份 JSON 含全部表且 `users` 无 `password_hash`、`system.backup` 审计。
 - **账号自助修改**：`PATCH /api/auth/account` 改名称、改邮箱（旧邮箱 401 / 新邮箱 200 / 重复 409）、改密码（旧密码 401 / 新密码 200 / 当前 session 仍有效）、错误/缺失 `current_password`、弱密码、platform 与 owner 均可用、审计不含密码。
 
@@ -217,7 +217,8 @@ npm run smoke:m3
 
 ### 自定义域名（Cloudflare for SaaS）
 
-- `POST /api/admin/tenants/:id/domain`：校验域名（小写、含点、非 `*.welotg.com`、非通配符、唯一）；调用 CF API `POST /zones/{CF_ZONE_ID}/custom_hostnames`（`ssl: { method: "http", type: "dv" }`）；成功保存 `custom_domain` / `custom_hostname_id` / `custom_hostname_status`；失败（token 无权限 / 未开通 SaaS / 网络错误）仍保存 `custom_domain`，`custom_hostname_status = 'manual_required'`，返回 200 `{ ok: false, manual_required: true, error, guidance }`；写审计 `tenant.domain`。
+- **商家后台自助（旗舰版，`plans.custom_domain = 1`）**：商家后台「店铺信息」→「自定义域名」卡片。非旗舰版显示锁定态「旗舰版可用」；旗舰版输入自己的域名（如 `album.yourshop.com`）点「绑定」即可自动创建 Cloudflare Custom Hostname，页面展示 CNAME 指引（`<自定义域名>` → `p.welotg.com`）与状态（`pending` 待解析 / `active` 已生效 / `manual_required` 需人工处理），支持「刷新状态」与「移除」。对应接口 `GET/POST/DELETE /api/app/domain`（详见 [docs/api.md](docs/api.md) §3.7）：`GET` 返回 `{ allowed, custom_domain, custom_hostname_status, ssl_status?, cname_target, guidance? }` 并在有 `custom_hostname_id` 时刷新 CF 状态；`POST` 仅 owner、非旗舰版 `403 plan_not_allowed`、校验域名（小写、含点、非 `*.welotg.com`、非通配符、唯一）、每租户限流 10 次/小时（KV `rl:domain:<tenantId>`）、CF 失败仍保存域名并返回 `{ ok: false, manual_required: true, error, guidance }`；`DELETE` 仅 owner，尽力删除 CF custom hostname 并清空字段。绑定/移除写审计 `tenant.domain` / `tenant.domain_remove`（`user_id` 为商家账号）。
+- `POST /api/admin/tenants/:id/domain`（总控）：校验域名（小写、含点、非 `*.welotg.com`、非通配符、唯一）；调用 CF API `POST /zones/{CF_ZONE_ID}/custom_hostnames`（`ssl: { method: "http", type: "dv" }`）；成功保存 `custom_domain` / `custom_hostname_id` / `custom_hostname_status`；失败（token 无权限 / 未开通 SaaS / 网络错误）仍保存 `custom_domain`，`custom_hostname_status = 'manual_required'`，返回 200 `{ ok: false, manual_required: true, error, guidance }`；写审计 `tenant.domain`。与商家端点共用 `workers/api/src/lib/domain.ts`。
 - `GET /api/admin/tenants/:id/domain/status`：有 `custom_hostname_id` 时调 CF API 刷新状态并返回 `{ custom_domain, custom_hostname_status, ssl_status?, verification? }`；失败返回已存状态。
 - `DELETE /api/admin/tenants/:id/domain`：尽力调 CF API 删除 custom hostname（失败忽略）→ 清空字段；写审计 `tenant.domain_remove`。
 - `GET /api/public/resolve?host=<hostname>`：按 `custom_domain` 查租户 → `{ slug }` 或 `404 { error: "not_found" }`（供相册前端在自定义域名下解析 slug；`*.welotg.com` 子域名不需要）。
@@ -227,8 +228,8 @@ npm run smoke:m3
 1. **开通 Cloudflare for SaaS**：账号 B → 域名 `welotg.com` → **SSL/TLS → Custom Hostnames**（或 Edge Certificates → Cloudflare for SaaS），按提示启用（前 100 个 custom hostname 免费；可能需要绑定付款方式）。
 2. **设置 Fallback Origin**：在 Custom Hostnames 页面把 Fallback Origin 设为指向本 Worker 的回退源主机名（例如 `p.welotg.com` 或专门的 `custom-origin.welotg.com`，需为已代理的 DNS 记录并路由到 `kl-album-api` Worker；推荐在 zone 里加一条已代理的 `custom-origin.welotg.com` 记录 + 精确 Worker 路由 `custom-origin.welotg.com/*` → `kl-album-api`，再把 Fallback Origin 设为 `custom-origin.welotg.com`）。**不要加 `*.welotg.com/*` 泛路由**。
 3. **API Token 权限**：`CF_API_TOKEN` 除现有的 Zone → Workers Routes → Edit 外，还需 `Zone → SSL and Certificates → Edit`（或 Custom Hostnames 编辑权限，范围 `welotg.com`），否则 `POST domain` 会降级为 `manual_required`。
-4. **商家侧 DNS**：商家在自己的域名商处为自定义域名添加 CNAME 指向 Fallback Origin（如 `custom-origin.welotg.com`），等待 Cloudflare 自动签发证书（状态从 `pending` → `active`）。
-5. **验证**：总控调用 `POST /api/admin/tenants/:id/domain` 绑定 → `GET .../domain/status` 查看 `custom_hostname_status` / `ssl_status`；相册前端在自定义域名下调用 `GET /api/public/resolve?host=<hostname>` 取 slug。若返回 `manual_required`，按 `guidance` 完成上述 1–3 步后重试。
+4. **商家侧 DNS**：商家在自己的域名商处为自定义域名添加 CNAME 指向 Fallback Origin `p.welotg.com`（商家后台卡片会显示 `<自定义域名> → p.welotg.com` 指引），等待 Cloudflare 自动签发证书（状态从 `pending` → `active`）。
+5. **验证**：商家后台「店铺信息 → 自定义域名」绑定（或总控 `POST /api/admin/tenants/:id/domain`）→ 点「刷新状态」（或 `GET .../domain/status`）查看 `custom_hostname_status` / `ssl_status`；相册前端在自定义域名下调用 `GET /api/public/resolve?host=<hostname>` 取 slug。若返回 `manual_required`，按 `guidance` 完成上述 1–3 步后重试。
 
 ### 商家 Telegram 绑定（M3 追加）
 

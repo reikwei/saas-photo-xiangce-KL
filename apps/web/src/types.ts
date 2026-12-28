@@ -397,6 +397,33 @@ export interface AdminDomainRemoveResponse {
   tenant: AdminTenant;
 }
 
+export interface AppDomainResponse {
+  allowed: boolean;
+  custom_domain: string | null;
+  custom_hostname_status: string | null;
+  ssl_status?: string | null;
+  verification?: unknown;
+  cname_target: string;
+  guidance?: string;
+}
+
+export interface AppDomainBindResponse {
+  ok: boolean;
+  manual_required?: boolean;
+  error?: string;
+  guidance?: string;
+  custom_domain?: string | null;
+  custom_hostname_id?: string | null;
+  custom_hostname_status?: string | null;
+  cname_target?: string;
+}
+
+export interface AppDomainRemoveResponse {
+  ok: true;
+  custom_domain: null;
+  custom_hostname_status: null;
+}
+
 export interface AppTelegramResponse {
   configured: boolean;
   bot_username: string | null;

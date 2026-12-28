@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { buildWaMessage, type Dict } from '../i18n';
 import type { Lang, PublicShop, PublicStaffItem } from '../types';
 import { getDisplayStatus, gradientFor, statusText } from '../status';
@@ -34,6 +34,7 @@ export function StaffDrawer({
   const [index, setIndex] = useState(0);
   const [ratio, setRatio] = useState<{ id: string; value: string } | null>(null);
   const [ended, setEnded] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [mutedHint, setMutedHint] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -57,8 +58,9 @@ export function StaffDrawer({
     setIndex(0);
   }, [item.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setEnded(false);
+    setBlocked(false);
     setMutedHint(false);
     if (mutedHintTimer.current != null) {
       window.clearTimeout(mutedHintTimer.current);
@@ -76,7 +78,9 @@ export function StaffDrawer({
         if (cancelled) return;
         if ((error as DOMException | undefined)?.name === 'AbortError') return;
         try {
+          video.defaultMuted = true;
           video.muted = true;
+          video.setAttribute('muted', '');
           await video.play();
           if (cancelled) return;
           setMutedHint(true);
@@ -84,8 +88,10 @@ export function StaffDrawer({
             setMutedHint(false);
             mutedHintTimer.current = null;
           }, 3500);
-        } catch {
-          // Autoplay blocked even when muted; native controls remain available.
+        } catch (fallbackError) {
+          if (cancelled) return;
+          if ((fallbackError as DOMException | undefined)?.name === 'AbortError') return;
+          setBlocked(true);
         }
       }
     };
@@ -105,6 +111,16 @@ export function StaffDrawer({
     setEnded(false);
     video.currentTime = 0;
     void video.play().catch(() => setEnded(true));
+  };
+
+  const playBlocked = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    setBlocked(false);
+    video.defaultMuted = false;
+    video.muted = false;
+    video.removeAttribute('muted');
+    void video.play().catch(() => setBlocked(true));
   };
 
   const go = (delta: number) => {
@@ -180,7 +196,10 @@ export function StaffDrawer({
                       playsInline
                       preload="metadata"
                       onContextMenu={(event) => event.preventDefault()}
-                      onPlay={() => setEnded(false)}
+                      onPlay={() => {
+                        setEnded(false);
+                        setBlocked(false);
+                      }}
                       onEnded={() => setEnded(true)}
                       onVolumeChange={(event) => {
                         if (!event.currentTarget.muted) setMutedHint(false);
@@ -199,10 +218,25 @@ export function StaffDrawer({
                       <button
                         type="button"
                         class="carousel-replay"
+                        data-testid="video-replay-btn"
                         aria-label={dict.replay}
                         onClick={(event) => {
                           event.stopPropagation();
                           replay();
+                        }}
+                      >
+                        <IconPlay size={28} />
+                      </button>
+                    )}
+                    {blocked && !ended && (
+                      <button
+                        type="button"
+                        class="carousel-replay"
+                        data-testid="video-play-btn"
+                        aria-label={dict.play}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          playBlocked();
                         }}
                       >
                         <IconPlay size={28} />
