@@ -161,9 +161,9 @@ export function LoginPage() {
                     aria-label={showPassword ? '隐藏密码' : '显示密码'}
                   >
                     {showPassword ? (
-                      <EyeOffIcon className="h-5 w-5" />
-                    ) : (
                       <EyeIcon className="h-5 w-5" />
+                    ) : (
+                      <EyeOffIcon className="h-5 w-5" />
                     )}
                   </button>
                 </div>

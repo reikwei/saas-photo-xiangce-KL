@@ -625,9 +625,9 @@ export function SignupPage() {
                     aria-label={showPassword ? '隐藏密码' : '显示密码'}
                   >
                     {showPassword ? (
-                      <EyeOffIcon className="h-4.5 w-4.5" />
-                    ) : (
                       <EyeIcon className="h-4.5 w-4.5" />
+                    ) : (
+                      <EyeOffIcon className="h-4.5 w-4.5" />
                     )}
                   </button>
                 </div>
