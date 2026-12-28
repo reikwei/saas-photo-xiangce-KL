@@ -318,8 +318,6 @@ export function StaffDrawer({
           <div class="drawer-title-row">
             <span class="code-pill">{item.code}</span>
             <h2 class="drawer-name">{name}</h2>
-          </div>
-          <div class="drawer-meta">
             {item.zone_name && <span class="meta-zone">{item.zone_name}</span>}
             <span class={`status-pill ${ds.status}`}>
               <i class="dot" />
@@ -338,7 +336,7 @@ export function StaffDrawer({
                   rel="noopener noreferrer"
                   onClick={onWhatsAppClick}
                 >
-                  <IconWhatsApp size={18} />
+                  <IconWhatsApp size={16} />
                   <span>{dict.bookWhatsApp}</span>
                 </a>
               )}
@@ -349,7 +347,7 @@ export function StaffDrawer({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <IconTelegram size={18} />
+                  <IconTelegram size={16} />
                   <span>{dict.bookTelegram}</span>
                 </a>
               )}
