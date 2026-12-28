@@ -238,7 +238,8 @@ export function BillingPage() {
               <p className="mt-1 text-sm leading-6 text-emerald-800">
                 已生成{CYCLE_LABEL[highlightedInvoice.cycle] ?? highlightedInvoice.cycle}账单{' '}
                 <span className="font-semibold">{formatMoney(highlightedInvoice.amount)}</span>
-                （账单编号 <span className="break-all font-mono text-xs">{highlightedInvoice.id}</span>）。
+                <br />
+                账单编号 <span className="break-all font-mono text-xs">{highlightedInvoice.id}</span>
               </p>
             </div>
             <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
@@ -248,11 +249,31 @@ export function BillingPage() {
           <div className="mt-3 grid gap-2">
             <div className="rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5">
               <p className="text-xs font-medium text-zinc-500">付款方式</p>
-              <p className="mt-0.5 text-sm font-semibold text-zinc-900">USDT</p>
+              <p className="mt-0.5 text-sm font-semibold text-zinc-900">
+                联系TG{' '}
+                <a
+                  href="https://t.me/welo001"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-sky-700 hover:underline"
+                >
+                  @welo001
+                </a>{' '}
+                支持 USDT 支付宝 微信
+              </p>
             </div>
           </div>
           <p className="mt-3 text-xs leading-5 text-emerald-900">
-            请按账单金额通过 USDT 付款，并联系平台确认收款；平台在总控标记已付后，会自动延长租户有效期。
+            樱花唯一客服{' '}
+            <a
+              href="https://t.me/welo001"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-sky-700 hover:underline"
+            >
+              @welo001
+            </a>{' '}
+            付款请TG联系。
           </p>
         </MobileCard>
       ) : null}
