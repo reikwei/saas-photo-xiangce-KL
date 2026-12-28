@@ -43,7 +43,7 @@ export interface SiteDict {
     yearlyNote: string;
     currencyNote: string;
     email: string;
-    whatsapp: string;
+    telegram: string;
   };
   home: {
     badge: string;
@@ -170,8 +170,8 @@ const zh: SiteDict = {
     trialNote: '14 天免费试用，全功能，无需信用卡',
     yearlyNote: '年付送 2 个月',
     currencyNote: '价格单位：USDT',
-    email: 'hello@welotg.com',
-    whatsapp: '+60 12-345 6789',
+    email: 'photoadmin@welotg.com',
+    telegram: '@welo001',
   },
   home: {
     badge: '吉隆坡养生按摩店专用',
@@ -214,7 +214,7 @@ const zh: SiteDict = {
     ctaTitle: '准备好 3 分钟上线你的技师相册了吗？',
     ctaDesc: '免费试用 14 天，无需信用卡。也可以留下联系方式，我们会在 1 个工作日内联系你。',
     formTitle: '预约演示 / 咨询开通',
-    formSubtitle: '留下店铺信息，我们会通过 WhatsApp 或电话联系你',
+    formSubtitle: '留下店铺信息，我们会通过 Telegram 或电话联系你',
     form: {
       shopName: '店名',
       shopNamePh: '例如：康乐养生馆',
@@ -228,7 +228,7 @@ const zh: SiteDict = {
       messagePh: '想了解价格、开通或演示…',
     },
     formSuccessTitle: '提交成功',
-    formSuccessBody: '我们已收到你的咨询，会尽快通过 WhatsApp 或电话联系你。',
+    formSuccessBody: '我们已收到你的咨询，会尽快通过 Telegram 或电话联系你。',
     formAgain: '再提交一条',
     formRateLimited: '提交过于频繁，请稍后再试',
     formInvalid: '请检查填写内容后重试',
@@ -369,7 +369,7 @@ const zh: SiteDict = {
       },
     ],
     stillTitle: '还有其他问题？',
-    stillDesc: '通过 WhatsApp 或邮箱联系我们，或直接免费试用 14 天。',
+    stillDesc: '通过 Telegram 或邮箱联系我们，或直接免费试用 14 天。',
   },
   privacy: {
     title: '隐私政策',
@@ -412,14 +412,14 @@ const zh: SiteDict = {
         heading: '你的权利',
         paragraphs: [
           '根据 PDPA 2010，你有权查阅、更正或要求删除你的个人资料，也可以撤回对资料使用的同意。',
-          '如需行使上述权利，请通过本页底部的邮箱或 WhatsApp 联系我们，我们会在合理期限内处理。',
+          '如需行使上述权利，请通过本页底部的邮箱或 Telegram 联系我们，我们会在合理期限内处理。',
         ],
       },
       {
         heading: '联系我们',
         paragraphs: [
-          '邮箱：hello@welotg.com',
-          'WhatsApp：+60 12-345 6789',
+          '邮箱：photoadmin@welotg.com',
+          'Telegram：@welo001',
         ],
       },
     ],
@@ -511,8 +511,8 @@ const en: SiteDict = {
     trialNote: '14-day free trial, all features, no credit card required',
     yearlyNote: 'Yearly plan includes 2 months free',
     currencyNote: 'Prices in USDT',
-    email: 'hello@welotg.com',
-    whatsapp: '+60 12-345 6789',
+    email: 'photoadmin@welotg.com',
+    telegram: '@welo001',
   },
   home: {
     badge: 'Built for KL wellness & massage shops',
@@ -556,7 +556,7 @@ const en: SiteDict = {
     ctaDesc:
       'Start a 14-day free trial with no credit card. Or leave your contact details and we will get back to you within 1 business day.',
     formTitle: 'Book a demo / enquire',
-    formSubtitle: 'Leave your shop details and we will contact you via WhatsApp or phone',
+    formSubtitle: 'Leave your shop details and we will contact you via Telegram or phone',
     form: {
       shopName: 'Shop name',
       shopNamePh: 'e.g. Kangle Wellness',
@@ -570,7 +570,7 @@ const en: SiteDict = {
       messagePh: 'Tell us what you would like to know…',
     },
     formSuccessTitle: 'Enquiry sent',
-    formSuccessBody: 'We have received your enquiry and will contact you via WhatsApp or phone soon.',
+    formSuccessBody: 'We have received your enquiry and will contact you via Telegram or phone soon.',
     formAgain: 'Send another',
     formRateLimited: 'Too many submissions. Please try again later.',
     formInvalid: 'Please check the form and try again.',
@@ -712,7 +712,7 @@ const en: SiteDict = {
       },
     ],
     stillTitle: 'Still have questions?',
-    stillDesc: 'Contact us via WhatsApp or email, or start a 14-day free trial.',
+    stillDesc: 'Contact us via Telegram or email, or start a 14-day free trial.',
   },
   privacy: {
     title: 'Privacy Policy',
@@ -755,12 +755,12 @@ const en: SiteDict = {
         heading: 'Your rights',
         paragraphs: [
           'Under PDPA 2010, you have the right to access, correct or request deletion of your personal data, and to withdraw consent to its use.',
-          'To exercise these rights, contact us via the email or WhatsApp below and we will respond within a reasonable period.',
+          'To exercise these rights, contact us via the email or Telegram below and we will respond within a reasonable period.',
         ],
       },
       {
         heading: 'Contact us',
-        paragraphs: ['Email: hello@welotg.com', 'WhatsApp: +60 12-345 6789'],
+        paragraphs: ['Email: photoadmin@welotg.com', 'Telegram: @welo001'],
       },
     ],
   },

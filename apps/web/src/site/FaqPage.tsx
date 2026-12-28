@@ -4,7 +4,7 @@ import {
   FaqList,
   SectionHeading,
   TrialLink,
-  WHATSAPP_URL,
+  TELEGRAM_URL,
 } from './shared';
 
 export function FaqPage() {
@@ -31,12 +31,12 @@ export function FaqPage() {
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <TrialLink />
               <a
-                href={WHATSAPP_URL}
+                href={TELEGRAM_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50"
               >
-                WhatsApp {t.common.whatsapp}
+                Telegram {t.common.telegram}
               </a>
               <a
                 href={`mailto:${CONTACT_EMAIL}`}

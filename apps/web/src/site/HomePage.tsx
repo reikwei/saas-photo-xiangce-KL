@@ -8,8 +8,9 @@ import {
   SectionHeading,
   SetupFeeBanner,
   TrialLink,
-  WHATSAPP_URL,
+  TELEGRAM_URL,
   CONTACT_EMAIL,
+  TelegramIcon,
 } from './shared';
 import { ContactForm } from './ContactForm';
 
@@ -268,17 +269,15 @@ export function HomePage() {
             />
             <div className="mt-6 space-y-3">
               <a
-                href={WHATSAPP_URL}
+                href={TELEGRAM_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50/60 px-4 py-3.5 transition hover:bg-red-50"
+                className="flex items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50/60 px-4 py-3.5 transition hover:bg-sky-50"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-sm font-bold text-white">
-                  WA
-                </span>
+                <TelegramIcon className="h-9 w-9 shrink-0" />
                 <div>
-                  <p className="text-xs text-red-700">WhatsApp</p>
-                  <p className="text-sm font-semibold text-red-950">{t.common.whatsapp}</p>
+                  <p className="text-xs text-sky-700">Telegram</p>
+                  <p className="text-sm font-semibold text-sky-950">{t.common.telegram}</p>
                 </div>
               </a>
               <a

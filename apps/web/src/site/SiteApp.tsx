@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { SITE_LANG_KEY, siteDicts, type SiteLang } from './content';
 import { SiteContext, useSite } from './context';
-import { CONTACT_EMAIL, LOGIN_URL, SIGNUP_URL, WHATSAPP_URL } from './shared';
+import { CONTACT_EMAIL, LOGIN_URL, SIGNUP_URL, TELEGRAM_URL } from './shared';
 import { HomePage } from './HomePage';
 import { PricingPage } from './PricingPage';
 import { CasesPage } from './CasesPage';
@@ -258,8 +258,8 @@ export function SiteApp() {
                   </a>
                 </li>
                 <li>
-                  <a href={WHATSAPP_URL} target="_blank" rel="noreferrer" className="hover:text-white">
-                    WhatsApp {t.common.whatsapp}
+                  <a href={TELEGRAM_URL} target="_blank" rel="noreferrer" className="hover:text-white">
+                    Telegram {t.common.telegram}
                   </a>
                 </li>
                 <li>

@@ -5,8 +5,43 @@ import type { SiteFaq } from './content';
 
 export const SIGNUP_URL = 'https://p.welotg.com/signup';
 export const LOGIN_URL = 'https://p.welotg.com/app/login';
-export const WHATSAPP_URL = 'https://wa.me/60123456789';
-export const CONTACT_EMAIL = 'hello@welotg.com';
+export const TELEGRAM_URL = 'https://t.me/welo001';
+export const CONTACT_EMAIL = 'photoadmin@welotg.com';
+
+export function TelegramIcon({ className = 'h-9 w-9' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 36 36" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="tg-icon-bg" x1="3" y1="2" x2="33" y2="34" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#3BB9FF" />
+          <stop offset="1" stopColor="#1F93D1" />
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="34" height="34" rx="10" fill="url(#tg-icon-bg)" />
+      <path
+        d="M5.3 24.4c1.9 2.1 4.9 3.2 8.1 2.9"
+        stroke="#fff"
+        strokeOpacity=".62"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeDasharray="1.4 2.3"
+      />
+      <path
+        d="M29.6 6.9C23.2 8.9 15.2 11.9 6.7 14.4c-.6.2-.6.9 0 1.1 3.2 1.1 6.5 2.3 9.7 3.6.3.1.4.3.5.6.9 3.1 2.2 6.3 3.6 9.5.3.6 1.1.5 1.3-.1 2.6-7.3 5.2-14.6 8-21.8.2-.5.1-.5-.2-.4Z"
+        fill="#fff"
+        stroke="#fff"
+        strokeWidth=".5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M29.4 7.2c-4.2 3.8-8.4 7.7-12.7 11.8"
+        stroke="#229ED9"
+        strokeWidth="1.15"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 export function TrialLink({
   className = '',
