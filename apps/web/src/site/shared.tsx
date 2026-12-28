@@ -231,6 +231,7 @@ export function FaqList({ items, defaultOpen = 0 }: { items: SiteFaq[]; defaultO
                 >
                   {item.link.text}
                 </a>
+                {item.aAfter ? <> {item.aAfter}</> : null}
               </>
             ) : null}
           </p>

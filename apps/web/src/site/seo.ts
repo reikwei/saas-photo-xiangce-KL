@@ -152,7 +152,9 @@ function faqNode(items: SiteFaq[]) {
       name: item.q,
       acceptedAnswer: {
         '@type': 'Answer',
-        text: item.link ? `${item.a} ${item.link.text} (${item.link.href})` : item.a,
+        text: item.link
+          ? `${item.a} ${item.link.text}${item.aAfter ? ` ${item.aAfter}` : ''} (${item.link.href})`
+          : item.a,
       },
     })),
   };
@@ -210,7 +212,7 @@ export function buildJsonLd(pathname: string): Record<string, unknown> | null {
   return { '@context': 'https://schema.org', '@graph': graph };
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -219,7 +221,7 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function buildHeadTags(pathname: string): string {
+export function buildHeadTags(pathname: string, options: { jsonLd?: boolean } = {}): string {
   const meta = getRouteMeta(pathname);
   const dict = siteDicts[meta.lang];
   const tags: string[] = [];
@@ -245,6 +247,8 @@ export function buildHeadTags(pathname: string): string {
   tags.push(`<meta property="og:description" content="${escapeHtml(meta.description)}" />`);
   if (!meta.noindex) tags.push(`<meta property="og:url" content="${escapeHtml(meta.canonical)}" />`);
   tags.push(`<meta property="og:image" content="${DEFAULT_OG_IMAGE}" />`);
+  tags.push(`<meta property="og:image:secure_url" content="${DEFAULT_OG_IMAGE}" />`);
+  tags.push(`<meta property="og:image:type" content="image/png" />`);
   tags.push(`<meta property="og:image:width" content="1200" />`);
   tags.push(`<meta property="og:image:height" content="630" />`);
   tags.push(`<meta property="og:image:alt" content="${escapeHtml(dict.brand)}" />`);
@@ -252,11 +256,13 @@ export function buildHeadTags(pathname: string): string {
   tags.push(`<meta name="twitter:title" content="${escapeHtml(meta.title)}" />`);
   tags.push(`<meta name="twitter:description" content="${escapeHtml(meta.description)}" />`);
   tags.push(`<meta name="twitter:image" content="${DEFAULT_OG_IMAGE}" />`);
-  const jsonLd = buildJsonLd(pathname);
-  if (jsonLd) {
-    tags.push(
-      `<script type="application/ld+json" id="site-jsonld">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`,
-    );
+  if (options.jsonLd !== false) {
+    const jsonLd = buildJsonLd(pathname);
+    if (jsonLd) {
+      tags.push(
+        `<script type="application/ld+json" id="site-jsonld">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`,
+      );
+    }
   }
   return tags.join('\n    ');
 }

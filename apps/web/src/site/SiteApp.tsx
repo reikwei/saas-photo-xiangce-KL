@@ -351,7 +351,7 @@ function SiteShell() {
           <div className="mx-auto flex max-w-6xl flex-col items-center gap-1.5 px-4 py-5 text-center text-xs text-zinc-500 sm:px-6">
             <span data-testid="site-footer-rights">{t.footer.rights}</span>
             <span data-testid="site-footer-tagline" className="text-[11px] text-zinc-600">
-              {t.footer.madeFor} · {t.footer.tagline2}
+              {t.footer.tagline2}
             </span>
           </div>
         </div>

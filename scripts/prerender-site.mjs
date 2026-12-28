@@ -92,12 +92,13 @@ if (!assetTags) {
   process.exit(1);
 }
 
-const { renderDocument } = await import(pathToFileURL(ssrEntry).href);
+const { renderDocument, renderOgDocument } = await import(pathToFileURL(ssrEntry).href);
 
 let count = 0;
 for (const route of routes) {
   const { html } = renderDocument(route.path, assetTags);
   writeFile(join(siteDist, route.out), html);
+  writeFile(join(siteDist, 'og', route.out), renderOgDocument(route.path));
   count += 1;
 }
 
@@ -108,4 +109,4 @@ writeFile(join(siteDist, 'en/404.html'), notFoundEn.html);
 writeFile(join(siteDist, 'robots.txt'), robots);
 writeFile(join(siteDist, 'sitemap.xml'), buildSitemap());
 
-console.log(`[prerender] 已生成 ${count} 个静态页面 + 404.html + en/404.html + robots.txt + sitemap.xml -> apps/web/dist/pages/`);
+console.log(`[prerender] 已生成 ${count} 个静态页面 + ${count} 个社交预览页 + 404.html + en/404.html + robots.txt + sitemap.xml -> apps/web/dist/pages/`);

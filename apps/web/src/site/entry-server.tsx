@@ -1,7 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { SiteApp } from './SiteApp';
-import { buildHeadTags, getRouteMeta } from './seo';
+import { buildHeadTags, escapeHtml, getRouteMeta } from './seo';
 
 export function render(url: string): string {
   return renderToString(
@@ -34,4 +34,24 @@ export function renderDocument(url: string, assetTags: string): { html: string; 
 </html>
 `;
   return { html, status: meta.status };
+}
+
+export function renderOgDocument(url: string): string {
+  const meta = getRouteMeta(url);
+  const head = buildHeadTags(url, { jsonLd: false });
+  const lang = meta.lang === 'zh' ? 'zh-CN' : 'en';
+  return `<!doctype html>
+<html lang="${lang}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    ${head}
+  </head>
+  <body>
+    <h1>${escapeHtml(meta.title)}</h1>
+    <p>${escapeHtml(meta.description)}</p>
+    <p><a href="${escapeHtml(meta.canonical)}">${escapeHtml(meta.canonical)}</a></p>
+  </body>
+</html>
+`;
 }

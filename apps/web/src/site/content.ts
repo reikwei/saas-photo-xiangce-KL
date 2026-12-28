@@ -15,6 +15,7 @@ export interface SiteFaq {
   q: string;
   a: string;
   link?: { text: string; href: string };
+  aAfter?: string;
 }
 
 export interface SiteFaqGroup {
@@ -199,7 +200,6 @@ export interface SiteDict {
     product: string;
     support: string;
     language: string;
-    madeFor: string;
   };
   notFound: {
     title: string;
@@ -236,13 +236,13 @@ const zh: SiteDict = {
     currencyNote: '价格单位：USDT',
     email: 'photoadmin@welotg.com',
     telegram: '@welo001',
-    supportHours: '客服时间 13:00–17:00（MYT）',
+    supportHours: '客服时间 13:00–17:00（北京时间）',
   },
   seo: {
     home: {
       title: '樱花相册 · 吉隆坡养生按摩店今日在岗相册 SaaS',
       description:
-        '专为吉隆坡养生馆、按摩店、足浴与 SPA 门店打造的今日在岗相册：3 分钟录入技师，客人免装 App 实时查看在岗状态，中英双语，WhatsApp 一键预约。14 天免费试用。',
+        '专为吉隆坡养生馆、按摩店、足浴与 SPA 门店打造的今日在岗相册：3 分钟录入技师，客人免装 App 实时查看在岗状态，中英双语，WhatsApp / Telegram 一键预约。14 天免费试用。',
       keywords:
         '吉隆坡养生相册,按摩店技师相册,今日在岗相册,足浴店相册,技师在岗状态,WhatsApp预约,吉隆坡SaaS,Kuala Lumpur massage staff album',
     },
@@ -285,7 +285,7 @@ const zh: SiteDict = {
     heroTitle: '3 分钟上线你的',
     heroTitleAccent: '今日在岗相册',
     heroDesc:
-      '樱花相册是给吉隆坡养生按摩门店用的在线技师相册：后台 3 分钟录完技师，客人打开链接就能看到谁空闲、谁上钟，中英双语，WhatsApp 一键预约。',
+      '樱花相册是给养生按摩门店用的在线技师相册：后台 3 分钟录完技师，客人打开链接就能看到谁空闲、谁上钟，中英双语，WhatsApp / Telegram 一键预约。',
     heroPoints: ['3 分钟上线', '实时在岗状态', '客人免装 App', '中英双语', '14 天免费试用'],
     heroStats: [
       { value: '3 分钟', label: '录入技师并上线' },
@@ -321,7 +321,7 @@ const zh: SiteDict = {
       },
       {
         title: '手机 H5 相册，免装 App',
-        desc: '客人不用下载任何应用，在 WhatsApp、Telegram、微信或手机浏览器里点开链接即可浏览。',
+        desc: '客人不用下载任何应用，在 Telegram、WhatsApp 或手机浏览器里点开链接即可浏览。',
       },
       {
         title: '3 分钟录完技师',
@@ -341,13 +341,13 @@ const zh: SiteDict = {
       },
     ],
     audienceTitle: '适合这些门店',
-    audienceDesc: '只要门店需要向客人展示今日在岗技师，樱花相册都能在 3 分钟内上线。',
-    audiences: ['养生馆', '按摩店', '足浴店', '汤泉 / 水疗', '酒店 SPA', '美容院', '采耳 / 理疗'],
-    compareTitle: '和微信群发照片相比，有什么不同？',
+    audienceDesc: '门店需要向客人展示今日在岗技师，樱花相册可 3 分钟内上线。',
+    audiences: ['养生馆', '按摩店', '足浴店', '汤泉 / 水疗', '酒店 SPA', '美容院'],
+    compareTitle: '和Telegram群发照片相比，有什么不同？',
     compareSubtitle: '把「今天谁在岗」变成客人自己就能查的在线相册',
     compare: {
       traditional: [
-        '每天在群里重复发照片，消息很快被刷走',
+        '每天在 Telegram 群里重复发照片，消息很快被刷走',
         '客人要反复问前台今天谁在岗',
         '状态靠口头更新，信息不同步',
         '照片和介绍散落，难以统一管理',
@@ -450,13 +450,13 @@ const zh: SiteDict = {
       { label: '门店数', values: ['1', '1', '3'] },
     ],
     setupTitle: '增值服务（可选）100 USDT',
-    setupItems: ['代录 10 名技师', 'Telegram 频道教程', 'Telegram 客服支持（13:00–17:00）'],
+    setupItems: ['代录 10 名技师', 'Telegram 频道教程', 'Telegram 客服支持（13:00–17:00 北京时间）'],
     setupNote: '可选增值服务，一次性开通服务费；14 天免费试用期间无需支付，也无需信用卡。',
     yearlyTitle: '年付送 2 个月',
     yearlyDesc: '年付相当于 10 个月价格，比月付省 2 个月；适合确定长期使用的门店。',
     paymentTitle: '付款方式',
     paymentDesc:
-      '支持 USDT、支付宝、微信付款。在后台生成账单后付款，联系平台确认，平台标记已付后自动延长有效期。',
+      '联系 Telegram @welo001 支持 USDT、支付宝、微信付款。在后台生成账单后付款，联系平台确认。',
     faqTitle: '价格常见问题',
     faqs: [
       {
@@ -469,12 +469,13 @@ const zh: SiteDict = {
       },
       {
         q: '增值服务（可选）包含什么？',
-        a: '增值服务（可选）100 USDT 为一次性开通服务费，含代录 10 名技师、Telegram 频道教程与 Telegram 客服支持（13:00–17:00）。',
+        a: '增值服务（可选）100 USDT 为一次性开通服务费，含代录 10 名技师、Telegram 频道教程与 Telegram 客服支持（13:00–17:00 北京时间）。',
       },
       {
         q: '怎么付款？',
-        a: '支持 USDT、支付宝、微信付款。联系 Telegram',
+        a: '联系Telegram',
         link: { text: '@welo001', href: 'https://t.me/welo001' },
+        aAfter: '支持 USDT、支付宝、微信付款。在后台生成账单后付款，联系平台确认。',
       },
     ],
   },
@@ -525,7 +526,7 @@ const zh: SiteDict = {
           },
           {
             q: '客人需要安装 App 吗？',
-            a: '不需要。相册是 H5 网页，在微信、WhatsApp、Telegram 或手机浏览器里点开链接即可查看，支持中英双语。',
+            a: '不需要。相册是 H5 网页，在Telegram、WhatsApp、或手机浏览器里点开链接即可查看，支持中英双语。',
           },
           {
             q: '技师状态怎么更新？',
@@ -533,11 +534,11 @@ const zh: SiteDict = {
           },
           {
             q: '樱花相册适合哪些门店？',
-            a: '适合养生馆、按摩店、足浴店、汤泉 / 水疗、酒店 SPA、美容院、采耳 / 理疗等需要向客人展示今日在岗技师的门店，尤其适合吉隆坡华人养生按摩店。',
+            a: '适合养生馆、按摩店、足浴店、汤泉 / 水疗、酒店 SPA、美容院等需要向客人展示今日在岗技师的门店，尤其适合吉隆坡华人养生按摩店。',
           },
           {
-            q: '和微信群发照片相比有什么优势？',
-            a: '微信群发照片容易被刷走，状态也无法实时更新。樱花相册用一个链接统一展示今日在岗技师、分区和实时状态，客人可以自己查看，前台不用反复回答。',
+            q: '和Telegram群发照片相比有什么优势？',
+            a: 'Telegram群发照片容易被刷走，状态也无法实时更新。樱花相册用一个链接统一展示今日在岗技师、分区和实时状态，客人可以自己查看，前台不用反复回答。',
           },
           {
             q: '能绑自己的域名吗？',
@@ -558,7 +559,9 @@ const zh: SiteDict = {
           },
           {
             q: '怎么付款？',
-            a: '支持 USDT、支付宝、微信付款。在后台生成账单后付款，联系平台确认，平台标记已付后自动延长有效期。',
+            a: '联系Telegram',
+            link: { text: '@welo001', href: 'https://t.me/welo001' },
+            aAfter: '支持 USDT、支付宝、微信付款。在后台生成账单后付款，联系平台确认。',
           },
           {
             q: '试用期结束后会自动扣费吗？',
@@ -690,7 +693,7 @@ const zh: SiteDict = {
     ],
   },
   footer: {
-    tagline: '给吉隆坡养生按摩店用的今日在岗相册',
+    tagline: '给养生按摩店用的今日在岗相册',
     tagline2: '让技师展示更简单，让门店经营更轻松。',
     privacy: '隐私政策',
     terms: '服务条款',
@@ -699,7 +702,6 @@ const zh: SiteDict = {
     product: '产品',
     support: '支持',
     language: '语言',
-    madeFor: '为吉隆坡养生按摩门店打造',
   },
   notFound: {
     title: '页面不存在',
@@ -732,13 +734,13 @@ const en: SiteDict = {
     currencyNote: 'Prices in USDT',
     email: 'photoadmin@welotg.com',
     telegram: '@welo001',
-    supportHours: 'Support hours 13:00–17:00 (MYT)',
+    supportHours: 'Support hours 13:00–17:00 (Beijing time, UTC+8)',
   },
   seo: {
     home: {
       title: "Sakura Album · Today's Staff Album for KL Wellness & Massage Shops",
       description:
-        "A today's-staff album SaaS for wellness, massage, foot spa and SPA shops in Kuala Lumpur. Add staff in 3 minutes, let customers see live availability without an app, bilingual Chinese/English, one-tap WhatsApp booking. 14-day free trial.",
+        "A today's-staff album SaaS for wellness, massage, foot spa and SPA shops in Kuala Lumpur. Add staff in 3 minutes, let customers see live availability without an app, bilingual Chinese/English, one-tap WhatsApp / Telegram booking. 14-day free trial.",
       keywords:
         "Kuala Lumpur massage staff album, wellness shop album, today's staff album, WhatsApp booking, KL spa SaaS, 吉隆坡养生相册",
     },
@@ -782,7 +784,7 @@ const en: SiteDict = {
     heroTitle: 'Launch your staff album in',
     heroTitleAccent: '3 minutes',
     heroDesc:
-      'Sakura Album is an online staff album for wellness and massage shops in Kuala Lumpur. Add your staff in 3 minutes, share one link, and let customers see who is free or busy in real time — bilingual, with one-tap WhatsApp booking.',
+      'Sakura Album is an online staff album for wellness and massage shops. Add your staff in 3 minutes, share one link, and let customers see who is free or busy in real time — bilingual, with one-tap WhatsApp / Telegram booking.',
     heroPoints: ['Live in 3 minutes', 'Real-time availability', 'No app for customers', 'Chinese & English', '14-day free trial'],
     heroStats: [
       { value: '3 min', label: 'to add staff and go live' },
@@ -818,7 +820,7 @@ const en: SiteDict = {
       },
       {
         title: 'Mobile H5 album, no app',
-        desc: 'Customers install nothing. Open the link in WhatsApp, Telegram, WeChat or any mobile browser and browse instantly.',
+        desc: 'Customers install nothing. Open the link in Telegram, WhatsApp or any mobile browser and browse instantly.',
       },
       {
         title: 'Set up in 3 minutes',
@@ -838,13 +840,13 @@ const en: SiteDict = {
       },
     ],
     audienceTitle: 'Made for these shops',
-    audienceDesc: 'If your shop needs to show customers who is on duty today, Sakura Album can go live in 3 minutes.',
-    audiences: ['Wellness centres', 'Massage shops', 'Foot spa', 'Hot spring / spa', 'Hotel SPA', 'Beauty salons', 'Ear cleaning / therapy'],
-    compareTitle: 'How is it different from sending photos in a group chat?',
+    audienceDesc: 'Shops that need to show customers who is on duty today can go live with Sakura Album in 3 minutes.',
+    audiences: ['Wellness centres', 'Massage shops', 'Foot spa', 'Hot spring / spa', 'Hotel SPA', 'Beauty salons'],
+    compareTitle: 'How is it different from sending photos in a Telegram group?',
     compareSubtitle: 'Turn "who is on duty today" into a link customers can check themselves',
     compare: {
       traditional: [
-        'Photos get re-posted in chat groups and quickly buried',
+        'Photos get re-posted in Telegram groups and quickly buried',
         'Customers keep asking the front desk who is available',
         'Status updates rely on word of mouth and get out of sync',
         'Photos and profiles are scattered and hard to manage',
@@ -947,13 +949,13 @@ const en: SiteDict = {
       { label: 'Shops', values: ['1', '1', '3'] },
     ],
     setupTitle: 'Optional add-on service 100 USDT',
-    setupItems: ['Data entry for 10 staff', 'Telegram channel tutorials', 'Telegram support (13:00–17:00)'],
+    setupItems: ['Data entry for 10 staff', 'Telegram channel tutorials', 'Telegram support (13:00–17:00 Beijing time)'],
     setupNote: 'Optional add-on, one-time onboarding service fee. Nothing to pay during the 14-day free trial, and no credit card required.',
     yearlyTitle: 'Yearly includes 2 months free',
     yearlyDesc: 'Yearly costs 10 months and saves 2 months compared with monthly billing. Ideal for shops planning long term.',
     paymentTitle: 'Payment methods',
     paymentDesc:
-      'We accept USDT, Alipay and WeChat Pay. Generate an invoice in the dashboard, pay, then contact us to confirm; once marked paid, your subscription is extended automatically.',
+      'Contact us on Telegram @welo001. We accept USDT, Alipay and WeChat Pay. Generate an invoice in the dashboard, pay, then contact us to confirm.',
     faqTitle: 'Pricing FAQ',
     faqs: [
       {
@@ -966,12 +968,13 @@ const en: SiteDict = {
       },
       {
         q: 'What does the optional add-on include?',
-        a: 'The optional 100 USDT add-on is a one-time onboarding service fee that includes data entry for 10 staff, Telegram channel tutorials and Telegram support (13:00–17:00).',
+        a: 'The optional 100 USDT add-on is a one-time onboarding service fee that includes data entry for 10 staff, Telegram channel tutorials and Telegram support (13:00–17:00 Beijing time).',
       },
       {
         q: 'How do I pay?',
-        a: 'We accept USDT, Alipay and WeChat Pay. Contact us on Telegram',
+        a: 'Contact us on Telegram',
         link: { text: '@welo001', href: 'https://t.me/welo001' },
+        aAfter: 'We accept USDT, Alipay and WeChat Pay. Generate an invoice in the dashboard, pay, then contact us to confirm.',
       },
     ],
   },
@@ -1022,7 +1025,7 @@ const en: SiteDict = {
           },
           {
             q: 'Do customers need to install an app?',
-            a: 'No. The album is an H5 web page. Customers can open the link in WeChat, WhatsApp, Telegram or any mobile browser, with Chinese and English support.',
+            a: 'No. The album is an H5 web page. Customers can open the link in Telegram, WhatsApp or any mobile browser, with Chinese and English support.',
           },
           {
             q: 'How do staff statuses update?',
@@ -1030,11 +1033,11 @@ const en: SiteDict = {
           },
           {
             q: 'Which shops is Sakura Album for?',
-            a: 'It is built for wellness centres, massage shops, foot spa, hot spring / spa, hotel SPA, beauty salons and ear cleaning / therapy shops that need to show customers who is on duty today — especially Chinese wellness and massage shops in Kuala Lumpur.',
+            a: 'It is built for wellness centres, massage shops, foot spa, hot spring / spa, hotel SPA and beauty salons that need to show customers who is on duty today — especially Chinese wellness and massage shops in Kuala Lumpur.',
           },
           {
-            q: 'How is it better than sending photos in a group chat?',
-            a: 'Photos in chat groups get buried and statuses cannot update in real time. Sakura Album uses one link to show on-duty staff, zones and live status, so customers can check for themselves and the front desk answers fewer questions.',
+            q: 'How is it better than sending photos in a Telegram group?',
+            a: 'Photos in Telegram groups get buried and statuses cannot update in real time. Sakura Album uses one link to show on-duty staff, zones and live status, so customers can check for themselves and the front desk answers fewer questions.',
           },
           {
             q: 'Can I use my own domain?',
@@ -1055,7 +1058,9 @@ const en: SiteDict = {
           },
           {
             q: 'How do I pay?',
-            a: 'We accept USDT, Alipay and WeChat Pay. Generate an invoice in the dashboard, pay, then contact us to confirm; once marked paid, your subscription is extended automatically.',
+            a: 'Contact us on Telegram',
+            link: { text: '@welo001', href: 'https://t.me/welo001' },
+            aAfter: 'We accept USDT, Alipay and WeChat Pay. Generate an invoice in the dashboard, pay, then contact us to confirm.',
           },
           {
             q: 'Will I be charged automatically after the trial?',
@@ -1187,7 +1192,7 @@ const en: SiteDict = {
     ],
   },
   footer: {
-    tagline: "Today's Staff Album for KL wellness and massage shops",
+    tagline: "Today's Staff Album for wellness and massage shops",
     tagline2: 'Making staff presentation simpler and making shop operations easier.',
     privacy: 'Privacy Policy',
     terms: 'Terms of Service',
@@ -1196,7 +1201,6 @@ const en: SiteDict = {
     product: 'Product',
     support: 'Support',
     language: 'Language',
-    madeFor: 'Built for wellness and massage shops in Kuala Lumpur',
   },
   notFound: {
     title: 'Page not found',

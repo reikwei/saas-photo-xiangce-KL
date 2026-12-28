@@ -57,6 +57,9 @@ const SITE_ROUTES = new Set([
   '/en/terms',
 ]);
 
+const SOCIAL_BOT_RE =
+  /TelegramBot|Twitterbot|facebookexternalhit|Facebot|WhatsApp|Discordbot|Slackbot|LinkedInBot|Pinterest|vkShare|SkypeUriPreview|redditbot|Embedly|Quora Link Preview|Showyoubot|outbrain|W3C_Validator/i;
+
 app.all('*', async (c) => {
   const host = new URL(c.req.url).hostname.toLowerCase();
   const path = c.req.path;
@@ -75,7 +78,15 @@ app.all('*', async (c) => {
     if (path.startsWith('/site/')) return c.json({ error: 'not_found' }, 404);
     const normalized = path.length > 1 ? path.replace(/\/+$/, '') : '/';
     if (SITE_ROUTES.has(normalized)) {
-      const file = normalized === '/' ? '/site/index.html' : `/site${normalized}/index.html`;
+      const isSocialBot = SOCIAL_BOT_RE.test(c.req.header('User-Agent') ?? '');
+      const file =
+        normalized === '/'
+          ? isSocialBot
+            ? '/site/og/index.html'
+            : '/site/index.html'
+          : isSocialBot
+            ? `/site/og${normalized}/index.html`
+            : `/site${normalized}/index.html`;
       const res = await c.env.ASSETS.fetch(new URL(file, c.req.url).toString());
       if (res.status === 200) return res;
     }
