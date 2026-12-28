@@ -166,8 +166,8 @@ const zh: SiteDict = {
     submitting: '提交中…',
   },
   common: {
-    setupFeeTitle: '开通费 100 USDT',
-    setupFeeDesc: '含代录 10 名技师、Telegram 频道教程、Telegram 客服支持（13:00-17:00）',
+    setupFeeTitle: '增值服务（可选） 100 USDT',
+    setupFeeDesc: '一次性开通服务费（含代录 10 名技师、教程、客服支持）',
     trialNote: '14 天免费试用，全功能，无需信用卡',
     yearlyNote: '年付送 2 个月',
     currencyNote: '价格单位：USDT',
@@ -296,9 +296,9 @@ const zh: SiteDict = {
       { label: '语言', values: ['英文', '中 / 英', '中 / 英 / 马来'] },
       { label: '门店数', values: ['1', '1', '3'] },
     ],
-    setupTitle: '开通费 100 USDT',
+    setupTitle: '增值服务（可选） 100 USDT',
     setupItems: ['代录 10 名技师', 'Telegram 频道教程', 'Telegram 客服支持（13:00-17:00）'],
-    setupNote: '开通费为一次性费用；14 天免费试用期间无需支付，也无需信用卡。',
+    setupNote: '可选增值服务，一次性开通服务费；14 天免费试用期间无需支付，也无需信用卡。',
     yearlyTitle: '年付送 2 个月',
     yearlyDesc: '年付相当于 10 个月价格，比月付省 2 个月；适合确定长期使用的门店。',
     paymentTitle: '付款方式',
@@ -315,8 +315,8 @@ const zh: SiteDict = {
         a: '年付送 2 个月（相当于 10 个月价格），比月付省 2 个月；功能完全一致。',
       },
       {
-        q: '开通费包含什么？',
-        a: '开通费 100 USDT 含代录 10 名技师、Telegram 频道教程与 Telegram 客服支持（13:00-17:00）。',
+        q: '增值服务（可选）包含什么？',
+        a: '增值服务（可选）100 USDT 为一次性开通服务费，含代录 10 名技师、Telegram 频道教程与 Telegram 客服支持（13:00-17:00）。',
       },
       {
         q: '怎么付款？',
@@ -346,7 +346,7 @@ const zh: SiteDict = {
     items: [
       {
         q: '3 分钟真的能上线吗？',
-        a: '注册后按引导录入技师、上传照片，系统会自动生成相册链接，最快 3 分钟即可分享给客人；开通费含代录 10 名技师，也可以帮你在 1 天内完成。',
+        a: '注册后按引导录入技师、上传照片，系统会自动生成相册链接，最快 3 分钟即可分享给客人；增值服务（可选）含代录 10 名技师，也可以帮你在 1 天内完成。',
       },
       {
         q: '客人需要安装 App 吗？',
@@ -446,7 +446,7 @@ const zh: SiteDict = {
         paragraphs: [
           '新店可免费试用 14 天（全功能，无需信用卡）。',
           '试用结束后按所选套餐订阅：基础版 20 USDT/月 或 200 USDT/年；专业版 50 USDT/月 或 500 USDT/年；旗舰版 99 USDT/月 或 990 USDT/年。',
-          '开通费 100 USDT（含代录 10 名技师、Telegram 频道教程、Telegram 客服支持 13:00-17:00）。年付送 2 个月。',
+          '增值服务（可选）100 USDT：一次性开通服务费（含代录 10 名技师、教程、客服支持）。年付送 2 个月。',
         ],
       },
       {
@@ -511,8 +511,8 @@ const en: SiteDict = {
     submitting: 'Sending…',
   },
   common: {
-    setupFeeTitle: 'Setup fee 100 USDT',
-    setupFeeDesc: 'Includes data entry for 10 staff, Telegram channel tutorials, Telegram support (13:00-17:00)',
+    setupFeeTitle: 'Optional add-on service 100 USDT',
+    setupFeeDesc: 'One-time onboarding service fee (includes data entry for 10 staff, tutorials and customer support)',
     trialNote: '14-day free trial, all features, no credit card required',
     yearlyNote: 'Yearly plan includes 2 months free',
     currencyNote: 'Prices in USDT',
@@ -642,9 +642,9 @@ const en: SiteDict = {
       { label: 'Languages', values: ['EN', 'ZH / EN', 'ZH / EN / MS'] },
       { label: 'Shops', values: ['1', '1', '3'] },
     ],
-    setupTitle: 'Setup fee 100 USDT',
+    setupTitle: 'Optional add-on service 100 USDT',
     setupItems: ['Data entry for 10 staff', 'Telegram channel tutorials', 'Telegram support (13:00-17:00)'],
-    setupNote: 'One-time setup fee. Nothing to pay during the 14-day free trial, and no credit card required.',
+    setupNote: 'Optional add-on, one-time onboarding service fee. Nothing to pay during the 14-day free trial, and no credit card required.',
     yearlyTitle: 'Yearly includes 2 months free',
     yearlyDesc: 'Yearly costs 10 months and saves 2 months compared with monthly billing. Ideal for shops planning long term.',
     paymentTitle: 'Payment methods',
@@ -661,8 +661,8 @@ const en: SiteDict = {
         a: 'Yearly includes 2 months free (10 months price), saving 2 months compared with monthly. Features are identical.',
       },
       {
-        q: 'What does the setup fee include?',
-        a: 'The 100 USDT setup fee includes data entry for 10 staff, Telegram channel tutorials and Telegram support (13:00-17:00).',
+        q: 'What does the optional add-on service include?',
+        a: 'The optional 100 USDT add-on is a one-time onboarding service fee that includes data entry for 10 staff, Telegram channel tutorials and Telegram support (13:00-17:00).',
       },
       {
         q: 'How do I pay?',
@@ -693,7 +693,7 @@ const en: SiteDict = {
     items: [
       {
         q: 'Can I really go live in 3 minutes?',
-        a: 'After signing up, follow the guide to add staff and upload photos. The system generates your album link automatically, so you can share it in as little as 3 minutes. The setup fee also includes data entry for 10 staff if you prefer us to help.',
+        a: 'After signing up, follow the guide to add staff and upload photos. The system generates your album link automatically, so you can share it in as little as 3 minutes. The optional add-on service also includes data entry for 10 staff if you prefer us to help.',
       },
       {
         q: 'Do customers need to install an app?',
@@ -790,7 +790,7 @@ const en: SiteDict = {
         paragraphs: [
           'New shops receive a 14-day free trial with all features and no credit card required.',
           'After the trial, subscriptions are billed per plan: Basic 20 USDT/month or 200 USDT/year; Pro 50 USDT/month or 500 USDT/year; Premium 99 USDT/month or 990 USDT/year.',
-          'Setup fee 100 USDT (includes data entry for 10 staff, Telegram channel tutorials and Telegram support 13:00-17:00). Yearly plans include 2 months free.',
+          'Optional add-on service 100 USDT: one-time onboarding service fee (includes data entry for 10 staff, tutorials and customer support). Yearly plans include 2 months free.',
         ],
       },
       {
