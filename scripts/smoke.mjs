@@ -491,6 +491,10 @@ async function main() {
     eq('track 200', [trk.status, trk.json?.ok], [200, true]);
     const trkBad = await req('POST', '/api/public/demo/track', { body: {} });
     eq('track 缺 event 400', [trkBad.status, trkBad.json?.error], [400, 'invalid_request']);
+    const trkBadEvent = await req('POST', '/api/public/demo/track', { body: { event: 'view<script>' } });
+    eq('track 非法 event 400', [trkBadEvent.status, trkBadEvent.json?.error], [400, 'invalid_request']);
+    const trkBadChan = await req('POST', '/api/public/demo/track', { body: { event: 'view', chan: 'S!' } });
+    eq('track 非法 chan 400', [trkBadChan.status, trkBadChan.json?.error], [400, 'invalid_request']);
   }
 
   // ---------------------------------------------------------------- 租户停用 / 到期
@@ -768,6 +772,12 @@ async function main() {
     eq('非法 whatsapp 400', [bad.status, bad.json?.error], [400, 'invalid_request']);
     const badZero = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { whatsapp: '0123456789' } });
     eq('0 开头 whatsapp 400', [badZero.status, badZero.json?.error], [400, 'invalid_request']);
+    const badMap = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { map_url: 'javascript:alert(1)' } });
+    eq('map_url javascript 400', [badMap.status, badMap.json?.error], [400, 'invalid_request']);
+    const okMap = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { map_url: 'https://maps.example.com/place' } });
+    eq('map_url https 200', [okMap.status, okMap.json?.shop?.map_url], [200, 'https://maps.example.com/place']);
+    const clearMap = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { map_url: null } });
+    eq('map_url 清空 200', [clearMap.status, clearMap.json?.shop?.map_url], [200, null]);
     const intlWa = await req('PATCH', '/api/app/shop', {
       cookie: ownerCookie,
       body: { whatsapp: '+86 138 0013 8000' },
@@ -953,6 +963,16 @@ async function main() {
 
     const badType = await uploadMedia('st_a01', new Blob(['hello'], { type: 'text/plain' }), 'a.txt', ownerCookie);
     eq('不支持类型 415', [badType.status, badType.json?.error], [415, 'unsupported_type']);
+    const fakePng = await uploadMedia('st_a01', new Blob(['<html>not a png</html>'], { type: 'image/png' }), 'fake.png', ownerCookie);
+    eq('伪造 PNG 魔数 415', [fakePng.status, fakePng.json?.error], [415, 'unsupported_type']);
+    const fakeMp4 = await uploadMedia('st_a01', new Blob(['not a video'], { type: 'video/mp4' }), 'fake.mp4', ownerCookie);
+    eq('伪造 MP4 魔数 415', [fakeMp4.status, fakeMp4.json?.error], [415, 'unsupported_type']);
+    const backupKey = await req('GET', '/media/backups/kl-album-2026-12-29.json');
+    eq('media 拒绝 backups 路径 404', [backupKey.status, backupKey.json?.error], [404, 'not_found']);
+    const badExt = await req('GET', '/media/t/tn_demo/s/st_a01/evil.txt');
+    eq('media 拒绝非媒体扩展名 404', [badExt.status, badExt.json?.error], [404, 'not_found']);
+    const badPrefix = await req('GET', '/media/other/tn_demo/s/st_a01/x.png');
+    eq('media 拒绝非 t/ 前缀 404', [badPrefix.status, badPrefix.json?.error], [404, 'not_found']);
     const mismatch = await uploadMedia('st_a01', pngBlob, 'test.png', ownerCookie, { type: 'video' });
     eq('type 与 MIME 不符 415', [mismatch.status, mismatch.json?.error], [415, 'unsupported_type']);
     const tooBig = await uploadMedia('st_a01', new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: 'image/png' }), 'big.png', ownerCookie);
@@ -1021,6 +1041,12 @@ async function main() {
     const noOrigin = await req('POST', '/api/app/zones', { cookie: ownerCookie, body: { name: `无Origin区${RUN_ID}` } });
     eq('无 Origin（curl）放行', noOrigin.status, 201);
     if (noOrigin.json?.zone?.id) await req('DELETE', `/api/app/zones/${noOrigin.json.zone.id}`, { cookie: ownerCookie });
+    const meNoStore = await req('GET', '/api/auth/me', { cookie: ownerCookie });
+    check('/api/auth/me Cache-Control no-store', /no-store/.test(meNoStore.headers.get('cache-control') ?? ''), meNoStore.headers.get('cache-control') ?? '');
+    const appNoStore = await req('GET', '/api/app/staff', { cookie: ownerCookie });
+    check('/api/app/* Cache-Control no-store', /no-store/.test(appNoStore.headers.get('cache-control') ?? ''), appNoStore.headers.get('cache-control') ?? '');
+    const statusPrivate = await getStatus();
+    check('status Cache-Control private', /private/.test(statusPrivate.headers.get('cache-control') ?? ''), statusPrivate.headers.get('cache-control') ?? '');
   }
 
   // ---------------------------------------------------------------- 停用租户后台只读

@@ -54,7 +54,6 @@ import { writeAudit } from '../lib/audit';
 import { appBaseUrl, provisionTenantRoute } from '../lib/cf';
 import {
   ADMIN_DOMAIN_GUIDANCE,
-  DOMAIN_RE,
   bindTenantDomain,
   isDomainTaken,
   isValidCustomDomain,
@@ -70,6 +69,7 @@ import {
   TGALL_ENABLED_KEY,
   TGALL_PASSWORD_KEY,
   TG_CHANNEL_ID_KEY,
+  ensureTelegramSubscribeCode,
   loadBasicAuthSettings,
   loadTgallSettings,
   savePlatformSetting,
@@ -347,8 +347,12 @@ adminRoutes.patch('/tenants/:id', async (c) => {
 
   if (input.custom_domain !== undefined) {
     if (input.custom_domain === null) {
-      updates.custom_domain = null;
-    } else if (!DOMAIN_RE.test(input.custom_domain)) {
+      if (existing.custom_domain !== null) {
+        updates.custom_domain = null;
+        updates.custom_hostname_id = null;
+        updates.custom_hostname_status = null;
+      }
+    } else if (!isValidCustomDomain(c.env, input.custom_domain)) {
       issues.push({ path: 'custom_domain', message: 'invalid_domain' });
     } else {
       const dup = await c.env.DB.prepare(
@@ -357,7 +361,11 @@ adminRoutes.patch('/tenants/:id', async (c) => {
         .bind(input.custom_domain, id)
         .first<{ id: string }>();
       if (dup) return c.json({ error: 'domain_taken' }, 409);
-      updates.custom_domain = input.custom_domain;
+      if (input.custom_domain !== existing.custom_domain) {
+        updates.custom_domain = input.custom_domain;
+        updates.custom_hostname_id = null;
+        updates.custom_hostname_status = null;
+      }
     }
   }
 
@@ -906,6 +914,12 @@ adminRoutes.get('/telegram', async (c) => {
   } catch (err) {
     console.error('[telegram] load chats failed:', err instanceof Error ? err.message : String(err));
   }
+  let subscribeCode = '';
+  try {
+    subscribeCode = await ensureTelegramSubscribeCode(c.env);
+  } catch (err) {
+    console.error('[telegram] subscribe code load failed:', err instanceof Error ? err.message : String(err));
+  }
   const body: AdminTelegramResponse = {
     configured,
     webhook,
@@ -914,6 +928,7 @@ adminRoutes.get('/telegram', async (c) => {
     page_size: pageSize,
     total,
     total_pages: totalPages,
+    subscribe_code: subscribeCode,
   };
   return c.json(body);
 });

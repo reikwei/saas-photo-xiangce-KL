@@ -1,16 +1,19 @@
 import type { MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../env';
 
+function sanitizeIp(raw: string | undefined): string {
+  if (!raw) return '';
+  const first = raw.split(',')[0]?.trim() ?? '';
+  return first.slice(0, 64).replace(/[^0-9a-fA-F:.]/g, '');
+}
+
 export function clientIp(c: {
   req: { header: (name: string) => string | undefined };
 }): string {
-  const cfIp = c.req.header('CF-Connecting-IP');
+  const cfIp = sanitizeIp(c.req.header('CF-Connecting-IP'));
   if (cfIp) return cfIp;
-  const forwarded = c.req.header('X-Forwarded-For');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
+  const forwarded = sanitizeIp(c.req.header('X-Forwarded-For'));
+  if (forwarded) return forwarded;
   return '127.0.0.1';
 }
 

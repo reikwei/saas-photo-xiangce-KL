@@ -29,6 +29,10 @@ const email2 = `owner2-${RUN}@smoke.kl`;
 const emailFail = `fail-${RUN}@smoke.kl`;
 const emailNoTok = `nt-${RUN}@smoke.kl`;
 const PASSWORD = 'Smoke@12345';
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 let passed = 0;
 const failures = [];
@@ -556,6 +560,7 @@ async function main() {
   // ---------------------------------------------------------------- 注册成功
   section('注册成功（指定 slug）');
   let signupCookie = null;
+  let signupCookie2 = null;
   let tenant1Id = null;
   let tenant2Id = null;
   let tenantFailId = null;
@@ -709,10 +714,70 @@ async function main() {
     eq('自动 slug route active', res.json?.route_status, 'active');
     tenant2Id = res.json?.tenant?.id;
     createdTenantIds.push(tenant2Id);
+    signupCookie2 = getCookie(res);
+    check('自动 slug Set-Cookie', !!signupCookie2);
     const t2 = dbGet('SELECT * FROM tenants WHERE id = ?', tenant2Id);
     check('DB 自动 slug 租户', t2 && t2.slug === autoSlug && t2.route_status === 'active' && t2.status === 'trial');
     const sh2 = dbGet('SELECT * FROM shop_settings WHERE tenant_id = ?', tenant2Id);
     eq('国际号码 whatsapp 归一化落库', sh2?.whatsapp, '8613800138000');
+  }
+
+  // ---------------------------------------------------------------- 跨租户 IDOR
+  section('跨租户 IDOR（租户 2 不能读写租户 1 资源）');
+  {
+    const z1 = dbGet('SELECT id FROM zones WHERE tenant_id = ?', tenant1Id);
+    const u1 = dbGet('SELECT id FROM users WHERE tenant_id = ?', tenant1Id);
+    const staffCreate = await req('POST', '/api/app/staff', {
+      cookie: signupCookie,
+      body: { code: 'IDOR1', name: '租户1技师', zone_id: z1.id },
+    });
+    check('租户1创建技师 201', staffCreate.status === 201, `status ${staffCreate.status} ${staffCreate.text.slice(0, 160)}`);
+    const staff1Id = staffCreate.json?.staff?.id;
+    const form = new FormData();
+    form.append('file', new Blob([PNG], { type: 'image/png' }), 'idor.png');
+    const up = await req('POST', `/api/app/staff/${staff1Id}/media`, { raw: form, cookie: signupCookie });
+    check('租户1上传媒体 201', up.status === 201, `status ${up.status} ${up.text.slice(0, 160)}`);
+    const media1Id = up.json?.media?.id;
+
+    const listStaff = await req('GET', '/api/app/staff', { cookie: signupCookie2 });
+    check('租户2 staff 列表不含租户1技师', listStaff.status === 200 && !(listStaff.json?.items ?? []).some((s) => s.id === staff1Id));
+    const listZones = await req('GET', '/api/app/zones', { cookie: signupCookie2 });
+    check('租户2 zones 列表不含租户1分区', listZones.status === 200 && !(listZones.json?.items ?? []).some((z) => z.id === z1.id));
+    const listTeam = await req('GET', '/api/app/team', { cookie: signupCookie2 });
+    check('租户2 team 列表不含租户1账号', listTeam.status === 200 && !(listTeam.json?.items ?? []).some((u) => u.id === u1.id));
+
+    const patchZone = await req('PATCH', `/api/app/zones/${z1.id}`, { cookie: signupCookie2, body: { name: 'hacked' } });
+    eq('租户2 PATCH 租户1分区 404', [patchZone.status, patchZone.json?.error], [404, 'not_found']);
+    const delZone = await req('DELETE', `/api/app/zones/${z1.id}`, { cookie: signupCookie2 });
+    eq('租户2 DELETE 租户1分区 404', [delZone.status, delZone.json?.error], [404, 'not_found']);
+    const patchStaff = await req('PATCH', `/api/app/staff/${staff1Id}`, { cookie: signupCookie2, body: { name: 'hacked' } });
+    eq('租户2 PATCH 租户1技师 404', [patchStaff.status, patchStaff.json?.error], [404, 'not_found']);
+    const statusStaff = await req('POST', `/api/app/staff/${staff1Id}/status`, { cookie: signupCookie2, body: { status: 'busy', minutes: 30 } });
+    eq('租户2 改租户1技师状态 404', [statusStaff.status, statusStaff.json?.error], [404, 'not_found']);
+    const delStaff = await req('DELETE', `/api/app/staff/${staff1Id}`, { cookie: signupCookie2 });
+    eq('租户2 DELETE 租户1技师 404', [delStaff.status, delStaff.json?.error], [404, 'not_found']);
+    const uploadOther = await req('POST', `/api/app/staff/${staff1Id}/media`, { raw: form, cookie: signupCookie2 });
+    eq('租户2 向租户1技师上传 404', [uploadOther.status, uploadOther.json?.error], [404, 'not_found']);
+    const coverOther = await req('POST', `/api/app/media/${media1Id}/cover`, { cookie: signupCookie2 });
+    eq('租户2 改租户1媒体封面 404', [coverOther.status, coverOther.json?.error], [404, 'not_found']);
+    const delMediaOther = await req('DELETE', `/api/app/media/${media1Id}`, { cookie: signupCookie2 });
+    eq('租户2 DELETE 租户1媒体 404', [delMediaOther.status, delMediaOther.json?.error], [404, 'not_found']);
+    const patchTeam = await req('PATCH', `/api/app/team/${u1.id}`, { cookie: signupCookie2, body: { name: 'hacked' } });
+    eq('租户2 PATCH 租户1账号 404', [patchTeam.status, patchTeam.json?.error], [404, 'not_found']);
+
+    const zoneAfter = dbGet('SELECT name FROM zones WHERE id = ?', z1.id);
+    const staffAfter = dbGet('SELECT name, status FROM staff WHERE id = ?', staff1Id);
+    const mediaAfter = dbGet('SELECT id FROM media WHERE id = ?', media1Id);
+    const userAfter = dbGet('SELECT name FROM users WHERE id = ?', u1.id);
+    check('租户1分区未被篡改', zoneAfter?.name === 'A区', JSON.stringify(zoneAfter));
+    check('租户1技师未被篡改', staffAfter?.name === '租户1技师' && staffAfter?.status === 'free', JSON.stringify(staffAfter));
+    check('租户1媒体仍存在', mediaAfter?.id === media1Id);
+    check('租户1账号未被篡改', userAfter?.name !== 'hacked', JSON.stringify(userAfter));
+
+    const cleanupMedia = await req('DELETE', `/api/app/media/${media1Id}`, { cookie: signupCookie });
+    eq('租户1清理媒体 200', [cleanupMedia.status, cleanupMedia.json?.ok], [200, true]);
+    const cleanupStaff = await req('DELETE', `/api/app/staff/${staff1Id}`, { cookie: signupCookie });
+    eq('租户1清理技师 200', [cleanupStaff.status, cleanupStaff.json?.ok], [200, true]);
   }
 
   // ---------------------------------------------------------------- 重复 409
@@ -962,6 +1027,8 @@ async function main() {
     eq('非法日期 400', [badDate.status, badDate.json?.error], [400, 'invalid_request']);
     const badDomain = await req('PATCH', `/api/admin/tenants/${tenant1Id}`, { cookie: adminCookie, body: { custom_domain: 'not a domain' } });
     eq('非法域名 400', [badDomain.status, badDomain.json?.error], [400, 'invalid_request']);
+    const badDomainPath = await req('PATCH', `/api/admin/tenants/${tenant1Id}`, { cookie: adminCookie, body: { custom_domain: 'evil.example.com/path' } });
+    eq('带路径域名 400', [badDomainPath.status, badDomainPath.json?.error], [400, 'invalid_request']);
 
     const clearDomain = await req('PATCH', `/api/admin/tenants/${tenant1Id}`, { cookie: adminCookie, body: { custom_domain: null } });
     eq('清空 custom_domain', [clearDomain.status, clearDomain.json?.tenant?.custom_domain], [200, null]);
@@ -994,6 +1061,15 @@ async function main() {
       body: { custom_domain: customDomain },
     });
     eq('重复域名 409', [dupDomain.status, dupDomain.json?.error], [409, 'domain_taken']);
+    const changeDomain = await req('PATCH', `/api/admin/tenants/${tenant1Id}`, {
+      cookie: adminCookie,
+      body: { custom_domain: `smoke2-${RUN}.example.com` },
+    });
+    eq(
+      'PATCH 改域名清空 hostname 绑定',
+      [changeDomain.status, changeDomain.json?.tenant?.custom_domain, changeDomain.json?.tenant?.custom_hostname_id, changeDomain.json?.tenant?.custom_hostname_status],
+      [200, `smoke2-${RUN}.example.com`, null, null],
+    );
   }
 
   // ---------------------------------------------------------------- suspend / resume
@@ -1461,6 +1537,16 @@ async function main() {
       headers: { Authorization: wrongUserAuth },
     });
     eq('错误用户名 Basic 凭据 401', wrongUser.status, 401);
+    check('Basic 401 Cache-Control no-store', /no-store/.test(wrongUser.headers.get('cache-control') ?? ''), wrongUser.headers.get('cache-control') ?? '');
+
+    for (let i = 0; i < 28; i++) {
+      await req('GET', '/api/admin/stats', { cookie: adminCookie, headers: { Authorization: wrongPassAuth } });
+    }
+    const lockedBasic = await req('GET', '/api/admin/stats', { cookie: adminCookie, headers: { Authorization: wrongPassAuth } });
+    eq('Basic 连续失败 30 次后 429', [lockedBasic.status, lockedBasic.json?.error], [429, 'rate_limited']);
+    check('Basic 429 Retry-After', lockedBasic.headers.get('retry-after') === '60', lockedBasic.headers.get('retry-after') ?? '');
+    check('Basic 429 Cache-Control no-store', /no-store/.test(lockedBasic.headers.get('cache-control') ?? ''), lockedBasic.headers.get('cache-control') ?? '');
+    clearKvRateLimits();
 
     const goodAuth = `Basic ${Buffer.from('gate.admin2:GatePass123').toString('base64')}`;
     const okApi = await req('GET', '/api/admin/stats', {

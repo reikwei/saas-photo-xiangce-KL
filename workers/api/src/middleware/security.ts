@@ -33,6 +33,12 @@ export const securityHeaders: MiddlewareHandler<AppEnv> = async (c, next) => {
   ) {
     headers.set('Strict-Transport-Security', 'max-age=31536000');
   }
+  if (
+    !headers.has('Cache-Control') &&
+    (c.req.path === '/api' || c.req.path.startsWith('/api/'))
+  ) {
+    headers.set('Cache-Control', 'no-store');
+  }
   const body = res.status === 204 || res.status === 304 ? null : res.body;
   c.res = new Response(body, { status: res.status, statusText: res.statusText, headers });
 };

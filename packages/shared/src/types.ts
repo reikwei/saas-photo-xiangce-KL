@@ -431,6 +431,7 @@ export interface AdminTelegramResponse {
   page_size: number;
   total: number;
   total_pages: number;
+  subscribe_code: string;
 }
 
 export interface AdminInvoiceListItem {

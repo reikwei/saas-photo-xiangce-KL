@@ -19,6 +19,7 @@ export interface Env {
   TELEGRAM_TZ_BOT_KEY?: string;
   TELEGRAM_API_BASE?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
+  BACKUP_ENCRYPTION_KEY?: string;
 }
 
 export interface AppVariables {

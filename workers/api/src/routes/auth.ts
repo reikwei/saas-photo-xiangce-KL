@@ -31,6 +31,11 @@ import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 
 export const authRoutes = new Hono<AppEnv>();
 
+const DUMMY_PASSWORD_HASH =
+  'pbkdf2$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+const ACCOUNT_UPDATE_RATE_LIMIT = 30;
+const ACCOUNT_UPDATE_RATE_WINDOW_SECONDS = 60;
+
 function toLoginTenant(tenant: Tenant) {
   return {
     id: tenant.id,
@@ -69,7 +74,10 @@ authRoutes.post('/login', async (c) => {
   const user = await c.env.DB.prepare('SELECT * FROM users WHERE lower(email) = lower(?)')
     .bind(email)
     .first<User>();
-  if (!user) return c.json({ error: 'invalid_credentials' }, 401);
+  if (!user) {
+    await verifyPassword(password, DUMMY_PASSWORD_HASH);
+    return c.json({ error: 'invalid_credentials' }, 401);
+  }
 
   const passwordOk = await verifyPassword(password, user.password_hash);
   if (!passwordOk) return c.json({ error: 'invalid_credentials' }, 401);
@@ -141,6 +149,13 @@ authRoutes.get('/me', authMiddleware, async (c) => {
 
 authRoutes.patch('/account', authMiddleware, async (c) => {
   const sessionUser = c.get('user');
+  const rl = await consumeRateLimit(
+    c.env.KV,
+    `rl:account:${sessionUser.id}`,
+    ACCOUNT_UPDATE_RATE_LIMIT,
+    ACCOUNT_UPDATE_RATE_WINDOW_SECONDS,
+  );
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const parsed = await parseJson(c, accountUpdateSchema);
   if (!parsed.ok) return parsed.response;
   const input = parsed.data;

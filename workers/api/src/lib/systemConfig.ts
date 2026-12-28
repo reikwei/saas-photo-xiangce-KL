@@ -7,6 +7,7 @@ export const BASIC_AUTH_ENABLED_KEY = 'basic_auth_enabled';
 export const TGALL_PASSWORD_KEY = 'tgall_password';
 export const TGALL_ENABLED_KEY = 'tgall_enabled';
 export const TG_CHANNEL_ID_KEY = 'tg_channel_id';
+export const TELEGRAM_SUBSCRIBE_CODE_KEY = 'telegram_subscribe_code';
 export const TGALL_DEFAULT_PASSWORD = '1234';
 
 export interface TgallSettings {
@@ -19,6 +20,7 @@ export interface BasicAuthSettings {
   username: string;
   passwordHash: string;
   enabled: boolean;
+  loadError?: boolean;
 }
 
 export interface BasicAuthStatus {
@@ -43,11 +45,12 @@ export async function loadBasicAuthSettings(env: Env): Promise<BasicAuthSettings
       enabled: map.get(BASIC_AUTH_ENABLED_KEY) === '1',
     };
   } catch {
-    return { username: '', passwordHash: '', enabled: false };
+    return { username: '', passwordHash: '', enabled: false, loadError: true };
   }
 }
 
 export function isBasicAuthEnforced(settings: BasicAuthSettings, env: Env, hostname: string): boolean {
+  if (settings.loadError) return isProductionEnv(env, hostname);
   if (!settings.username || !settings.passwordHash) return false;
   return settings.enabled || isProductionEnv(env, hostname);
 }
@@ -81,8 +84,30 @@ export async function loadTgallSettings(env: Env): Promise<TgallSettings> {
       channelId: (map.get(TG_CHANNEL_ID_KEY) ?? '').trim(),
     };
   } catch {
-    return { enabled: true, password: TGALL_DEFAULT_PASSWORD, channelId: '' };
+    return { enabled: false, password: TGALL_DEFAULT_PASSWORD, channelId: '' };
   }
+}
+
+export async function loadTelegramSubscribeCode(env: Env): Promise<string | null> {
+  try {
+    const row = await env.DB.prepare('SELECT value FROM platform_settings WHERE key = ?')
+      .bind(TELEGRAM_SUBSCRIBE_CODE_KEY)
+      .first<{ value: string }>();
+    const value = (row?.value ?? '').trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function ensureTelegramSubscribeCode(env: Env): Promise<string> {
+  const existing = await loadTelegramSubscribeCode(env);
+  if (existing) return existing;
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  let code = '';
+  for (let i = 0; i < bytes.length; i++) code += bytes[i].toString(16).padStart(2, '0');
+  await savePlatformSetting(env, TELEGRAM_SUBSCRIBE_CODE_KEY, code);
+  return code;
 }
 
 export async function savePlatformSetting(env: Env, key: string, value: string): Promise<void> {

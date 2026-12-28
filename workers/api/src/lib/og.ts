@@ -1,4 +1,5 @@
 import type { Context } from 'hono';
+import { isTenantSuspended } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { mediaUrl } from './media';
 
@@ -22,6 +23,9 @@ interface AlbumOgRow {
   shop_name: string | null;
   address: string | null;
   hours: string | null;
+  status: string;
+  trial_ends_at: string | null;
+  period_ends_at: string | null;
 }
 
 function escapeHtml(value: string): string {
@@ -70,7 +74,7 @@ async function loadAlbumOg(c: Context<AppEnv>, host: string, path: string): Prom
   try {
     const { slug, customHost } = resolveAlbumTarget(host, path);
     if (!slug && !customHost) return fallback;
-    const selectSql = `SELECT t.id AS tenant_id, t.name AS tenant_name, s.shop_name AS shop_name, s.address AS address, s.hours AS hours
+    const selectSql = `SELECT t.id AS tenant_id, t.name AS tenant_name, t.status AS status, t.trial_ends_at AS trial_ends_at, t.period_ends_at AS period_ends_at, s.shop_name AS shop_name, s.address AS address, s.hours AS hours
        FROM tenants t
        LEFT JOIN shop_settings s ON s.tenant_id = t.id`;
     const row = customHost
@@ -80,7 +84,7 @@ async function loadAlbumOg(c: Context<AppEnv>, host: string, path: string): Prom
       : await c.env.DB.prepare(`${selectSql} WHERE t.slug = ? LIMIT 1`)
           .bind(slug)
           .first<AlbumOgRow>();
-    if (!row) return fallback;
+    if (!row || isTenantSuspended(row)) return fallback;
 
     const shopName = (row.shop_name ?? row.tenant_name ?? '').trim();
     const title = shopName ? `${shopName} · 今日在岗相册` : DEFAULT_TITLE;

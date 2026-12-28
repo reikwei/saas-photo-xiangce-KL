@@ -1,14 +1,18 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
+import { isProductionEnv } from '../lib/env';
 import { runInBackground } from '../lib/http';
+import { loadTelegramSubscribeCode } from '../lib/systemConfig';
 import {
   WEBHOOK_SECRET_MARKER_KEY,
+  deleteBindToken,
   deleteBinding,
   deleteTenantBindingsForChat,
   readBindToken,
   registerTelegramWebhook,
   sendTelegramMessage,
   timingSafeEqual,
+  unsubscribePlatformBinding,
   upsertBinding,
 } from '../lib/telegram';
 
@@ -33,17 +37,26 @@ function startReply(chatId: string): string {
     '‼️ 到商家后台「设置 → Telegram 通知」手动填写 chat id 即可绑定。',
   ].join('\n');
 }
-const HELP_TEXT = '发送 /start 获取 chat id 并在商家后台绑定；/subscribe 订阅平台通知；/status 查看平台概况';
+const HELP_TEXT =
+  '发送 /start 获取 chat id 并在商家后台绑定；/subscribe <口令> 订阅平台通知（口令见总控后台）；/status 查看平台概况';
 const SUBSCRIBED_REPLY = '✅ 已订阅平台通知：新店铺注册、新线索会推送到这里。发送 /unsubscribe 可取消订阅。';
 const UNSUBSCRIBED_REPLY = '已取消平台通知订阅。';
 const NO_SUBSCRIPTION_REPLY = '当前没有订阅平台通知。';
+const SUBSCRIBE_UNAUTHORIZED_REPLY =
+  '订阅口令错误或未授权。请在总控后台「Telegram 通知」页查看订阅口令，发送 /subscribe <口令>。';
+const STATUS_UNAUTHORIZED_REPLY = '未授权：仅平台通知订阅 chat 可查看平台概况。';
 const BIND_EXPIRED_REPLY = '绑定链接已过期，请回到商家后台重新获取。';
 const UNBOUND_REPLY = '已解除相册通知绑定。';
 const NO_BINDING_REPLY = '当前没有绑定。';
 
 telegramRoutes.post('/webhook', async (c) => {
   const secret = (c.env.TELEGRAM_WEBHOOK_SECRET ?? '').trim();
-  if (secret) {
+  const hostname = new URL(c.req.url).hostname.toLowerCase();
+  if (!secret) {
+    if (isProductionEnv(c.env, hostname)) {
+      return c.json({ ok: false, error: 'webhook_secret_required' }, 500);
+    }
+  } else {
     const provided = c.req.header('X-Telegram-Bot-Api-Secret-Token') ?? '';
     if (!timingSafeEqual(provided, secret)) {
       let registered = false;
@@ -63,6 +76,7 @@ telegramRoutes.post('/webhook', async (c) => {
       } catch (err) {
         console.error('[telegram] webhook marker write failed:', err instanceof Error ? err.message : String(err));
       }
+      return c.json({ ok: true });
     }
   }
 
@@ -85,7 +99,14 @@ telegramRoutes.post('/webhook', async (c) => {
   const text = typeof message?.text === 'string' ? message.text : '';
   if (!chat || chat.id === undefined || chat.id === null || !text) return c.json({ ok: true });
 
-  const chatId = String(chat.id);
+  const chatIdRaw = chat.id;
+  const chatId =
+    typeof chatIdRaw === 'number'
+      ? String(chatIdRaw)
+      : typeof chatIdRaw === 'string' && /^-?\d+$/.test(chatIdRaw)
+        ? chatIdRaw
+        : '';
+  if (!chatId) return c.json({ ok: true });
   const chatType = typeof chat.type === 'string' ? chat.type : '';
   const username =
     typeof chat.username === 'string'
@@ -126,6 +147,7 @@ telegramRoutes.post('/webhook', async (c) => {
           username,
           firstName,
         });
+        await deleteBindToken(c.env, arg);
       } catch (err) {
         console.error('[telegram] bind upsert failed:', err instanceof Error ? err.message : String(err));
       }
@@ -147,6 +169,19 @@ telegramRoutes.post('/webhook', async (c) => {
   }
 
   if (command === '/subscribe') {
+    const existing = await c.env.DB.prepare(
+      "SELECT id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?",
+    )
+      .bind(chatId)
+      .first<{ id: string }>();
+    const code = await loadTelegramSubscribeCode(c.env);
+    const provided = arg.trim();
+    const authorized =
+      Boolean(existing) || (code !== null && provided.length > 0 && timingSafeEqual(provided, code));
+    if (!authorized) {
+      runInBackground(c, sendTelegramMessage(c.env, chatId, SUBSCRIBE_UNAUTHORIZED_REPLY));
+      return c.json({ ok: true });
+    }
     try {
       await upsertBinding(c.env, { tenantId: '', chatId, username, firstName });
     } catch (err) {
@@ -162,7 +197,7 @@ telegramRoutes.post('/webhook', async (c) => {
       (async () => {
         let removed = 0;
         try {
-          removed = await deleteBinding(c.env, '', chatId);
+          removed = await unsubscribePlatformBinding(c.env, chatId);
         } catch (err) {
           console.error('[telegram] unsubscribe failed:', err instanceof Error ? err.message : String(err));
         }
@@ -189,6 +224,15 @@ telegramRoutes.post('/webhook', async (c) => {
   }
 
   if (command === '/status') {
+    const allowed = await c.env.DB.prepare(
+      "SELECT id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ? AND status = 'active'",
+    )
+      .bind(chatId)
+      .first<{ id: string }>();
+    if (!allowed) {
+      runInBackground(c, sendTelegramMessage(c.env, chatId, STATUS_UNAUTHORIZED_REPLY));
+      return c.json({ ok: true });
+    }
     runInBackground(
       c,
       (async () => {

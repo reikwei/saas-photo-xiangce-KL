@@ -2,8 +2,11 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../env';
 import { verifyPassword } from '../lib/password';
 import { isBasicAuthEnforced, loadBasicAuthSettings } from '../lib/systemConfig';
+import { clientIp } from './rateLimit';
 
 const REALM = 'Basic realm="Sakura Album Admin", charset="UTF-8"';
+const BASIC_AUTH_FAIL_LIMIT = 30;
+const BASIC_AUTH_FAIL_WINDOW_SECONDS = 60;
 
 function timingSafeEqual(a: string, b: string): boolean {
   const enc = new TextEncoder();
@@ -35,12 +38,14 @@ function parseBasicHeader(header: string | undefined): { username: string; passw
   return { username: decoded.slice(0, idx), password: decoded.slice(idx + 1) };
 }
 
-function unauthorized(c: Context<AppEnv>): Response {
-  c.header('WWW-Authenticate', REALM);
+function unauthorized(c: Context<AppEnv>, status: 401 | 429 = 401): Response {
+  c.header('Cache-Control', 'no-store');
+  if (status === 401) c.header('WWW-Authenticate', REALM);
+  else c.header('Retry-After', String(BASIC_AUTH_FAIL_WINDOW_SECONDS));
   if (c.req.path.startsWith('/api/')) {
-    return c.json({ error: 'basic_auth_required' }, 401);
+    return c.json({ error: status === 429 ? 'rate_limited' : 'basic_auth_required' }, status);
   }
-  return c.text('Unauthorized', 401);
+  return c.text(status === 429 ? 'Too Many Requests' : 'Unauthorized', status);
 }
 
 export const basicAuthProtection: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -51,11 +56,36 @@ export const basicAuthProtection: MiddlewareHandler<AppEnv> = async (c, next) =>
     return;
   }
 
+  const failKey = `rl:basic-auth:${clientIp(c)}`;
+  let fails = 0;
+  try {
+    fails = Number((await c.env.KV.get(failKey)) ?? '0') || 0;
+  } catch {
+    fails = 0;
+  }
+  if (fails >= BASIC_AUTH_FAIL_LIMIT) return unauthorized(c, 429);
+
   const credentials = parseBasicHeader(c.req.header('Authorization'));
-  if (!credentials) return unauthorized(c);
-  if (!timingSafeEqual(credentials.username, settings.username)) return unauthorized(c);
-  const passwordOk = await verifyPassword(credentials.password, settings.passwordHash);
-  if (!passwordOk) return unauthorized(c);
+  const usernameOk = credentials ? timingSafeEqual(credentials.username, settings.username) : false;
+  const passwordOk =
+    credentials && settings.passwordHash
+      ? await verifyPassword(credentials.password, settings.passwordHash)
+      : false;
+  if (!credentials || !usernameOk || !passwordOk) {
+    try {
+      await c.env.KV.put(failKey, String(fails + 1), {
+        expirationTtl: BASIC_AUTH_FAIL_WINDOW_SECONDS,
+      });
+    } catch {
+      // KV failures should not bypass the auth check
+    }
+    return unauthorized(c);
+  }
+  try {
+    await c.env.KV.delete(failKey);
+  } catch {
+    // ignore KV failures on successful auth
+  }
 
   await next();
 };

@@ -37,7 +37,13 @@ export const staffStatusSchema = z.object({
 export const shopUpdateSchema = z.object({
   shop_name: z.string().trim().min(1).max(100).optional(),
   address: z.string().trim().max(300).nullable().optional(),
-  map_url: z.string().trim().max(500).nullable().optional(),
+  map_url: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => v === '' || /^https?:\/\/[^\s]+$/i.test(v), 'invalid_map_url')
+    .nullable()
+    .optional(),
   whatsapp: z
     .string()
     .trim()
@@ -100,8 +106,18 @@ export const reportSchema = z.object({
 });
 
 export const trackSchema = z.object({
-  event: z.string().trim().min(1).max(50),
-  chan: z.string().trim().max(20).optional(),
+  event: z
+    .string()
+    .trim()
+    .min(1)
+    .max(50)
+    .regex(/^[A-Za-z0-9_.-]+$/, 'invalid_event'),
+  chan: z
+    .string()
+    .trim()
+    .max(20)
+    .regex(/^[A-Za-z0-9_.-]*$/, 'invalid_chan')
+    .optional(),
 });
 
 export const renewSchema = z.object({
@@ -178,7 +194,7 @@ export const appTelegramBindSchema = z.object({
   chat_id: z
     .union([z.string(), z.number()])
     .transform((value) => String(value).trim())
-    .refine((value) => /^\d+$/.test(value), 'invalid_chat_id'),
+    .refine((value) => /^\d{1,20}$/.test(value), 'invalid_chat_id'),
 });
 
 export const adminSystemConfigUpdateSchema = z.object({

@@ -269,6 +269,7 @@ export async function readBindToken(
   env: Env,
   token: string,
 ): Promise<{ tenantId: string; userId: string } | null> {
+  if (!/^[0-9a-f]{48}$/.test(token)) return null;
   try {
     const raw = await env.KV.get(`${BIND_TOKEN_PREFIX}${token}`);
     if (!raw) return null;
@@ -306,6 +307,23 @@ export async function upsertBinding(
   )
     .bind(id, input.tenantId, input.chatId, input.username ?? null, input.firstName ?? null)
     .run();
+}
+
+export async function deleteBindToken(env: Env, token: string): Promise<void> {
+  try {
+    await env.KV.delete(`${BIND_TOKEN_PREFIX}${token}`);
+  } catch {
+    // ignore KV failures after a successful bind
+  }
+}
+
+export async function unsubscribePlatformBinding(env: Env, chatId: string): Promise<number> {
+  const res = await env.DB.prepare(
+    "UPDATE telegram_bindings SET status = 'unbound', unbound_at = ?, fail_count = 0, last_error = NULL WHERE tenant_id = '' AND chat_id = ? AND status = 'active'",
+  )
+    .bind(new Date().toISOString(), chatId)
+    .run();
+  return res.meta?.changes ?? 0;
 }
 
 export async function deleteTenantBindingsForChat(env: Env, chatId: string): Promise<number> {

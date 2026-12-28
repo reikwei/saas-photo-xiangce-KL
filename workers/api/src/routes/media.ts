@@ -5,6 +5,16 @@ import type { AppEnv } from '../env';
 export const mediaRoutes = new Hono<AppEnv>();
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
+const MEDIA_KEY_RE =
+  /^t\/[A-Za-z0-9_-]{1,64}\/s\/[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}\.(?:jpg|jpeg|png|webp|mp4|webm|mov)$/;
+const ALLOWED_CONTENT_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
 
 function parseRangeHeader(
   header: string,
@@ -38,12 +48,15 @@ async function handleMedia(c: Context<AppEnv>): Promise<Response> {
   } catch {
     return c.json({ error: 'not_found' }, 404);
   }
-  if (!key) return c.json({ error: 'not_found' }, 404);
+  if (!key || !MEDIA_KEY_RE.test(key)) return c.json({ error: 'not_found' }, 404);
 
   const head = await c.env.R2.head(key);
   if (!head) return c.json({ error: 'not_found' }, 404);
 
-  const contentType = head.httpMetadata?.contentType || 'application/octet-stream';
+  const rawContentType = (head.httpMetadata?.contentType || '').toLowerCase();
+  const contentType = ALLOWED_CONTENT_TYPES.has(rawContentType)
+    ? rawContentType
+    : 'application/octet-stream';
   const total = head.size;
   const baseHeaders: Record<string, string> = {
     'Content-Type': contentType,

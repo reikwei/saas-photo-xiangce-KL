@@ -30,6 +30,19 @@ export const signupRoutes = new Hono<AppEnv>();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const WHATSAPP_RE = /^[1-9]\d{6,14}$/;
+const CAPTCHA_ID_RE = /^[a-f0-9]{32}$/;
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const left = enc.encode(a);
+  const right = enc.encode(b);
+  let diff = left.length ^ right.length;
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
+  }
+  return diff === 0;
+}
 
 function normalizeWhatsapp(raw: string): string | null {
   const digits = raw.replace(/[\s\-+().]/g, '');
@@ -218,7 +231,7 @@ signupRoutes.post('/', async (c) => {
   const captchaId = typeof bodyObj.captcha_id === 'string' ? bodyObj.captcha_id.trim() : '';
   const captchaCode =
     typeof bodyObj.captcha_code === 'string' ? bodyObj.captcha_code.trim().toLowerCase() : '';
-  if (!captchaId) return c.json({ error: 'captcha_invalid' }, 400);
+  if (!CAPTCHA_ID_RE.test(captchaId)) return c.json({ error: 'captcha_invalid' }, 400);
   const captchaKey = `cap:${captchaId}`;
   let storedCaptcha: string | null = null;
   try {
@@ -231,7 +244,7 @@ signupRoutes.post('/', async (c) => {
   } catch {
     // ignore KV delete failure
   }
-  if (!captchaCode || !storedCaptcha || storedCaptcha !== captchaCode) {
+  if (!captchaCode || !storedCaptcha || !timingSafeEqual(storedCaptcha, captchaCode)) {
     return c.json({ error: 'captcha_invalid' }, 400);
   }
 

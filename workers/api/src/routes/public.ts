@@ -36,6 +36,20 @@ import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 
 export const publicRoutes = new Hono<AppEnv>();
 
+const PUBLIC_READ_RATE_LIMIT = 1200;
+const PUBLIC_READ_RATE_WINDOW_SECONDS = 60;
+
+async function limitPublicRead(c: Context<AppEnv>): Promise<Response | null> {
+  const rl = await consumeRateLimit(
+    c.env.KV,
+    `rl:pub-read:${clientIp(c)}`,
+    PUBLIC_READ_RATE_LIMIT,
+    PUBLIC_READ_RATE_WINDOW_SECONDS,
+  );
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
+  return null;
+}
+
 async function loadPublicTenant(
   c: Context<AppEnv>,
 ): Promise<{ tenant: Tenant } | { error: Response }> {
@@ -131,6 +145,8 @@ function getDefaultCache(): Cache | null {
 }
 
 publicRoutes.get('/resolve', async (c) => {
+  const limited = await limitPublicRead(c);
+  if (limited) return limited;
   const raw = (c.req.query('host') ?? '').trim().toLowerCase();
   const host = raw.replace(/:\d+$/, '').replace(/\.+$/, '');
   if (!host) return c.json({ error: 'not_found' }, 404);
@@ -174,6 +190,8 @@ async function tgallLockRemaining(c: Context<AppEnv>, ip: string): Promise<numbe
 }
 
 publicRoutes.get('/tgall/gate', async (c) => {
+  const limited = await limitPublicRead(c);
+  if (limited) return limited;
   const locked = !(await isTgallUnlocked(c));
   const lockSeconds = locked ? await tgallLockRemaining(c, clientIp(c)) : 0;
   return c.json({ locked, lock_seconds: lockSeconds });
@@ -251,12 +269,16 @@ publicRoutes.post('/tgall/unlock', async (c) => {
 });
 
 publicRoutes.get('/tgall', async (c) => {
+  const limited = await limitPublicRead(c);
+  if (limited) return limited;
   if (!(await isTgallUnlocked(c))) return c.json({ error: 'locked' }, 401);
   const settings = await loadTgallSettings(c.env);
   if (!settings.enabled) return c.json({ error: 'disabled' }, 403);
 
   const shopRows = await c.env.DB.prepare(
-    `SELECT t.id AS tenant_id, t.slug AS slug, t.name AS tenant_name, s.shop_name AS shop_name, s.area AS area
+    `SELECT t.id AS tenant_id, t.slug AS slug, t.name AS tenant_name, t.status AS status,
+       t.trial_ends_at AS trial_ends_at, t.period_ends_at AS period_ends_at,
+       s.shop_name AS shop_name, s.area AS area
      FROM tenants t
      JOIN shop_settings s ON s.tenant_id = t.id
      WHERE t.status IN ('active', 'trial') AND s.listed = 1`,
@@ -264,10 +286,13 @@ publicRoutes.get('/tgall', async (c) => {
     tenant_id: string;
     slug: string;
     tenant_name: string;
+    status: string;
+    trial_ends_at: string | null;
+    period_ends_at: string | null;
     shop_name: string | null;
     area: string | null;
   }>();
-  const rows = shopRows.results ?? [];
+  const rows = (shopRows.results ?? []).filter((row) => !isTenantSuspended(row));
   if (rows.length === 0) {
     const empty: PublicTgallResponse = { shops: [], areas: [] };
     return c.json(empty);
@@ -348,6 +373,8 @@ publicRoutes.get('/tgall', async (c) => {
 });
 
 publicRoutes.get('/:slug/gate', async (c) => {
+  const limited = await limitPublicRead(c);
+  if (limited) return limited;
   const resolved = await loadPublicTenant(c);
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
@@ -436,6 +463,8 @@ publicRoutes.post('/:slug/unlock', async (c) => {
 });
 
 publicRoutes.get('/:slug', async (c) => {
+  const limited = await limitPublicRead(c);
+  if (limited) return limited;
   const resolved = await loadPublicTenant(c);
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
@@ -481,6 +510,8 @@ publicRoutes.get('/:slug', async (c) => {
 });
 
 publicRoutes.get('/:slug/staff', async (c) => {
+  const limited = await limitPublicRead(c);
+  if (limited) return limited;
   const resolved = await loadPublicTenant(c);
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
@@ -490,7 +521,7 @@ publicRoutes.get('/:slug/staff', async (c) => {
   const zone = (c.req.query('zone') ?? '').trim();
   const outcall = c.req.query('outcall');
   const pageRaw = Number.parseInt(c.req.query('page') ?? '1', 10);
-  const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
+  const page = Math.min(Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1, 1000);
 
   const where: string[] = ['s.tenant_id = ?', 's.active = 1', "s.status != 'off'"];
   const params: unknown[] = [tenant.id];
@@ -563,6 +594,8 @@ publicRoutes.get('/:slug/staff', async (c) => {
 });
 
 publicRoutes.get('/:slug/status', async (c) => {
+  const limited = await limitPublicRead(c);
+  if (limited) return limited;
   const resolved = await loadPublicTenant(c);
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
@@ -577,7 +610,11 @@ publicRoutes.get('/:slug/status', async (c) => {
   if (cache) {
     try {
       const hit = await cache.match(cacheKey);
-      if (hit) return hit;
+      if (hit) {
+        const headers = new Headers(hit.headers);
+        headers.set('Cache-Control', `private, max-age=${STATUS_CACHE_SECONDS}`);
+        return new Response(hit.body, { status: hit.status, headers });
+      }
     } catch {
       // ignore cache read errors
     }
@@ -595,21 +632,30 @@ publicRoutes.get('/:slug/status', async (c) => {
     end_time: effectiveEndTime(s, now),
   }));
   const body: PublicStatusResponse = { items, ts: now };
-  const response = new Response(JSON.stringify(body), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/json; charset=UTF-8',
-      'Cache-Control': `public, max-age=${STATUS_CACHE_SECONDS}`,
-    },
-  });
+  const payload = JSON.stringify(body);
   if (cache) {
     try {
-      await cache.put(cacheKey, response.clone());
+      await cache.put(
+        cacheKey,
+        new Response(payload, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=UTF-8',
+            'Cache-Control': `public, max-age=${STATUS_CACHE_SECONDS}`,
+          },
+        }),
+      );
     } catch {
       // ignore cache write errors
     }
   }
-  return response;
+  return new Response(payload, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=UTF-8',
+      'Cache-Control': `private, max-age=${STATUS_CACHE_SECONDS}`,
+    },
+  });
 });
 
 publicRoutes.post('/:slug/report', async (c) => {

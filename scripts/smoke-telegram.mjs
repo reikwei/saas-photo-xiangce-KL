@@ -21,6 +21,7 @@ const MOCK_BASE = `http://127.0.0.1:${MOCK_PORT}`;
 const STATE_DIR = process.env.SMOKE_TG_STATE_DIR || '.wrangler/state-tg';
 const TOKEN = 'test-token';
 const WEBHOOK_SECRET = 'smoke-secret';
+const SUBSCRIBE_CODE = 'smoke-subscribe-code';
 const RUN = Date.now().toString(36).toLowerCase().slice(-6);
 
 const slug = `tg${RUN}`;
@@ -307,6 +308,7 @@ function cleanupData() {
     dbRun("DELETE FROM leads WHERE message LIKE '%TG投诉-%' OR message LIKE '%TG相册投诉-%' OR contact LIKE '@tg_%'");
     dbRun("DELETE FROM audit_logs WHERE tenant_id IS NOT NULL AND tenant_id != 'tn_demo'");
     dbRun("DELETE FROM audit_logs WHERE tenant_id IS NULL AND target LIKE 'telegram%'");
+    dbRun("DELETE FROM platform_settings WHERE key = 'telegram_subscribe_code'");
     clearKvRateLimits();
   } catch (err) {
     console.error('清理测试数据失败:', err);
@@ -372,13 +374,17 @@ async function main() {
 
   mockServer = await startMock();
   cleanupData();
+  dbRun(
+    "INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('telegram_subscribe_code', ?, datetime('now'))",
+    SUBSCRIBE_CODE,
+  );
   await fetch(`${MOCK_BASE}/_mock/reset`, { method: 'POST' });
   console.log(`smoke:telegram run ${RUN} @ ${BASE} / ${BASE_NO_TOKEN} (mock Telegram ${MOCK_BASE})`);
 
   // ---------------------------------------------------------------- webhook /start
   section('Webhook /start 与 secret 校验');
   {
-    // 首次头不匹配且 KV 无标记 → 自举 setWebhook（带 secret_token）并继续处理本次 update
+    // 首次头不匹配且 KV 无标记 → 自举 setWebhook（带 secret_token），本次未认证 update 不处理
     const boot = await webhook(messageUpdate(CHAT_BOOT, '/start'), { secret: 'wrong-secret' });
     eq('自举：错误 secret 仍返回 200 {ok:true}', [boot.status, boot.json], [200, { ok: true }]);
     const bootSet = await waitFor(() => mock.requests.find((r) => r.method === 'setWebhook'), 3000);
@@ -387,10 +393,12 @@ async function main() {
     eq('自举 setWebhook allowed_updates', bootSet?.body?.allowed_updates, ['message']);
     eq('自举 setWebhook secret_token', bootSet?.body?.secret_token, WEBHOOK_SECRET);
     check('自举写入 KV 标记 tg:webhook_secret_registered', !!kvGet('tg:webhook_secret_registered'));
-    const bootMsgs = await waitForMessages(
-      (b) => String(b.chat_id) === CHAT_BOOT && String(b.text).includes('相册通知机器人正常运转'),
+    await sleep(300);
+    eq(
+      '自举后不处理未认证 update',
+      sentMessages((b) => String(b.chat_id) === CHAT_BOOT).length,
+      0,
     );
-    check('自举后继续处理本次 update', !!bootMsgs, JSON.stringify(mock.requests));
     eq('自举不写绑定', dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT_BOOT), undefined);
 
     const setWebhookCount = mock.requests.filter((r) => r.method === 'setWebhook').length;
@@ -428,7 +436,19 @@ async function main() {
     );
     check('群聊 /start 回复不带 reply_markup', !!groupMsgs && !groupMsgs[0]?.body?.reply_markup, JSON.stringify(groupMsgs?.[0]?.body));
 
-    const sub1 = await webhook(messageUpdate(CHAT1, '/subscribe', { username: 'smoke_user', first_name: '烟测' }));
+    const unauthSub = await webhook(messageUpdate('333333', '/subscribe', { username: 'stranger', first_name: '陌生人' }));
+    eq('无口令 /subscribe 返回 200 {ok:true}', [unauthSub.status, unauthSub.json], [200, { ok: true }]);
+    const unauthMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === '333333' && String(b.text).includes('订阅口令错误或未授权'),
+    );
+    check('无口令 /subscribe 被拒绝并回复说明', !!unauthMsgs, JSON.stringify(mock.requests.slice(-3)));
+    eq(
+      '无口令 /subscribe 不写绑定',
+      dbGet("SELECT chat_id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", '333333'),
+      undefined,
+    );
+
+    const sub1 = await webhook(messageUpdate(CHAT1, `/subscribe ${SUBSCRIBE_CODE}`, { username: 'smoke_user', first_name: '烟测' }));
     eq('/subscribe 返回 200 {ok:true}', [sub1.status, sub1.json], [200, { ok: true }]);
     const subMsgs = await waitForMessages(
       (b) => String(b.chat_id) === CHAT1 && String(b.text).includes('已订阅平台通知'),
@@ -441,7 +461,7 @@ async function main() {
       JSON.stringify(row),
     );
 
-    const start2 = await webhook(messageUpdate(CHAT2, '/subscribe@kl_album_bot', { username: 'user2', first_name: '二号' }));
+    const start2 = await webhook(messageUpdate(CHAT2, `/subscribe@kl_album_bot ${SUBSCRIBE_CODE}`, { username: 'user2', first_name: '二号' }));
     eq('/subscribe@botname 返回 200', [start2.status, start2.json], [200, { ok: true }]);
     const msgs2 = await waitForMessages(
       (b) => String(b.chat_id) === CHAT2 && String(b.text).includes('已订阅平台通知'),
@@ -464,6 +484,13 @@ async function main() {
   // ---------------------------------------------------------------- /status
   section('Webhook /status');
   {
+    const unauthStatus = await webhook(messageUpdate('333333', '/status'));
+    eq('未订阅 /status 返回 200 {ok:true}', [unauthStatus.status, unauthStatus.json], [200, { ok: true }]);
+    const unauthStatusMsgs = await waitForMessages(
+      (b) => String(b.chat_id) === '333333' && String(b.text).includes('未授权：仅平台通知订阅 chat'),
+    );
+    check('未订阅 /status 被拒绝', !!unauthStatusMsgs, JSON.stringify(mock.requests.slice(-3)));
+
     const res = await webhook(messageUpdate(CHAT1, '/status'));
     eq('/status 返回 200 {ok:true}', [res.status, res.json], [200, { ok: true }]);
     const msgs = await waitForMessages(
@@ -486,7 +513,7 @@ async function main() {
       (b) => String(b.chat_id) === CHAT1 && String(b.text).includes('发送 /start 获取 chat id'),
     );
     check('mock 收到帮助回复', !!msgs);
-    eq('帮助文本', msgs?.[0]?.body?.text, '发送 /start 获取 chat id 并在商家后台绑定；/subscribe 订阅平台通知；/status 查看平台概况');
+    eq('帮助文本', msgs?.[0]?.body?.text, '发送 /start 获取 chat id 并在商家后台绑定；/subscribe <口令> 订阅平台通知（口令见总控后台）；/status 查看平台概况');
   }
 
   // ---------------------------------------------------------------- 注册通知
@@ -760,7 +787,7 @@ async function main() {
   section('无 TELEGRAM_TZ_BOT_KEY（18896 实例）');
   {
     const before = sentMessages((b) => String(b.chat_id) === CHAT_NO_TOKEN).length;
-    const res = await webhook(messageUpdate(CHAT_NO_TOKEN, '/subscribe'), { base: BASE_NO_TOKEN });
+    const res = await webhook(messageUpdate(CHAT_NO_TOKEN, `/subscribe ${SUBSCRIBE_CODE}`), { base: BASE_NO_TOKEN });
     eq('无 token webhook 仍 200 {ok:true}', [res.status, res.json], [200, { ok: true }]);
     const row = dbGet("SELECT * FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ?", CHAT_NO_TOKEN);
     check('无 token 仍写入 chat', !!row);

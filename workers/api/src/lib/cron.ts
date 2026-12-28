@@ -7,6 +7,7 @@ import {
 } from '@kl-album/shared';
 import type { Env } from '../env';
 import { writeAudit } from './audit';
+import { encryptBackupPayload } from './backup';
 import {
   WEBHOOK_SECRET_MARKER_KEY,
   notifyTelegram,
@@ -224,10 +225,12 @@ async function runBackup(
     tables,
     counts,
   };
-  const body = JSON.stringify(payload);
+  const plaintext = JSON.stringify(payload);
+  const encryptionKey = (env.BACKUP_ENCRYPTION_KEY ?? '').trim();
+  const body = encryptionKey ? await encryptBackupPayload(encryptionKey, plaintext) : plaintext;
   const size = new TextEncoder().encode(body).byteLength;
   await env.R2.put(key, body, {
-    httpMetadata: { contentType: 'application/json' },
+    httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' },
   });
 
   const keys: string[] = [];

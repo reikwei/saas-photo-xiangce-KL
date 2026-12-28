@@ -18,7 +18,7 @@ export const csrfProtection: MiddlewareHandler<AppEnv> = async (c, next) => {
       const requestUrl = new URL(c.req.url);
       const host = c.req.header('Host') ?? requestUrl.host;
       const production = isProductionEnv(c.env, requestUrl.hostname);
-      const sameHost = originUrl.host === host;
+      const sameHost = originUrl.host === host && originUrl.protocol === requestUrl.protocol;
       const localAllowed = !production && isLocalHostname(originUrl.hostname);
       if (!sameHost && !localAllowed) return c.json({ error: 'csrf_failed' }, 403);
     }

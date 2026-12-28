@@ -28,6 +28,7 @@ const TG_MOCK_BASE = `http://127.0.0.1:${TG_MOCK_PORT}`;
 const CF_MOCK_BASE = `http://127.0.0.1:${CF_MOCK_PORT}`;
 const TOKEN = 'test-token';
 const WEBHOOK_SECRET = 'smoke-secret';
+const SUBSCRIBE_CODE = 'smoke-subscribe-code';
 const CF_TOKEN = 'smoke-token';
 const RUN = Date.now().toString(36).toLowerCase().slice(-6);
 const PASSWORD = 'Demo@12345';
@@ -670,7 +671,7 @@ function cleanupData() {
     dbRun(
       "DELETE FROM audit_logs WHERE tenant_id LIKE 'tn_m3_%' OR action = 'system.backup' OR (tenant_id IS NULL AND (action LIKE 'telegram.%' OR target = 'system_config:tgall'))",
     );
-    dbRun("DELETE FROM platform_settings WHERE key IN ('tgall_password','tgall_enabled','tg_channel_id')");
+    dbRun("DELETE FROM platform_settings WHERE key IN ('tgall_password','tgall_enabled','tg_channel_id','telegram_subscribe_code')");
     const placeholders = TEST_CHATS.map(() => '?').join(',');
     dbRun(
       `DELETE FROM telegram_bindings WHERE tenant_id LIKE 'tn_m3_%' OR (tenant_id = '' AND chat_id IN (${placeholders}))`,
@@ -815,6 +816,10 @@ async function main() {
   db = findD1Db();
   if (!db) throw new Error(`找不到 ${STATE_DIR} 的本地 D1（需要 tn_demo 与 telegram_bindings）`);
   cleanupData();
+  dbRun(
+    "INSERT OR REPLACE INTO platform_settings (key, value, updated_at) VALUES ('telegram_subscribe_code', ?, datetime('now'))",
+    SUBSCRIBE_CODE,
+  );
   clearBackupsR2();
 
   const today = mytDate(Date.now());
@@ -858,7 +863,7 @@ async function main() {
   section('Telegram 平台绑定 /subscribe 与商家绑定');
   {
     await fetch(`${TG_MOCK_BASE}/_mock/reset`, { method: 'POST' });
-    const start = await webhook(webhookUpdate(PLATFORM_CHAT, '/subscribe', { username: 'platform_user', first_name: '平台' }));
+    const start = await webhook(webhookUpdate(PLATFORM_CHAT, `/subscribe ${SUBSCRIBE_CODE}`, { username: 'platform_user', first_name: '平台' }));
     eq('/subscribe 返回 200 {ok:true}', [start.status, start.json], [200, { ok: true }]);
     const msgs = await waitForTg(
       (b) => String(b.chat_id) === PLATFORM_CHAT && String(b.text).includes('已订阅平台通知'),
@@ -1070,7 +1075,7 @@ async function main() {
     const adminDel2 = await req('DELETE', `/api/admin/telegram/chats/${PLATFORM_CHAT}`, { cookie: adminCookie });
     eq('admin 重复删除 404', [adminDel2.status, adminDel2.json?.error], [404, 'not_found']);
     // 重新订阅平台绑定供后续测试
-    await webhook(webhookUpdate(PLATFORM_CHAT, '/subscribe', { username: 'platform_user', first_name: '平台' }));
+    await webhook(webhookUpdate(PLATFORM_CHAT, `/subscribe ${SUBSCRIBE_CODE}`, { username: 'platform_user', first_name: '平台' }));
     await sleep(150);
   }
 
@@ -1785,7 +1790,7 @@ async function main() {
     insertBinding(GRACE, '710005');
     // 确保平台绑定存在且 active
     if (!dbGet("SELECT id FROM telegram_bindings WHERE tenant_id = '' AND chat_id = ? AND status = 'active'", PLATFORM_CHAT)) {
-      await webhook(webhookUpdate(PLATFORM_CHAT, '/subscribe'));
+      await webhook(webhookUpdate(PLATFORM_CHAT, `/subscribe ${SUBSCRIBE_CODE}`));
       await sleep(150);
     }
     clearKvKeys();

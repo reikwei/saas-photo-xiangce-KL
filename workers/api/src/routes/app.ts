@@ -82,6 +82,27 @@ export const appRoutes = new Hono<AppEnv>();
 
 appRoutes.use('*', authMiddleware, requireRole('owner', 'frontdesk'), tenantMiddleware, tenantWriteGuard);
 
+function matchesMediaMagic(mime: string, bytes: Uint8Array): boolean {
+  const startsWith = (signature: number[], offset = 0) =>
+    bytes.length >= offset + signature.length &&
+    signature.every((value, index) => bytes[offset + index] === value);
+  switch (mime) {
+    case 'image/jpeg':
+      return startsWith([0xff, 0xd8, 0xff]);
+    case 'image/png':
+      return startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case 'image/webp':
+      return startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8);
+    case 'video/mp4':
+    case 'video/quicktime':
+      return startsWith([0x66, 0x74, 0x79, 0x70], 4);
+    case 'video/webm':
+      return startsWith([0x1a, 0x45, 0xdf, 0xa3]);
+    default:
+      return false;
+  }
+}
+
 async function deleteKvPrefix(kv: KVNamespace, prefix: string): Promise<void> {
   let cursor: string | undefined;
   for (;;) {
@@ -262,22 +283,29 @@ appRoutes.post('/staff', async (c) => {
   }
 
   const id = `st_${ulid()}`;
-  await c.env.DB.prepare(
-    `INSERT INTO staff (id, tenant_id, code, name, zone_id, bio, status, end_time, outcall, sort, active)
-     VALUES (?, ?, ?, ?, ?, ?, 'free', NULL, ?, ?, ?)`,
-  )
-    .bind(
-      id,
-      tenant.id,
-      input.code,
-      input.name ?? null,
-      input.zone_id ?? null,
-      input.bio ?? null,
-      input.outcall ?? 0,
-      sort,
-      input.active ?? 1,
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO staff (id, tenant_id, code, name, zone_id, bio, status, end_time, outcall, sort, active)
+       VALUES (?, ?, ?, ?, ?, ?, 'free', NULL, ?, ?, ?)`,
     )
-    .run();
+      .bind(
+        id,
+        tenant.id,
+        input.code,
+        input.name ?? null,
+        input.zone_id ?? null,
+        input.bio ?? null,
+        input.outcall ?? 0,
+        sort,
+        input.active ?? 1,
+      )
+      .run();
+  } catch (err) {
+    if (err instanceof Error && /UNIQUE constraint failed: staff\./i.test(err.message)) {
+      return c.json({ error: 'code_exists' }, 409);
+    }
+    throw err;
+  }
 
   const staff = await loadStaffItem(c, tenant.id, id);
   return c.json({ staff }, 201);
@@ -413,6 +441,14 @@ appRoutes.post('/staff/:id/media', async (c) => {
     .first<{ id: string }>();
   if (!staff) return c.json({ error: 'not_found' }, 404);
 
+  const uploadRl = await consumeRateLimit(c.env.KV, `rl:upload:${tenant.id}`, 120, 3600);
+  if (!uploadRl.allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const contentLength = Number(c.req.header('Content-Length') ?? '');
+  if (Number.isFinite(contentLength) && contentLength > MAX_VIDEO_BYTES + 1024 * 1024) {
+    return c.json({ error: 'file_too_large' }, 413);
+  }
+
   let form: FormData;
   try {
     form = await c.req.formData();
@@ -452,6 +488,9 @@ appRoutes.post('/staff/:id/media', async (c) => {
   const ext = imageExt ?? videoExt;
   const r2Key = `t/${tenant.id}/s/${id}/${ulid()}.${ext}`;
   const bytes = await file.arrayBuffer();
+  if (!matchesMediaMagic(mime, new Uint8Array(bytes))) {
+    return c.json({ error: 'unsupported_type' }, 415);
+  }
   await c.env.R2.put(r2Key, bytes, {
     httpMetadata: {
       contentType: mime,
@@ -466,11 +505,20 @@ appRoutes.post('/staff/:id/media', async (c) => {
     .bind(tenant.id, id)
     .first<{ mx: number }>();
   const sort = Number(sortRow?.mx ?? -1) + 1;
-  await c.env.DB.prepare(
-    'INSERT INTO media (id, tenant_id, staff_id, r2_key, type, sort) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-    .bind(mediaId, tenant.id, id, r2Key, mediaType, sort)
-    .run();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO media (id, tenant_id, staff_id, r2_key, type, sort) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+      .bind(mediaId, tenant.id, id, r2Key, mediaType, sort)
+      .run();
+  } catch (err) {
+    try {
+      await c.env.R2.delete(r2Key);
+    } catch {
+      // ignore cleanup failure
+    }
+    throw err;
+  }
 
   return c.json({ media: { id: mediaId, type: mediaType, url: mediaUrl(c.env, r2Key), sort } }, 201);
 });
@@ -695,6 +743,9 @@ appRoutes.delete('/domain', requireRole('owner'), async (c) => {
   const user = c.get('user');
   if (plan.custom_domain !== 1) return c.json({ error: 'plan_not_allowed' }, 403);
 
+  const rl = await consumeRateLimit(c.env.KV, `rl:domain-delete:${tenant.id}`, 10, 3600);
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
+
   await removeTenantDomain(c.env, tenant, user.id);
   const body: AppDomainRemoveResponse = {
     ok: true,
@@ -829,19 +880,26 @@ appRoutes.post('/team', requireRole('owner'), async (c) => {
 
   const id = `us_${ulid()}`;
   const passwordHash = await hashPassword(input.password);
-  await c.env.DB.prepare(
-    'INSERT INTO users (id, tenant_id, email, password_hash, name, role, staff_id, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
-  )
-    .bind(
-      id,
-      tenant.id,
-      input.email,
-      passwordHash,
-      input.name,
-      input.role,
-      input.staff_id ?? null,
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO users (id, tenant_id, email, password_hash, name, role, staff_id, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
     )
-    .run();
+      .bind(
+        id,
+        tenant.id,
+        input.email,
+        passwordHash,
+        input.name,
+        input.role,
+        input.staff_id ?? null,
+      )
+      .run();
+  } catch (err) {
+    if (err instanceof Error && /UNIQUE constraint failed: users\.email/i.test(err.message)) {
+      return c.json({ error: 'email_exists' }, 409);
+    }
+    throw err;
+  }
   const user = await c.env.DB.prepare(
     'SELECT id, email, name, role, active, staff_id, created_at FROM users WHERE id = ?',
   )
@@ -956,6 +1014,8 @@ function invoiceCode(): string {
 appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
   const plan = c.get('plan')!;
+  const rl = await consumeRateLimit(c.env.KV, `rl:renew:${tenant.id}`, 10, 3600);
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const parsed = await parseJson(c, renewSchema);
   if (!parsed.ok) return parsed.response;
   const { cycle } = parsed.data;
@@ -1043,6 +1103,8 @@ appRoutes.get('/telegram', async (c) => {
 appRoutes.post('/telegram/bind-link', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
   const user = c.get('user');
+  const rl = await consumeRateLimit(c.env.KV, `rl:tgbindlink:${tenant.id}`, 20, 3600);
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const botUsername = await getBotUsername(c.env);
   if (!botUsername) return c.json({ error: 'telegram_unavailable' }, 503);
   const { token, expires_in } = await createBindToken(c.env, tenant.id, user.id);
@@ -1055,6 +1117,8 @@ appRoutes.post('/telegram/bind-link', requireRole('owner'), async (c) => {
 
 appRoutes.post('/telegram/bind', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
+  const rl = await consumeRateLimit(c.env.KV, `rl:tgbind:${tenant.id}`, 10, 3600);
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const parsed = await parseJson(c, appTelegramBindSchema);
   if (!parsed.ok) return parsed.response;
   const chatId = parsed.data.chat_id;
@@ -1091,6 +1155,8 @@ appRoutes.delete('/telegram/bindings/:chatId', requireRole('owner'), async (c) =
 
 appRoutes.post('/telegram/test', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
+  const rl = await consumeRateLimit(c.env.KV, `rl:tgtest:${tenant.id}`, 20, 3600);
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const sent = await notifyTenant(c.env, tenant.id, '🔔 相册通知机器人测试消息');
   const body: AppTelegramTestResponse = { sent };
   return c.json(body);

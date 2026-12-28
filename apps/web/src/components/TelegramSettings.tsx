@@ -287,7 +287,7 @@ export function TelegramSettingsCard() {
                   <>
                     机器人：
                     <a
-                      href={`https://t.me/${data.bot_username}`}
+                      href={`https://t.me/${encodeURIComponent(data.bot_username)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid="tg-bot-link"
