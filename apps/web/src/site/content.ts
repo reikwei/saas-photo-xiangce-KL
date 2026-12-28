@@ -22,6 +22,16 @@ export interface SiteSection {
   paragraphs: string[];
 }
 
+export interface SiteCase {
+  id: string;
+  name: string;
+  category: string;
+  quote: string;
+  author: string;
+  image: string;
+  position?: string;
+}
+
 export interface SiteDict {
   brand: string;
   brandSub: string;
@@ -107,15 +117,7 @@ export interface SiteDict {
   cases: {
     title: string;
     subtitle: string;
-    placeholderTitle: string;
-    placeholderDesc: string;
-    offerTitle: string;
-    offerDesc: string;
-    offerItems: string[];
-    quotePlaceholder: string;
-    quoteAuthor: string;
-    ctaTitle: string;
-    ctaDesc: string;
+    items: SiteCase[];
   };
   faq: {
     title: string;
@@ -208,8 +210,8 @@ const zh: SiteDict = {
     ],
     pricingTitle: '简单透明的价格',
     pricingSubtitle: '月付无压力，随时可停；年付送 2 个月',
-    casesTitle: '标杆店案例',
-    casesSubtitle: '标杆店案例征集中',
+    casesTitle: '合作案例',
+    casesSubtitle: '真实门店使用反馈',
     faqTitle: '常见问题',
     faqSubtitle: '关于上线、使用与付款的常见问题',
     ctaTitle: '准备好 3 分钟上线你的技师相册了吗？',
@@ -326,19 +328,38 @@ const zh: SiteDict = {
     ],
   },
   cases: {
-    title: '标杆店案例',
-    subtitle: '真实门店使用反馈与截图',
-    placeholderTitle: '标杆店案例征集中',
-    placeholderDesc:
-      '我们正在征集前 1–2 家标杆客户：免费或半价使用，换取案例授权 + 一句话评价 + 允许截图。',
-    offerTitle: '标杆客户计划',
-    offerDesc:
-      '前 1–2 家标杆客户可享免费或半价，条件是：授权我们使用门店案例、提供一句话评价、允许在官网展示相册截图（可隐去敏感信息）。',
-    offerItems: ['免费或半价使用', '案例授权', '一句话评价', '允许截图展示'],
-    quotePlaceholder: '「后台 3 分钟录完技师，客人打开链接就能看到谁空闲，WhatsApp 预约也方便多了。」',
-    quoteAuthor: '— 标杆店店长（征集中）',
-    ctaTitle: '想成为第一家标杆店？',
-    ctaDesc: '留下联系方式，我们会说明标杆客户计划的具体权益。',
+    title: '合作案例',
+    subtitle: '真实门店使用反馈',
+    items: [
+      {
+        id: 'donghai',
+        name: '东海龙宫',
+        category: '汤泉 · 养生休闲',
+        quote:
+          '以前客人想了解今天有哪些技师在岗，都要通过前台咨询。现在有了樱花相册，客人自己打开链接就能查看，预约沟通方便多了。',
+        author: '— 东海龙宫 · 客服经理',
+        image: '/app/site/case-donghai.jpg',
+        position: '50% 58%',
+      },
+      {
+        id: 'yihao',
+        name: '一号汤泉',
+        category: '汤泉 · 休闲服务',
+        quote:
+          '技师照片、介绍和在岗状态都能统一展示，前台不用反复回答客人的询问，管理起来更加直观，也省去了不少沟通时间。',
+        author: '— 一号汤泉 · 前台',
+        image: '/app/site/case-yihao.jpg',
+      },
+      {
+        id: 'ur',
+        name: 'UR SPA',
+        category: '高端酒店 SPA',
+        quote:
+          '我们很注重顾客体验和服务展示。樱花相册让技师信息更加清晰，顾客可以提前了解服务人员，预约流程也更加便捷。',
+        author: '— UR SPA · 负责人',
+        image: '/app/site/case-ur.jpg',
+      },
+    ],
   },
   faq: {
     title: '常见问题',
@@ -553,8 +574,8 @@ const en: SiteDict = {
     ],
     pricingTitle: 'Simple, transparent pricing',
     pricingSubtitle: 'Monthly with no pressure, cancel anytime; yearly includes 2 months free',
-    casesTitle: 'Reference shops',
-    casesSubtitle: 'Reference shop cases coming soon',
+    casesTitle: 'Partner cases',
+    casesSubtitle: 'Real feedback from partner shops',
     faqTitle: 'Frequently asked questions',
     faqSubtitle: 'About setup, usage and payment',
     ctaTitle: 'Ready to launch your staff album in 3 minutes?',
@@ -672,20 +693,38 @@ const en: SiteDict = {
     ],
   },
   cases: {
-    title: 'Reference shops',
-    subtitle: 'Real feedback and screenshots from shops',
-    placeholderTitle: 'Reference shop cases coming soon',
-    placeholderDesc:
-      'We are looking for our first 1–2 reference customers: free or half-price usage in exchange for case permission, a one-line review and screenshot approval.',
-    offerTitle: 'Reference customer programme',
-    offerDesc:
-      'The first 1–2 reference customers enjoy free or half-price usage in exchange for permission to use their shop case, a one-line review and approval to show album screenshots on our website (sensitive details can be hidden).',
-    offerItems: ['Free or half price', 'Case permission', 'One-line review', 'Screenshot approval'],
-    quotePlaceholder:
-      '"I entered all staff in 3 minutes, and customers can open the link to see who is free. WhatsApp booking is much easier now."',
-    quoteAuthor: '— Reference shop owner (coming soon)',
-    ctaTitle: 'Want to be our first reference shop?',
-    ctaDesc: 'Leave your contact details and we will explain the reference customer programme.',
+    title: 'Partner cases',
+    subtitle: 'Real feedback from partner shops',
+    items: [
+      {
+        id: 'donghai',
+        name: 'Donghai Longgong',
+        category: 'Hot spring · Wellness',
+        quote:
+          'Previously, guests who wanted to know which therapists were on duty had to ask the front desk. Now with Sakura Album, guests can open the link and check for themselves, which makes booking and communication much easier.',
+        author: '— Donghai Longgong · Customer Service Manager',
+        image: '/app/site/case-donghai.jpg',
+        position: '50% 58%',
+      },
+      {
+        id: 'yihao',
+        name: 'Yihao Hot Spring',
+        category: 'Hot spring · Leisure',
+        quote:
+          'Therapist photos, profiles and on-duty status are all shown in one place. The front desk no longer has to answer the same questions repeatedly, management is more straightforward, and we save a lot of time on communication.',
+        author: '— Yihao Hot Spring · Front Desk',
+        image: '/app/site/case-yihao.jpg',
+      },
+      {
+        id: 'ur',
+        name: 'UR SPA',
+        category: 'Luxury hotel spa',
+        quote:
+          'We care a lot about customer experience and how our services are presented. Sakura Album makes therapist information clearer, lets guests learn about our staff in advance, and makes booking more convenient.',
+        author: '— UR SPA · Manager',
+        image: '/app/site/case-ur.jpg',
+      },
+    ],
   },
   faq: {
     title: 'Frequently asked questions',
