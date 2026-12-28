@@ -11,7 +11,6 @@ import { AccountSettingsCard } from '../components/AccountSettings';
 import {
   CardIcon,
   ChevronRightIcon,
-  FlagIcon,
   LinkIcon,
   LogoutIcon,
   ShieldIcon,
@@ -28,8 +27,8 @@ import { Spinner } from '../components/UI';
 
 const LANG_OPTIONS = [
   { code: 'zh', label: '中文' },
-  { code: 'en', label: 'English' },
-  { code: 'ms', label: 'Bahasa Melayu' },
+  { code: 'en', label: '英文' },
+  { code: 'ms', label: '马来语' },
 ];
 
 const LANG_ORDER = ['zh', 'en', 'ms'];
@@ -267,30 +266,6 @@ export function SettingsPage() {
         <p className="mt-2.5 text-xs leading-5 text-zinc-400">
           当前套餐支持：{planLangs.join(' / ')}；修改会立即同步到相册。
         </p>
-      </MobileCard>
-
-      <MobileCard className="p-4">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-            <FlagIcon className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-zinc-900">举报入口说明</h2>
-          </div>
-        </div>
-        <div className="mt-3 space-y-2 rounded-xl bg-zinc-50 p-3.5 text-xs leading-5 text-zinc-600">
-          <p>
-            顾客在相册页底部可以点击「举报」，填写举报原因与补充说明（可选关联具体技师），提交后会记录到平台线索中，由平台审核处理。
-          </p>
-          <ul className="list-disc space-y-1 pl-4">
-            <li>举报原因必填（1–200 字），补充说明最多 1000 字</li>
-            <li>同一 IP 每分钟最多提交 10 次，防止恶意刷举报</li>
-            <li>涉及违规内容时，平台可一键下架对应技师或暂停相册</li>
-          </ul>
-          <p className="text-zinc-400">
-            相册地址：{`https://${tenant.slug}.welotg.com`}；如需修改店铺名称、地址、主题或水印，请前往「店铺信息」。
-          </p>
-        </div>
       </MobileCard>
 
       <TelegramSettingsCard />

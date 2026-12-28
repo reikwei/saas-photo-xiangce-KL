@@ -27,8 +27,8 @@ import { Spinner } from '../components/UI';
 
 const LANG_OPTIONS = [
   { code: 'zh', label: '中文' },
-  { code: 'en', label: 'English' },
-  { code: 'ms', label: 'Bahasa Melayu' },
+  { code: 'en', label: '英文' },
+  { code: 'ms', label: '马来语' },
 ];
 
 const LANG_ORDER = ['zh', 'en', 'ms'];

@@ -474,6 +474,10 @@ export function App() {
     );
   }
 
+  const shop = shopData.shop;
+  const whatsappDigits = (shop.whatsapp ?? '').replace(/\D/g, '');
+  const telegramUser = (shop.telegram ?? '').trim().replace(/^@/, '');
+
   return (
     <div class="page">
       <Header
@@ -534,7 +538,29 @@ export function App() {
                 {loadingMore ? dict.loadingMore : moreError ? dict.loadMoreError : dict.loadMore}
               </button>
             ) : (
-              <div class="list-end">{dict.allLoaded}</div>
+              <div class="list-end">
+                <span class="list-end-name">{shop.name}</span>
+                {whatsappDigits ? (
+                  <a
+                    class="list-end-link"
+                    href={`https://wa.me/${whatsappDigits}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    WhatsApp {shop.whatsapp}
+                  </a>
+                ) : null}
+                {telegramUser ? (
+                  <a
+                    class="list-end-link"
+                    href={`https://t.me/${encodeURIComponent(telegramUser)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Telegram @{telegramUser}
+                  </a>
+                ) : null}
+              </div>
             )}
           </>
         )}
