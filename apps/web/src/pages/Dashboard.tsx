@@ -158,7 +158,7 @@ export function DashboardPage() {
     {
       key: 'zones',
       title: '添加分区',
-      desc: '比如 A区、S区、T区，客人按区域找技师',
+      desc: '比如 中式按摩、足疗，客人按分区找技师',
       action: '去添加',
       done: zonesDone,
       to: '/zones',
@@ -166,18 +166,18 @@ export function DashboardPage() {
     {
       key: 'staff',
       title: '添加技师',
-      desc: '把店里的技师加进来，写上编号和姓名',
+      desc: '把店里的技师加进来，写上姓名、编号和分区',
       action: '去添加',
       done: staffDone,
-      to: staffDone ? '/staff' : '/staff/new',
+      to: '/staff',
     },
     {
       key: 'photo',
       title: '上传技师照片',
-      desc: '给技师上传照片，客人才会来预约',
+      desc: '给技师上传至少 1 张照片，客人才会来预约',
       action: '去上传',
       done: photoDone,
-      to: activeStaff[0] ? `/staff/${activeStaff[0].id}` : '/staff/new',
+      to: activeStaff[0] ? `/staff/${activeStaff[0].id}` : '/staff',
     },
   ];
   const completed = checklist.filter((c) => c.done).length;
@@ -232,11 +232,11 @@ export function DashboardPage() {
               <div className="min-w-0">
                 <h2 className="text-[15px] font-semibold text-zinc-900">新手指引</h2>
                 <p className="mt-0.5 text-xs leading-5 text-zinc-500">
-                  跟着 4 步做，客人就能看到你的相册
+                  还差 {checklist.length - completed} 步，相册就能上线
                 </p>
               </div>
               <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-semibold tabular-nums text-emerald-700 shadow-sm">
-                已完成 {completed} / {checklist.length}
+                已完成 {completed}/{checklist.length}
               </span>
             </div>
             <ProgressBar value={completed} max={checklist.length} className="mt-3" />
@@ -249,54 +249,64 @@ export function DashboardPage() {
                   key={item.key}
                   data-testid={`guide-step-${item.key}`}
                   data-state={item.done ? 'done' : isNext ? 'next' : 'todo'}
-                  className={`flex items-center gap-3 px-4 py-3.5 ${
-                    isNext ? 'bg-emerald-50/80 ring-1 ring-inset ring-emerald-200' : ''
-                  }`}
                 >
-                  <span
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
-                      item.done
-                        ? 'bg-emerald-100 text-emerald-600'
-                        : isNext
-                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
-                          : 'bg-zinc-100 text-zinc-500'
-                    }`}
-                  >
-                    {item.done ? (
-                      <CheckIcon className="h-4 w-4" strokeWidth={2.5} />
-                    ) : (
-                      index + 1
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <p
-                        className={`text-sm font-semibold ${
-                          item.done ? 'text-zinc-500' : 'text-zinc-900'
-                        }`}
-                      >
-                        {item.title}
-                      </p>
-                      {isNext ? (
-                        <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
-                          下一步
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="mt-0.5 text-xs leading-5 text-zinc-500">{item.desc}</p>
-                  </div>
                   <Link
                     to={item.to}
                     data-testid={`guide-action-${item.key}`}
-                    className={`inline-flex shrink-0 items-center justify-center rounded-xl transition active:scale-[0.98] ${
+                    className={`flex items-center gap-3 px-4 py-3.5 transition active:bg-zinc-50 ${
                       isNext
-                        ? 'h-12 bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm shadow-emerald-600/25 active:bg-emerald-700'
-                        : item.done
-                          ? 'h-11 border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-500 active:bg-zinc-100'
-                          : 'h-11 border border-emerald-200 bg-white px-3.5 text-sm font-semibold text-emerald-700 active:bg-emerald-50'
+                        ? 'bg-emerald-50/80 ring-1 ring-inset ring-emerald-200 active:bg-emerald-100/80'
+                        : ''
                     }`}
                   >
-                    {item.done ? '查看' : item.action}
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+                        item.done
+                          ? 'bg-emerald-100 text-emerald-600'
+                          : isNext
+                            ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
+                            : 'bg-zinc-100 text-zinc-500'
+                      }`}
+                    >
+                      {item.done ? (
+                        <CheckIcon className="h-4 w-4" strokeWidth={2.5} />
+                      ) : (
+                        index + 1
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p
+                          className={`text-sm font-semibold ${
+                            item.done ? 'text-zinc-500' : 'text-zinc-900'
+                          }`}
+                        >
+                          {item.title}
+                        </p>
+                        {isNext ? (
+                          <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                            下一步
+                          </span>
+                        ) : item.done ? (
+                          <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700">
+                            已完成
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 text-xs leading-5 text-zinc-500">{item.desc}</p>
+                    </div>
+                    <span
+                      data-testid={`guide-btn-${item.key}`}
+                      className={`inline-flex shrink-0 items-center justify-center rounded-xl ${
+                        isNext
+                          ? 'h-12 bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm shadow-emerald-600/25'
+                          : item.done
+                            ? 'h-11 border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-500'
+                            : 'h-11 border border-emerald-200 bg-white px-3.5 text-sm font-semibold text-emerald-700'
+                      }`}
+                    >
+                      {item.done ? '查看' : item.action}
+                    </span>
                   </Link>
                 </li>
               );
