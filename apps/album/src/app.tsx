@@ -23,7 +23,6 @@ import { Gate } from './components/Gate';
 import {
   InAppBrowserHint,
   detectInAppBrowser,
-  readInAppDismissed,
   type InAppBrowser,
 } from './components/InAppBrowserHint';
 import { ReportModal } from './components/ReportModal';
@@ -85,16 +84,9 @@ export function App() {
   const [browser] = useState<InAppBrowser>(() =>
     typeof navigator === 'undefined' ? null : detectInAppBrowser(navigator.userAgent || ''),
   );
-  const [dismissed, setDismissed] = useState(readInAppDismissed);
 
-  if (browser && !dismissed) {
-    return (
-      <InAppBrowserHint
-        browser={browser}
-        dict={dictFor(readSavedLang())}
-        onContinue={() => setDismissed(true)}
-      />
-    );
+  if (browser) {
+    return <InAppBrowserHint browser={browser} dict={dictFor(readSavedLang())} />;
   }
 
   return <AlbumApp />;

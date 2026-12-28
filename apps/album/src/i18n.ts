@@ -62,7 +62,6 @@ const zh = {
   gateTitleSuffix: '相册',
   inAppTitle: '请点击右上角 ···',
   inAppDesc: '选择「在浏览器中打开」/「在 Safari 中打开」体验更好',
-  inAppContinue: '继续在微信中查看',
 };
 
 export type Dict = typeof zh;
@@ -129,7 +128,6 @@ const en: Dict = {
   gateTitleSuffix: '',
   inAppTitle: 'Tap ··· in the top-right corner',
   inAppDesc: 'Choose "Open in Browser" / "Open in Safari" for a better experience',
-  inAppContinue: 'Continue in this app',
 };
 
 const ms: Dict = {
@@ -194,7 +192,6 @@ const ms: Dict = {
   gateTitleSuffix: '',
   inAppTitle: 'Tekan ··· di penjuru kanan atas',
   inAppDesc: 'Pilih "Buka dalam Pelayar" / "Buka dalam Safari" untuk pengalaman lebih baik',
-  inAppContinue: 'Teruskan dalam aplikasi ini',
 };
 
 export function dictFor(lang: Lang): Dict {

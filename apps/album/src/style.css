@@ -1528,10 +1528,10 @@ video {
 
 .inapp-arrow {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 52px);
-  right: 18px;
-  width: 104px;
-  height: 104px;
+  top: calc(env(safe-area-inset-top) + 6px);
+  right: 8px;
+  width: 92px;
+  height: 92px;
   color: var(--accent);
   pointer-events: none;
   animation: inapp-float 1.6s ease-in-out infinite;
@@ -1561,23 +1561,6 @@ video {
   font-size: 14px;
   line-height: 1.65;
   color: var(--muted);
-}
-
-.inapp-continue {
-  margin-top: 20px;
-  padding: 10px 20px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.inapp-continue:active {
-  background: var(--surface-2);
 }
 
 @keyframes inapp-float {
