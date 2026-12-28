@@ -349,7 +349,7 @@ const zh: SiteDict = {
       },
       {
         q: '技师状态怎么更新？',
-        a: '店长或前台在后台点一下即可切换空闲 / 上钟 / 等待 / 休息；上钟可设置时长，到点自动回到空闲，相册约 1 分钟内同步。',
+        a: '店长或前台在后台点一下即可切换空闲 / 上钟 / 等待 / 休息；上钟可设置时长，到点自动回到空闲，相册最快 10 秒同步。',
       },
       {
         q: '到期会怎样？',
@@ -692,7 +692,7 @@ const en: SiteDict = {
       },
       {
         q: 'How do staff statuses update?',
-        a: 'Owners or front desk can tap to switch between free / busy / waiting / off. Busy sessions can be timed and return to free automatically; the album syncs within about 1 minute.',
+        a: 'Owners or front desk can tap to switch between free / busy / waiting / off. Busy sessions can be timed and return to free automatically; the album syncs in as little as 10 seconds.',
       },
       {
         q: 'What happens when my plan expires?',
