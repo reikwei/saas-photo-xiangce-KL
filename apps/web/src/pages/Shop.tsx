@@ -150,8 +150,9 @@ export function ShopPage() {
     if (!shopName) nextErrors.shop_name = '请填写店铺名称';
     else if (shopName.length > 100) nextErrors.shop_name = '店铺名称最多 100 个字符';
     const whatsapp = form.whatsapp.trim();
-    if (whatsapp && !/^60\d{6,12}$/.test(whatsapp)) {
-      nextErrors.whatsapp = 'WhatsApp 需以 60 开头，6–12 位数字，例如 60123456789';
+    const whatsappDigits = whatsapp.replace(/[\s\-+().]/g, '');
+    if (whatsapp && !/^[1-9]\d{6,14}$/.test(whatsappDigits)) {
+      nextErrors.whatsapp = '请输入带国家区号的号码（如 +60 12-345 6789、+86 138 0013 8000）';
     }
     const telegram = form.telegram.trim();
     if (telegram && !/^@?[A-Za-z][A-Za-z0-9_]{4,31}$/.test(telegram)) {
@@ -179,7 +180,7 @@ export function ShopPage() {
         shop_name: shopName,
         address: form.address.trim() || null,
         map_url: mapUrl || null,
-        whatsapp: whatsapp || null,
+        whatsapp: whatsappDigits || null,
         telegram: telegram || null,
         hours: form.hours.trim() || null,
         theme: form.theme,
@@ -380,18 +381,20 @@ export function ShopPage() {
               <input
                 id="shop-whatsapp"
                 type="tel"
-                inputMode="numeric"
-                maxLength={14}
+                inputMode="tel"
+                maxLength={24}
                 value={form.whatsapp}
                 onChange={(e) => update('whatsapp', e.target.value)}
                 disabled={readOnly}
-                placeholder="60123456789"
+                placeholder="如 +60 12-345 6789"
                 className={`${mInput} ${errors.whatsapp ? 'border-red-400' : ''}`}
               />
               {errors.whatsapp ? (
                 <p className="mt-1.5 text-xs text-red-600">{errors.whatsapp}</p>
               ) : (
-                <p className="mt-1.5 text-xs text-zinc-400">需以 60 开头，6–12 位数字，例如 60123456789</p>
+                <p className="mt-1.5 text-xs text-zinc-400">
+                  支持任意国家区号，如 +60 12-345 6789、+86 138 0013 8000
+                </p>
               )}
             </div>
 

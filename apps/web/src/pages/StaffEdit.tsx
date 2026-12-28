@@ -204,6 +204,7 @@ export function StaffEditPage() {
         setStaff(res.staff);
         setForm(formFromStaff(res.staff));
         toast.success('技师资料已保存');
+        navigate('/');
       }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'code_exists') {

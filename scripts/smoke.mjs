@@ -766,6 +766,18 @@ async function main() {
     eq('公开接口反映修改', [pub.json?.shop?.hours, pub.json?.shop?.watermark, pub.json?.shop?.theme, pub.json?.shop?.address], ['11:00 - 03:00', 1, 'light', '测试地址 123']);
     const bad = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { whatsapp: '12345' } });
     eq('非法 whatsapp 400', [bad.status, bad.json?.error], [400, 'invalid_request']);
+    const badZero = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { whatsapp: '0123456789' } });
+    eq('0 开头 whatsapp 400', [badZero.status, badZero.json?.error], [400, 'invalid_request']);
+    const intlWa = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { whatsapp: '+86 138 0013 8000' },
+    });
+    eq('国际号码 whatsapp 归一化', [intlWa.status, intlWa.json?.shop?.whatsapp], [200, '8613800138000']);
+    const restoreWa = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { whatsapp: '60123456789' },
+    });
+    eq('恢复 whatsapp', [restoreWa.status, restoreWa.json?.shop?.whatsapp], [200, '60123456789']);
     const restored = await req('PATCH', '/api/app/shop', {
       cookie: ownerCookie,
       body: { hours: '10:00 - 02:00', watermark: 0, theme: 'dark', address: 'No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur' },

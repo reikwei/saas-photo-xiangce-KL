@@ -539,13 +539,13 @@ async function main() {
     eq('slug invalid_slug', short.json?.fields?.slug, 'invalid_slug');
 
     const wa1 = await req('POST', '/api/signup', {
-      body: { shop_name: '店', contact_name: '人', whatsapp: '123456789', email: `x-${RUN}@smoke.kl`, password: 'Abcd1234' },
+      body: { shop_name: '店', contact_name: '人', whatsapp: '0123456789', email: `x-${RUN}@smoke.kl`, password: 'Abcd1234' },
     });
-    eq('whatsapp 非 60 开头', wa1.json?.fields?.whatsapp, 'invalid_whatsapp');
+    eq('whatsapp 0 开头', wa1.json?.fields?.whatsapp, 'invalid_whatsapp');
     const wa2 = await req('POST', '/api/signup', {
-      body: { shop_name: '店', contact_name: '人', whatsapp: '6012345678901', email: `x-${RUN}@smoke.kl`, password: 'Abcd1234' },
+      body: { shop_name: '店', contact_name: '人', whatsapp: '6012345678901234', email: `x-${RUN}@smoke.kl`, password: 'Abcd1234' },
     });
-    eq('whatsapp 超 12 位', wa2.json?.fields?.whatsapp, 'invalid_whatsapp');
+    eq('whatsapp 超 15 位', wa2.json?.fields?.whatsapp, 'invalid_whatsapp');
     clearKvRateLimits();
     const wa3 = await req('POST', '/api/signup', {
       body: { shop_name: '店', contact_name: '人', whatsapp: '60abc12345', email: `x-${RUN}@smoke.kl`, password: 'Abcd1234' },
@@ -696,7 +696,7 @@ async function main() {
       body: {
         shop_name: '自动店名',
         contact_name: '自动店长',
-        whatsapp: '60123456789',
+        whatsapp: '+86 138 0013 8000',
         email: email2,
         password: PASSWORD,
         captcha_id: cap.id,
@@ -711,6 +711,8 @@ async function main() {
     createdTenantIds.push(tenant2Id);
     const t2 = dbGet('SELECT * FROM tenants WHERE id = ?', tenant2Id);
     check('DB 自动 slug 租户', t2 && t2.slug === autoSlug && t2.route_status === 'active' && t2.status === 'trial');
+    const sh2 = dbGet('SELECT * FROM shop_settings WHERE tenant_id = ?', tenant2Id);
+    eq('国际号码 whatsapp 归一化落库', sh2?.whatsapp, '8613800138000');
   }
 
   // ---------------------------------------------------------------- 重复 409

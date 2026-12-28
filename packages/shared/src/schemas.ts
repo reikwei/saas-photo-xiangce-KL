@@ -41,7 +41,8 @@ export const shopUpdateSchema = z.object({
   whatsapp: z
     .string()
     .trim()
-    .regex(/^60\d{6,12}$/, 'invalid_whatsapp')
+    .transform((v) => v.replace(/[\s\-+().]/g, ''))
+    .refine((v) => /^[1-9]\d{6,14}$/.test(v), 'invalid_whatsapp')
     .nullable()
     .optional(),
   telegram: z

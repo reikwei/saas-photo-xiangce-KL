@@ -18,7 +18,7 @@ const FIELD_ERROR_TEXT: Record<string, Record<string, string>> = {
   contact_name: { required: '请输入联系人', too_long: '联系人不能超过 40 个字' },
   whatsapp: {
     required: '请输入 WhatsApp 号码',
-    invalid_whatsapp: '请输入马来西亚号码（60 开头，如 +60 12-345 6789）',
+    invalid_whatsapp: '请输入带国家区号的号码（如 +60 12-345 6789、+86 138 0013 8000）',
   },
   email: { required: '请输入邮箱', invalid_email: '邮箱格式不正确' },
   password: {
@@ -263,8 +263,8 @@ export function SignupPage() {
     const wa = whatsapp.trim();
     if (!wa) errs.whatsapp = FIELD_ERROR_TEXT.whatsapp.required;
     else {
-      const digits = wa.replace(/[\s\-+]/g, '');
-      if (!/^60\d{7,10}$/.test(digits)) errs.whatsapp = FIELD_ERROR_TEXT.whatsapp.invalid_whatsapp;
+      const digits = wa.replace(/[\s\-+().]/g, '');
+      if (!/^[1-9]\d{6,14}$/.test(digits)) errs.whatsapp = FIELD_ERROR_TEXT.whatsapp.invalid_whatsapp;
     }
 
     const em = email.trim().toLowerCase();
@@ -577,7 +577,7 @@ export function SignupPage() {
                 <FieldError message={fieldErrors.whatsapp} />
                 {!fieldErrors.whatsapp ? (
                   <p className="mt-1.5 text-xs text-zinc-400">
-                    马来西亚号码，60 开头（如 +60 12-345 6789）
+                    支持任意国家区号，如 +60 12-345 6789、+86 138 0013 8000
                   </p>
                 ) : null}
               </div>

@@ -29,10 +29,10 @@ import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 export const signupRoutes = new Hono<AppEnv>();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const WHATSAPP_RE = /^60\d{7,10}$/;
+const WHATSAPP_RE = /^[1-9]\d{6,14}$/;
 
 function normalizeWhatsapp(raw: string): string | null {
-  const digits = raw.replace(/[\s\-+]/g, '');
+  const digits = raw.replace(/[\s\-+().]/g, '');
   if (!/^\d+$/.test(digits)) return null;
   if (!WHATSAPP_RE.test(digits)) return null;
   return digits;
