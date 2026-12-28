@@ -169,6 +169,12 @@ export interface SlugCheckResponse {
   reason?: 'invalid' | 'reserved' | 'taken';
 }
 
+export interface CaptchaResponse {
+  id: string;
+  svg: string;
+  code?: string;
+}
+
 export interface SignupResponse {
   tenant: {
     id: string;

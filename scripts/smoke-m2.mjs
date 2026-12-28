@@ -120,6 +120,14 @@ async function login(email, password, headers = {}, base = BASE) {
   return { ...res, cookie: getCookie(res) };
 }
 
+async function getCaptcha(base = BASE) {
+  const res = await req('GET', '/api/signup/captcha', { base });
+  if (res.status !== 200 || !res.json?.id || !res.json?.code) {
+    throw new Error(`captcha failed: ${res.status} ${res.text.slice(0, 200)}`);
+  }
+  return { id: res.json.id, code: res.json.code };
+}
+
 function findLocalDb() {
   const dir = join(root, '.wrangler/state/v3/d1/miniflare-D1DatabaseObject');
   let files;
@@ -170,7 +178,7 @@ function clearKvRateLimits() {
   for (const f of files) {
     try {
       const kv = new DatabaseSync(join(dir, f));
-      kv.prepare("DELETE FROM _mf_entries WHERE key LIKE 'rl:%'").run();
+      kv.prepare("DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key LIKE 'cap:%'").run();
       kv.close();
     } catch {
       // ignore
@@ -405,6 +413,85 @@ async function main() {
     eq('合法连字符', (await req('GET', '/api/signup/check-slug?slug=my-shop-1')).json, { available: true });
   }
 
+  // ---------------------------------------------------------------- 注册验证码
+  section('注册验证码');
+  {
+    clearKvRateLimits();
+    const cap = await req('GET', '/api/signup/captcha');
+    eq('captcha 200', cap.status, 200);
+    check('captcha id 32 位 hex', /^[0-9a-f]{32}$/.test(cap.json?.id ?? ''), `got ${cap.json?.id}`);
+    check(
+      'captcha code 4 位字符集',
+      /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/.test(cap.json?.code ?? ''),
+      `got ${cap.json?.code}`,
+    );
+    check(
+      'captcha svg 120x44',
+      typeof cap.json?.svg === 'string' &&
+        cap.json.svg.startsWith('<svg') &&
+        cap.json.svg.includes('width="120"') &&
+        cap.json.svg.includes('height="44"'),
+    );
+    check('captcha Cache-Control no-store', /no-store/.test(cap.headers.get('cache-control') ?? ''));
+
+    const validBody = {
+      shop_name: '验证码测试店',
+      contact_name: '验证码店长',
+      whatsapp: '60123456789',
+      email: `cap-${RUN}@smoke.kl`,
+      password: PASSWORD,
+      slug: `cap${RUN}`,
+    };
+    const missing = await req('POST', '/api/signup', { body: validBody });
+    eq('缺 captcha → 400 captcha_invalid', [missing.status, missing.json?.error], [400, 'captcha_invalid']);
+
+    const wrongCode = cap.json.code === 'AAAA' ? 'BBBB' : 'AAAA';
+    const wrong = await req('POST', '/api/signup', {
+      body: { ...validBody, captcha_id: cap.json.id, captcha_code: wrongCode },
+    });
+    eq('错误验证码 → 400 captcha_invalid', [wrong.status, wrong.json?.error], [400, 'captcha_invalid']);
+    const afterWrong = await req('POST', '/api/signup', {
+      body: { ...validBody, captcha_id: cap.json.id, captcha_code: cap.json.code },
+    });
+    eq('错误后同 id 已作废', [afterWrong.status, afterWrong.json?.error], [400, 'captcha_invalid']);
+
+    const expired = await req('POST', '/api/signup', {
+      body: { ...validBody, captcha_id: '0'.repeat(32), captcha_code: 'ABCD' },
+    });
+    eq('不存在/过期 id → 400 captcha_invalid', [expired.status, expired.json?.error], [400, 'captcha_invalid']);
+
+    clearKvRateLimits();
+    const cap2 = await req('GET', '/api/signup/captcha');
+    const ok = await req('POST', '/api/signup', {
+      body: { ...validBody, captcha_id: cap2.json.id, captcha_code: cap2.json.code.toLowerCase() },
+    });
+    check('小写验证码可注册 201', ok.status === 201, `status ${ok.status} ${ok.text.slice(0, 200)}`);
+    if (ok.status === 201) createdTenantIds.push(ok.json?.tenant?.id);
+    const reuse = await req('POST', '/api/signup', {
+      body: {
+        ...validBody,
+        email: `cap2-${RUN}@smoke.kl`,
+        slug: `cap2${RUN}`,
+        captcha_id: cap2.json.id,
+        captcha_code: cap2.json.code,
+      },
+    });
+    eq('验证码重用 → 400 captcha_invalid', [reuse.status, reuse.json?.error], [400, 'captcha_invalid']);
+
+    const fieldFirst = await req('POST', '/api/signup', {
+      body: { shop_name: '', captcha_id: 'bad', captcha_code: 'bad' },
+    });
+    eq('字段校验先于验证码', [fieldFirst.status, fieldFirst.json?.error], [400, 'validation_failed']);
+
+    clearKvRateLimits();
+    let lastCap = null;
+    for (let i = 0; i < 20; i++) lastCap = await req('GET', '/api/signup/captcha');
+    eq('captcha 前 20 次 200', lastCap.status, 200);
+    const cap21 = await req('GET', '/api/signup/captcha');
+    eq('captcha 第 21 次 429', [cap21.status, cap21.json?.error], [429, 'rate_limited']);
+    clearKvRateLimits();
+  }
+
   // ---------------------------------------------------------------- 注册校验
   section('注册校验失败');
   {
@@ -477,6 +564,7 @@ async function main() {
   let adminId = null;
   {
     clearKvRateLimits();
+    const cap = await getCaptcha();
     const res = await req('POST', '/api/signup', {
       body: {
         shop_name: '烟测养生馆',
@@ -485,6 +573,8 @@ async function main() {
         email: email1.toUpperCase(),
         password: PASSWORD,
         slug: slug1,
+        captcha_id: cap.id,
+        captcha_code: cap.code,
       },
     });
     check('signup 201', res.status === 201, `status ${res.status} ${res.text.slice(0, 200)}`);
@@ -600,6 +690,7 @@ async function main() {
   section('注册成功（自动生成 slug）');
   {
     clearKvRateLimits();
+    const cap = await getCaptcha();
     const res = await req('POST', '/api/signup', {
       body: {
         shop_name: '自动店名',
@@ -607,6 +698,8 @@ async function main() {
         whatsapp: '60123456789',
         email: email2,
         password: PASSWORD,
+        captcha_id: cap.id,
+        captcha_code: cap.code,
       },
     });
     check('自动 slug signup 201', res.status === 201, `status ${res.status} ${res.text.slice(0, 200)}`);
@@ -623,6 +716,7 @@ async function main() {
   section('重复 slug / email');
   {
     clearKvRateLimits();
+    const capSlug = await getCaptcha();
     const dupSlug = await req('POST', '/api/signup', {
       body: {
         shop_name: '重复',
@@ -631,9 +725,12 @@ async function main() {
         email: `dup-${RUN}@smoke.kl`,
         password: PASSWORD,
         slug: slug1,
+        captcha_id: capSlug.id,
+        captcha_code: capSlug.code,
       },
     });
     eq('重复 slug 409 slug_taken', [dupSlug.status, dupSlug.json?.error], [409, 'slug_taken']);
+    const capEmail = await getCaptcha();
     const dupEmail = await req('POST', '/api/signup', {
       body: {
         shop_name: '重复',
@@ -642,6 +739,8 @@ async function main() {
         email: email1.toUpperCase(),
         password: PASSWORD,
         slug: `dup${RUN}`,
+        captcha_id: capEmail.id,
+        captcha_code: capEmail.code,
       },
     });
     eq('重复 email 409 email_taken', [dupEmail.status, dupEmail.json?.error], [409, 'email_taken']);
@@ -670,6 +769,8 @@ async function main() {
   // ---------------------------------------------------------------- 路由开通失败路径
   section('注册时 CF 路由失败（不阻塞注册）');
   {
+    clearKvRateLimits();
+    const cap = await getCaptcha();
     const res = await req('POST', '/api/signup', {
       body: {
         shop_name: '失败路由店',
@@ -678,6 +779,8 @@ async function main() {
         email: emailFail,
         password: PASSWORD,
         slug: slugFail,
+        captcha_id: cap.id,
+        captcha_code: cap.code,
       },
     });
     check('失败路由 signup 仍 201', res.status === 201, `status ${res.status} ${res.text.slice(0, 200)}`);
@@ -1052,6 +1155,7 @@ async function main() {
   {
     const before = (await fetch(`${MOCK_BASE}/_mock/requests`).then((r) => r.json())).requests.length;
     clearKvRateLimits();
+    const cap = await getCaptcha(BASE_NO_TOKEN);
     const res = await req('POST', '/api/signup', {
       base: BASE_NO_TOKEN,
       body: {
@@ -1061,6 +1165,8 @@ async function main() {
         email: emailNoTok,
         password: PASSWORD,
         slug: slugNoTok,
+        captcha_id: cap.id,
+        captcha_code: cap.code,
       },
     });
     check('无 token signup 201', res.status === 201, `status ${res.status} ${res.text.slice(0, 200)}`);

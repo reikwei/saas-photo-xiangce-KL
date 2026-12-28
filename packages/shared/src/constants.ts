@@ -35,6 +35,9 @@ export const SIGNUP_RATE_LIMIT = 5;
 export const SIGNUP_RATE_WINDOW_SECONDS = 60 * 60;
 export const CHECK_SLUG_RATE_LIMIT = 60;
 export const CHECK_SLUG_RATE_WINDOW_SECONDS = 60;
+export const CAPTCHA_RATE_LIMIT = 20;
+export const CAPTCHA_RATE_WINDOW_SECONDS = 60;
+export const CAPTCHA_TTL_SECONDS = 300;
 export const ADMIN_PAGE_SIZE = 20;
 export const ADMIN_AUDIT_PAGE_SIZE = 50;
 

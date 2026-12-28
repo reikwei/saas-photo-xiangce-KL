@@ -16,9 +16,9 @@ import { ContactForm } from './ContactForm';
 function PhoneMock() {
   const { lang } = useSite();
   const staff = [
-    { code: 'A01', name: lang === 'zh' ? '林小雨' : 'Lin Xiaoyu', status: lang === 'zh' ? '空闲' : 'Free', tone: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30', dot: 'bg-emerald-400' },
-    { code: 'A02', name: lang === 'zh' ? '陈美琪' : 'Chen Meiqi', status: lang === 'zh' ? '上钟 35 分' : 'Busy 35m', tone: 'bg-red-500/15 text-red-300 ring-red-500/30', dot: 'bg-red-400' },
-    { code: 'S01', name: lang === 'zh' ? '张婉婷' : 'Zhang Wanting', status: lang === 'zh' ? '等待' : 'Waiting', tone: 'bg-amber-500/15 text-amber-300 ring-amber-500/30', dot: 'bg-amber-400' },
+    { code: 'A01', name: lang === 'zh' ? '林小雨' : 'Lin Xiaoyu', status: lang === 'zh' ? '空闲' : 'Free', tone: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30', dot: 'bg-emerald-400', photo: '/app/site/staff-1.jpg' },
+    { code: 'A02', name: lang === 'zh' ? '陈美琪' : 'Chen Meiqi', status: lang === 'zh' ? '上钟 35 分' : 'Busy 35m', tone: 'bg-red-500/15 text-red-300 ring-red-500/30', dot: 'bg-red-400', photo: '/app/site/staff-2.jpg' },
+    { code: 'S01', name: lang === 'zh' ? '张婉婷' : 'Zhang Wanting', status: lang === 'zh' ? '等待' : 'Waiting', tone: 'bg-amber-500/15 text-amber-300 ring-amber-500/30', dot: 'bg-amber-400', photo: '/app/site/staff-3.jpg' },
   ];
   return (
     <div className="relative mx-auto w-full max-w-[300px]" aria-hidden="true">
@@ -51,8 +51,8 @@ function PhoneMock() {
           <div className="mt-3 grid grid-cols-2 gap-2">
             {staff.map((s) => (
               <div key={s.code} className="overflow-hidden rounded-xl border border-white/10 bg-white/5">
-                <div className="flex aspect-[4/5] items-center justify-center bg-gradient-to-br from-zinc-700 to-zinc-800 text-lg font-bold text-zinc-500">
-                  {s.name.slice(0, 1)}
+                <div className="aspect-[4/5] overflow-hidden bg-zinc-800">
+                  <img src={s.photo} alt="" className="h-full w-full object-cover" draggable={false} />
                 </div>
                 <div className="p-2">
                   <p className="truncate text-[11px] font-medium text-zinc-100">

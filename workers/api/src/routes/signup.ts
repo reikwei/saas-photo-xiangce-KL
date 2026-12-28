@@ -1,5 +1,8 @@
 import { Hono } from 'hono';
 import {
+  CAPTCHA_RATE_LIMIT,
+  CAPTCHA_RATE_WINDOW_SECONDS,
+  CAPTCHA_TTL_SECONDS,
   CHECK_SLUG_RATE_LIMIT,
   CHECK_SLUG_RATE_WINDOW_SECONDS,
   SIGNUP_RATE_LIMIT,
@@ -13,7 +16,9 @@ import {
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { writeAudit } from '../lib/audit';
+import { generateCaptchaCode, generateCaptchaId, renderCaptchaSvg } from '../lib/captcha';
 import { albumUrl, appBaseUrl, provisionTenantRoute } from '../lib/cf';
+import { isProductionEnv } from '../lib/env';
 import { sendWelcomeEmail } from '../lib/email';
 import { runInBackground } from '../lib/http';
 import { hashPassword } from '../lib/password';
@@ -96,7 +101,7 @@ function validateSignupBody(raw: unknown): {
   } else {
     password = passwordRaw;
     if (password.length < 8) fields.password = 'too_short';
-    else if (password.length > 200) fields.password = 'too_long';
+    else if (password.length > 20) fields.password = 'too_long';
     else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) fields.password = 'weak_password';
   }
 
@@ -138,6 +143,25 @@ async function pickAutoSlug(db: D1Database): Promise<string> {
   }
   return generateRandomSlug(10);
 }
+
+signupRoutes.get('/captcha', async (c) => {
+  const rl = await consumeRateLimit(
+    c.env.KV,
+    `rl:captcha:${clientIp(c)}`,
+    CAPTCHA_RATE_LIMIT,
+    CAPTCHA_RATE_WINDOW_SECONDS,
+  );
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const code = generateCaptchaCode();
+  const id = generateCaptchaId();
+  await c.env.KV.put(`cap:${id}`, code.toLowerCase(), { expirationTtl: CAPTCHA_TTL_SECONDS });
+  const svg = renderCaptchaSvg(code);
+  const body: { id: string; svg: string; code?: string } = { id, svg };
+  if (!isProductionEnv(c.env, new URL(c.req.url).hostname)) body.code = code;
+  c.header('Cache-Control', 'no-store');
+  return c.json(body);
+});
 
 signupRoutes.get('/check-slug', async (c) => {
   const rl = await consumeRateLimit(
@@ -186,6 +210,30 @@ signupRoutes.post('/', async (c) => {
     return c.json({ error: 'validation_failed', fields: validated.fields }, 400);
   }
   const input = validated.data;
+
+  const bodyObj = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const captchaId = typeof bodyObj.captcha_id === 'string' ? bodyObj.captcha_id.trim() : '';
+  const captchaCode =
+    typeof bodyObj.captcha_code === 'string' ? bodyObj.captcha_code.trim().toLowerCase() : '';
+  if (!captchaId) return c.json({ error: 'captcha_invalid' }, 400);
+  const captchaKey = `cap:${captchaId}`;
+  let storedCaptcha: string | null = null;
+  try {
+    storedCaptcha = await c.env.KV.get(captchaKey);
+  } catch {
+    storedCaptcha = null;
+  }
+  try {
+    await c.env.KV.delete(captchaKey);
+  } catch {
+    // ignore KV delete failure
+  }
+  if (!captchaCode || !storedCaptcha || storedCaptcha !== captchaCode) {
+    return c.json({ error: 'captcha_invalid' }, 400);
+  }
 
   const emailTaken = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email) = lower(?)')
     .bind(input.email)

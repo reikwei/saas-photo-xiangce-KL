@@ -11,6 +11,7 @@
 - **错误格式**：`{ "error": "<code>" }`，部分错误附带 `resource` 或 `issues`：
   - `400 { error: "invalid_request", issues?: [{ path, message }] }` 请求体/参数校验失败（M1 接口与 `/api/admin/*`）
   - `400 { error: "validation_failed", fields: { ... } }` 注册校验失败（`POST /api/signup`，字段级错误码见 §5）
+  - `400 { error: "captcha_invalid" }` 注册验证码缺失、错误、过期或已使用（`POST /api/signup`）
   - `401 { error: "unauthorized" }` 未登录或 session 失效（`/api/auth/me`、`/api/app/*`、`/api/admin/*`）
   - `401 { error: "basic_auth_required" }` 总控后台 Basic Auth 门禁生效时缺少/错误的 `Authorization: Basic` 凭据（`/api/admin/*`；`/admin` HTML 返回 401 文本，均带 `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`）
   - `401 { error: "invalid_credentials" }` 登录邮箱或密码错误
@@ -771,6 +772,26 @@ Body：`{ "password": "1234" }`
 
 `reason`：`"invalid"`（格式/长度不合法或缺少参数）| `"reserved"`（保留词）| `"taken"`（已有租户使用）。
 
+### GET `/api/signup/captcha`
+
+获取注册图形验证码。公开，无需登录；限流 20 次/分钟/IP（KV `rl:captcha:<ip>`）→ 超限 `429 rate_limited`。
+
+- 生成 4 位验证码，字符集 `23456789ABCDEFGHJKMNPQRSTUVWXYZ`（去掉 `0`/`1`/`I`/`L`/`O` 等易混字符）；校验时大小写不敏感。
+- 生成 120×44 SVG（干扰线、噪点、轻微旋转、不同颜色、系统字体）。
+- `id` 为 16 字节随机数的 32 位小写 hex；KV `cap:<id>` 存验证码小写形式，TTL 300 秒。
+- 响应头 `Cache-Control: no-store`。
+
+**200 示例**
+
+```json
+{
+  "id": "9f2c1a7b4e6d8c0f1a2b3c4d5e6f7a8b",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"44\" ...>...</svg>"
+}
+```
+
+- 非生产环境（`ENVIRONMENT` 判定同 CSRF / Basic Auth：`localhost` / `127.0.0.1` 即非生产）额外返回 `code`（4 位大写验证码）供 smoke 测试使用；生产环境不返回 `code`。
+
 ### POST `/api/signup`
 
 公开，无需登录；限流 5 次/小时/IP（KV，含校验失败的请求）→ 超限 `429 rate_limited`。
@@ -784,7 +805,9 @@ Body：`{ "password": "1234" }`
   "whatsapp": "+60 12-345 6789",
   "email": "owner@example.com",
   "password": "Secret123",
-  "slug": "kangle-kl"
+  "slug": "kangle-kl",
+  "captcha_id": "9f2c1a7b4e6d8c0f1a2b3c4d5e6f7a8b",
+  "captcha_code": "A7K2"
 }
 ```
 
@@ -792,8 +815,11 @@ Body：`{ "password": "1234" }`
 - `contact_name`：必填，trim 后 1–40 字。
 - `whatsapp`：必填，允许 `+` / 空格 / 横线；去掉这些字符后必须为 `60` 开头、共 9–12 位数字（`^60\d{7,10}$`），归一化为 `60xxxxxxxxx` 存储。
 - `email`：必填，合法邮箱，trim + 小写；全局唯一（不区分大小写）。
-- `password`：必填，8–200 位，至少包含一个字母和一个数字。
+- `password`：必填，8–20 位，至少包含一个字母和一个数字。
 - `slug`：可选；不传/空字符串则自动生成 6 位小写字母数字（冲突自动重试）。传了则按 §5 check-slug 的规则校验（先 trim + 小写）。
+- `captcha_id`：必填，`GET /api/signup/captcha` 返回的 `id`。
+- `captcha_code`：必填，4 位验证码，大小写不敏感。
+- 校验顺序：先做字段校验（返回 `validation_failed`），字段合法后再校验验证码。验证码缺失、不存在、过期或不匹配 → `400 { "error": "captcha_invalid" }`。验证码一次性使用：无论成功失败都会删除 `cap:<id>`，不能重用。
 
 **校验失败 400**
 
@@ -818,9 +844,10 @@ Body：`{ "password": "1234" }`
 | `contact_name` | `required` / `too_long` |
 | `whatsapp` | `required` / `invalid_whatsapp` |
 | `email` | `required` / `invalid_email` |
-| `password` | `required` / `too_short`（< 8）/ `too_long`（> 200）/ `weak_password`（缺字母或数字） |
+| `password` | `required` / `too_short`（< 8）/ `too_long`（> 20）/ `weak_password`（缺字母或数字） |
 | `slug` | `invalid_slug` / `reserved_slug` |
 
+- 验证码缺失/错误/过期/重用 → `400 { "error": "captcha_invalid" }`（字段校验通过后检查）。
 - 邮箱已占用 → `409 { "error": "email_taken" }`（先于 slug 检查）。
 - slug 已占用 → `409 { "error": "slug_taken" }`。
 - 请求体不是合法 JSON → `400 { "error": "invalid_request" }`。
@@ -1361,7 +1388,7 @@ Telegram Bot API webhook 入口，无需登录。
 10. **CSRF**：浏览器写请求会自动带 `Origin`，同源/本地开发均通过；不要从其他域名直接调用写接口。
 11. **`/api/app/staff` 含软删除记录**：列表展示时按 `active === 1` 过滤，或用于「已下架」分组。
 12. **`created_at` 格式**：为 `YYYY-MM-DD HH:MM:SS`（UTC，无 `Z`），前端展示时按 UTC 解析（`new Date(s.replace(" ", "T") + "Z")`）。
-13. **注册页（`/signup`）**：`POST /api/signup` 校验失败返回 `400 { error: "validation_failed", fields: { ... } }`，按 `fields` 的键定位输入框、按错误码（`required` / `too_long` / `invalid_whatsapp` / `invalid_email` / `too_short` / `weak_password` / `invalid_slug` / `reserved_slug`）显示提示；`409 email_taken` / `slug_taken` 单独提示。slug 输入框可实时调 `GET /api/signup/check-slug?slug=`，返回 `{ available, reason? }`。注册成功 201 已自动登录（Cookie 已写入），直接跳 `admin_url` 或 `/app/`；`route_status` 为 `pending`/`failed` 时相册子域名可能尚未生效，可提示稍候或联系平台，但 `https://p.welotg.com/{slug}` 路径兜底立即可用。
+13. **注册页（`/signup`）**：`POST /api/signup` 校验失败返回 `400 { error: "validation_failed", fields: { ... } }`，按 `fields` 的键定位输入框、按错误码（`required` / `too_long` / `invalid_whatsapp` / `invalid_email` / `too_short` / `weak_password` / `invalid_slug` / `reserved_slug`）显示提示；`409 email_taken` / `slug_taken` 单独提示；`400 captcha_invalid` 提示验证码错误或已过期并刷新验证码。表单先调 `GET /api/signup/captcha` 展示图形验证码（点击图片刷新），提交时带 `captcha_id` + `captcha_code`；提交失败后自动刷新验证码。slug 输入框可实时调 `GET /api/signup/check-slug?slug=`，返回 `{ available, reason? }`。注册成功 201 已自动登录（Cookie 已写入），直接跳 `admin_url` 或 `/app/`；`route_status` 为 `pending`/`failed` 时相册子域名可能尚未生效，提示稍候或联系平台。已登录用户访问 `/signup` 直接跳对应后台（`platform` → `/admin/`，其他 → `/app/`）。
 14. **总控后台（`/admin`、`/admin/*`）**：与商家后台共用同一 SPA shell 与登录接口 `POST /api/auth/login`（平台管理员 `role = "platform"`，`tenant`/`plan` 为 `null`）。所有 `/api/admin/*` 需 platform 角色，非 platform 返回 `403 forbidden`。`/admin` 与 `/signup` 由 Worker 返回 `/app/index.html`（前端路由自行按 `location.pathname` 分发）。
 15. **代登录横幅**：`GET /api/auth/me` 返回 `impersonated: true` 时显示横幅（可用 `impersonated_by` 显示「由 XX 代登录」），并提供退出按钮（`POST /api/auth/logout` 后回 `/app/login` 或 `/admin`）。代登录 session 对 `/api/app/*` 读写均可用，但访问 `/api/admin/*` 会 `403`。
 16. **总控租户详情**：`GET /api/admin/tenants/:id` 的 `tenant.route_status`（`active | pending | failed`）与 `tenant.route_error` 用于展示子域名路由状态；`failed`/`pending` 时提供「重新开通路由」按钮调 `POST /api/admin/tenants/:id/provision-route`。`audit[].detail` 是 JSON 字符串，展示前需 `JSON.parse`。
@@ -1397,7 +1424,7 @@ Telegram Bot API webhook 入口，无需登录。
 
 - **slug 归一化**：`check-slug` 与注册的 `slug` 均先 `trim` 并转小写；校验顺序为「保留词 → 格式 → 已占用」（`demo`、`www` 等保留词返回 `reserved`/`reserved_slug`，即使长度不足 5 位）。
 - **注册校验错误格式**：`POST /api/signup` 用 `400 { error: "validation_failed", fields }`（brief 要求），与 M1 的 `400 invalid_request` + `issues` 不同；`/api/admin/*` 仍用 `invalid_request` + `issues`。
-- **注册限流**：`POST /api/signup` 5 次/小时/IP（含校验失败请求）；`GET /api/signup/check-slug` 60 次/分钟/IP。
+- **注册限流**：`POST /api/signup` 5 次/小时/IP（含校验失败请求）；`GET /api/signup/check-slug` 60 次/分钟/IP；`GET /api/signup/captcha` 20 次/分钟/IP。
 - **邮箱/slug 冲突顺序**：先查邮箱（`409 email_taken`），再查 slug（`409 slug_taken`）。
 - **自动 slug**：随机 6 位小写字母数字（`a-z0-9`），冲突重试；极端情况下退化为 8/10 位。
 - **无 `CF_API_TOKEN`**：注册保持 `route_status = "pending"`；`provision-route` 对已 `active` 租户保持 `active`，否则置 `pending` 并清空 `route_error`。

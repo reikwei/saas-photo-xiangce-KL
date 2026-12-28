@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, api, errorMessage } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import type { SignupResponse, SlugCheckResponse } from '../types';
+import type { CaptchaResponse, SignupResponse, SlugCheckResponse } from '../types';
 import {
   AlertCircle,
   CheckCircle2,
   EyeIcon,
   EyeOffIcon,
+  RefreshIcon,
   SpinnerIcon,
 } from '../components/Icons';
 import { RouteStatusBadge } from '../components/AdminUI';
@@ -23,8 +24,12 @@ const FIELD_ERROR_TEXT: Record<string, Record<string, string>> = {
   password: {
     required: '请输入密码',
     too_short: '密码至少 8 位',
-    too_long: '密码过长',
+    too_long: '密码不能超过 20 位',
     weak_password: '密码需同时包含字母和数字',
+  },
+  captcha_code: {
+    required: '请输入验证码',
+    invalid: '验证码错误或已过期，请重新输入',
   },
   slug: {
     invalid_slug: '子域名需为 5–20 位小写字母/数字，可含连字符（不能开头/结尾/连续）',
@@ -56,8 +61,39 @@ function FieldError({ message }: { message?: string }) {
   );
 }
 
+function BrandHeader() {
+  return (
+    <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/90 backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-[430px] items-center justify-between gap-2 px-4">
+        <a href="https://photo.welotg.com/" className="flex min-w-0 items-center gap-2">
+          <img
+            src="/app/logo.png"
+            alt="樱花相册"
+            className="h-8 w-8 shrink-0 rounded-lg object-cover shadow-sm"
+          />
+          <span className="truncate text-sm font-bold text-zinc-900">樱花相册</span>
+        </a>
+        <div className="flex shrink-0 items-center gap-2">
+          <a
+            href="https://photo.welotg.com/"
+            className="text-xs font-medium text-zinc-600 transition hover:text-zinc-900"
+          >
+            官网首页
+          </a>
+          <a
+            href="/app/login"
+            className="inline-flex items-center justify-center rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-50"
+          >
+            登录商家后台
+          </a>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 export function SignupPage() {
-  const { auth } = useAuth();
+  const { auth, loading } = useAuth();
   const [shopName, setShopName] = useState('');
   const [contactName, setContactName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
@@ -65,6 +101,14 @@ export function SignupPage() {
   const [password, setPassword] = useState('');
   const [slug, setSlug] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [captchaId, setCaptchaId] = useState('');
+  const [captchaSvg, setCaptchaSvg] = useState('');
+  const [captchaCode, setCaptchaCode] = useState('');
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+  const [captchaLoadError, setCaptchaLoadError] = useState<string | null>(null);
+  const captchaSeq = useRef(0);
+  const captchaInitialized = useRef(false);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -78,6 +122,42 @@ export function SignupPage() {
   useEffect(() => {
     document.title = '免费注册试用 · 樱花相册';
   }, []);
+
+  useEffect(() => {
+    if (loading || !auth) return;
+    if (auth.user.role === 'platform') window.location.replace('/admin/');
+    else window.location.replace('/app/');
+  }, [auth, loading]);
+
+  const loadCaptcha = async () => {
+    const seq = ++captchaSeq.current;
+    setCaptchaLoading(true);
+    setCaptchaLoadError(null);
+    try {
+      const res = await api.get<CaptchaResponse>('/api/signup/captcha');
+      if (seq !== captchaSeq.current) return;
+      setCaptchaId(res.id);
+      setCaptchaSvg(res.svg);
+    } catch (err) {
+      if (seq !== captchaSeq.current) return;
+      setCaptchaId('');
+      setCaptchaSvg('');
+      setCaptchaLoadError(
+        err instanceof ApiError && err.code === 'rate_limited'
+          ? '验证码获取过于频繁，请稍后再试'
+          : '验证码加载失败，点击图片重试',
+      );
+    } finally {
+      if (seq === captchaSeq.current) setCaptchaLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (loading || auth || captchaInitialized.current) return;
+    captchaInitialized.current = true;
+    void loadCaptcha();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, auth]);
 
   useEffect(() => {
     const raw = slug.trim().toLowerCase();
@@ -145,6 +225,12 @@ export function SignupPage() {
     });
   };
 
+  const refreshCaptcha = () => {
+    setCaptchaCode('');
+    clearFieldError('captcha_code');
+    void loadCaptcha();
+  };
+
   const validateForm = (): Record<string, string> => {
     const errs: Record<string, string> = {};
     const shop = shopName.trim();
@@ -168,7 +254,7 @@ export function SignupPage() {
 
     if (!password) errs.password = FIELD_ERROR_TEXT.password.required;
     else if (password.length < 8) errs.password = FIELD_ERROR_TEXT.password.too_short;
-    else if (password.length > 200) errs.password = FIELD_ERROR_TEXT.password.too_long;
+    else if (password.length > 20) errs.password = FIELD_ERROR_TEXT.password.too_long;
     else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
       errs.password = FIELD_ERROR_TEXT.password.weak_password;
     }
@@ -181,6 +267,12 @@ export function SignupPage() {
         errs.slug = FIELD_ERROR_TEXT.slug.invalid_slug;
       }
     }
+
+    const code = captchaCode.trim();
+    if (!captchaId) errs.captcha_code = '验证码加载失败，请点击图片刷新';
+    else if (!code) errs.captcha_code = '请输入验证码';
+    else if (code.length !== 4) errs.captcha_code = '请输入 4 位验证码';
+
     return errs;
   };
 
@@ -203,14 +295,20 @@ export function SignupPage() {
         whatsapp: whatsapp.trim(),
         email: email.trim().toLowerCase(),
         password,
+        captcha_id: captchaId,
+        captcha_code: captchaCode.trim(),
       };
       const s = slug.trim().toLowerCase();
       if (s) payload.slug = s;
       const res = await api.post<SignupResponse>('/api/signup', payload);
       setResult(res);
     } catch (err) {
+      setCaptchaCode('');
       if (err instanceof ApiError) {
-        if (err.code === 'validation_failed' && err.fields) {
+        if (err.code === 'captcha_invalid') {
+          setFieldErrors({ captcha_code: '验证码错误或已过期，请重新输入' });
+          setFormError(null);
+        } else if (err.code === 'validation_failed' && err.fields) {
           const mapped: Record<string, string> = {};
           for (const [key, code] of Object.entries(err.fields)) {
             mapped[key] = FIELD_ERROR_TEXT[key]?.[code] ?? `校验失败（${code}）`;
@@ -231,6 +329,7 @@ export function SignupPage() {
       } else {
         setFormError(errorMessage(err));
       }
+      void loadCaptcha();
     } finally {
       setSubmitting(false);
     }
@@ -239,27 +338,26 @@ export function SignupPage() {
   const inputCls =
     'w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm text-zinc-900 shadow-sm outline-none transition placeholder:text-zinc-400 focus:border-red-500 focus:ring-2 focus:ring-red-500/20';
 
+  if (loading || auth) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#faf9f6] px-4">
+        <div className="flex items-center gap-2 text-sm text-zinc-500">
+          <SpinnerIcon className="h-4 w-4" />
+          {auth ? '正在跳转…' : '正在检查登录状态…'}
+        </div>
+      </div>
+    );
+  }
+
   if (result) {
     const { tenant, album_url, route_status } = result;
-    const fallbackUrl = `${window.location.origin}/${tenant.slug}`;
     return (
-      <div className="min-h-screen bg-[#faf9f6]">
-        <header className="border-b border-zinc-200 bg-white/90 backdrop-blur">
-          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-            <a href="https://photo.welotg.com/" className="flex items-center gap-2.5">
-              <img
-                src="/app/logo.png"
-                alt="樱花相册"
-                className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
-              />
-              <span className="text-sm font-bold text-zinc-900">樱花相册</span>
-            </a>
-          </div>
-        </header>
+      <div className="flex min-h-screen flex-col bg-[#faf9f6]">
+        <BrandHeader />
 
-        <div className="flex items-center justify-center px-4 py-10">
-          <div className="w-full max-w-lg" data-testid="signup-success">
-            <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+        <main className="flex flex-1 justify-center px-4 py-6">
+          <div className="w-full max-w-[430px]" data-testid="signup-success">
+            <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
               <div className="text-center">
                 <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
                   <CheckCircle2 className="h-7 w-7" />
@@ -289,19 +387,6 @@ export function SignupPage() {
                   </dd>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <dt className="text-zinc-500">路径兜底地址</dt>
-                  <dd className="break-all text-right">
-                    <a
-                      href={fallbackUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono text-xs text-red-700 hover:underline"
-                    >
-                      {fallbackUrl}
-                    </a>
-                  </dd>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
                   <dt className="text-zinc-500">试用到期</dt>
                   <dd className="text-xs text-zinc-700">{formatDate(tenant.trial_ends_at)}</dd>
                 </div>
@@ -319,17 +404,15 @@ export function SignupPage() {
                 </p>
               ) : route_status === 'pending' ? (
                 <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm leading-6 text-amber-900">
-                  子域名路由正在开通中，稍候生效；可先使用路径兜底地址{' '}
-                  <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
+                  子域名路由正在开通中，稍候生效。
                 </p>
               ) : (
                 <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm leading-6 text-red-800">
-                  子域名自动开通失败，请联系平台处理；可先使用路径兜底地址{' '}
-                  <span className="break-all font-mono text-xs">{fallbackUrl}</span> 访问相册。
+                  子域名自动开通失败，请联系平台处理。
                 </p>
               )}
 
-              <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+              <div className="mt-6 flex flex-col gap-2">
                 <button
                   type="button"
                   data-testid="signup-enter-app"
@@ -352,7 +435,11 @@ export function SignupPage() {
               </p>
             </div>
           </div>
-        </div>
+        </main>
+
+        <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-400">
+          © 2026 樱花相册 · Kuala Lumpur · Malaysia
+        </footer>
       </div>
     );
   }
@@ -390,72 +477,18 @@ export function SignupPage() {
   })();
 
   return (
-    <div className="min-h-screen bg-[#faf9f6]">
-      <header className="sticky top-0 z-40 border-b border-zinc-200/80 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <a href="https://photo.welotg.com/" className="flex items-center gap-2.5">
-            <img
-              src="/app/logo.png"
-              alt="樱花相册"
-              className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm"
-            />
-            <span className="text-sm font-bold text-zinc-900">樱花相册</span>
-          </a>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <a
-              href="https://photo.welotg.com/"
-              className="hidden text-sm font-medium text-zinc-600 transition hover:text-zinc-900 sm:inline"
-            >
-              官网首页
-            </a>
-            <a
-              href="/app/login"
-              className="inline-flex items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-50"
-            >
-              登录商家后台
-            </a>
+    <div className="flex min-h-screen flex-col bg-[#faf9f6]">
+      <BrandHeader />
+
+      <main className="flex flex-1 justify-center px-4 py-6">
+        <div className="w-full max-w-[430px]">
+          <div className="mb-4 text-center">
+            <h1 className="text-2xl font-bold tracking-tight text-zinc-900">免费注册试用</h1>
+            <p className="mt-1.5 text-sm text-zinc-500">3 分钟创建你的私有相册</p>
           </div>
-        </div>
-      </header>
 
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-5 lg:py-12">
-        <div className="hidden lg:col-span-2 lg:block">
-          <div className="sticky top-24 overflow-hidden rounded-3xl bg-zinc-950 p-8 text-white">
-            <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-red-500/25 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-20 -left-12 h-56 w-56 rounded-full bg-rose-500/20 blur-3xl" />
-            <div className="relative">
-              <h1 className="text-2xl font-bold leading-snug tracking-tight sm:text-3xl">
-                3 分钟上线
-                <br />
-                你的技师相册
-              </h1>
-              <ul className="mt-6 space-y-3 text-sm leading-6 text-zinc-300">
-                <li>· 专属子域名相册，顾客扫码即可查看在岗技师</li>
-                <li>· 实时状态：空闲 / 上钟 / 等待，一目了然</li>
-                <li>· 商家后台管理技师、照片、分区与团队账号</li>
-                <li>· 注册即自动开通，无需等待人工配置</li>
-              </ul>
-              <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4 text-xs leading-5 text-zinc-300">
-                <p className="font-medium text-white">注册后你将获得</p>
-                <p className="mt-1.5">
-                  专业版全部功能试用 14 天：40 位技师、8 个分区、照片与视频上传、多语言相册。
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-3">
-          <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-7">
-            <h2 className="text-xl font-bold tracking-tight text-zinc-900">免费注册试用</h2>
-
-            {auth ? (
-              <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs leading-5 text-sky-800">
-                当前已登录为 {auth.user.email}，提交注册后将切换到新店铺的店长账号。
-              </div>
-            ) : null}
-
-            <form onSubmit={handleSubmit} className="mt-6 space-y-5" noValidate>
+          <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
               {formError ? (
                 <div
                   role="alert"
@@ -466,86 +499,84 @@ export function SignupPage() {
                 </div>
               ) : null}
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="signup-shop-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
-                    店名 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="signup-shop-name"
-                    type="text"
-                    value={shopName}
-                    onChange={(e) => {
-                      setShopName(e.target.value);
-                      clearFieldError('shop_name');
-                    }}
-                    placeholder="如：康乐养生馆"
-                    maxLength={60}
-                    className={inputCls}
-                  />
-                  <FieldError message={fieldErrors.shop_name} />
-                </div>
-                <div>
-                  <label htmlFor="signup-contact-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
-                    联系人 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="signup-contact-name"
-                    type="text"
-                    value={contactName}
-                    onChange={(e) => {
-                      setContactName(e.target.value);
-                      clearFieldError('contact_name');
-                    }}
-                    placeholder="如：陈店长"
-                    maxLength={40}
-                    className={inputCls}
-                  />
-                  <FieldError message={fieldErrors.contact_name} />
-                </div>
+              <div>
+                <label htmlFor="signup-shop-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  店名 <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="signup-shop-name"
+                  type="text"
+                  value={shopName}
+                  onChange={(e) => {
+                    setShopName(e.target.value);
+                    clearFieldError('shop_name');
+                  }}
+                  placeholder="如：康乐养生馆"
+                  maxLength={60}
+                  className={inputCls}
+                />
+                <FieldError message={fieldErrors.shop_name} />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="signup-whatsapp" className="mb-1.5 block text-sm font-medium text-zinc-700">
-                    WhatsApp 号码 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="signup-whatsapp"
-                    type="tel"
-                    value={whatsapp}
-                    onChange={(e) => {
-                      setWhatsapp(e.target.value);
-                      clearFieldError('whatsapp');
-                    }}
-                    placeholder="如：+60 12-345 6789"
-                    className={inputCls}
-                  />
-                  <FieldError message={fieldErrors.whatsapp} />
-                  {!fieldErrors.whatsapp ? (
-                    <p className="mt-1.5 text-xs text-zinc-400">
-                      马来西亚号码，60 开头（如 +60 12-345 6789）
-                    </p>
-                  ) : null}
-                </div>
-                <div>
-                  <label htmlFor="signup-email" className="mb-1.5 block text-sm font-medium text-zinc-700">
-                    登录邮箱 <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    id="signup-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      clearFieldError('email');
-                    }}
-                    placeholder="your@email.com"
-                    className={inputCls}
-                  />
-                  <FieldError message={fieldErrors.email} />
-                </div>
+              <div>
+                <label htmlFor="signup-contact-name" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  联系人 <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="signup-contact-name"
+                  type="text"
+                  value={contactName}
+                  onChange={(e) => {
+                    setContactName(e.target.value);
+                    clearFieldError('contact_name');
+                  }}
+                  placeholder="如：陈店长"
+                  maxLength={40}
+                  className={inputCls}
+                />
+                <FieldError message={fieldErrors.contact_name} />
+              </div>
+
+              <div>
+                <label htmlFor="signup-whatsapp" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  WhatsApp 号码 <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="signup-whatsapp"
+                  type="tel"
+                  value={whatsapp}
+                  onChange={(e) => {
+                    setWhatsapp(e.target.value);
+                    clearFieldError('whatsapp');
+                  }}
+                  placeholder="如：+60 12-345 6789"
+                  className={inputCls}
+                />
+                <FieldError message={fieldErrors.whatsapp} />
+                {!fieldErrors.whatsapp ? (
+                  <p className="mt-1.5 text-xs text-zinc-400">
+                    马来西亚号码，60 开头（如 +60 12-345 6789）
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
+                <label htmlFor="signup-email" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  登录邮箱 <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="signup-email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError('email');
+                  }}
+                  placeholder="your@email.com"
+                  className={inputCls}
+                />
+                <FieldError message={fieldErrors.email} />
               </div>
 
               <div>
@@ -562,7 +593,7 @@ export function SignupPage() {
                       setPassword(e.target.value);
                       clearFieldError('password');
                     }}
-                    placeholder="至少 8 位，包含字母和数字"
+                    placeholder="8–20 位，包含字母和数字"
                     className={`${inputCls} pr-10`}
                   />
                   <button
@@ -580,7 +611,7 @@ export function SignupPage() {
                 </div>
                 <FieldError message={fieldErrors.password} />
                 {!fieldErrors.password ? (
-                  <p className="mt-1.5 text-xs text-zinc-400">8–200 位，至少包含一个字母和一个数字</p>
+                  <p className="mt-1.5 text-xs text-zinc-400">登录密码 8–20 位</p>
                 ) : null}
               </div>
 
@@ -621,8 +652,70 @@ export function SignupPage() {
                 {fieldErrors.slug ? <FieldError message={fieldErrors.slug} /> : slugHint}
                 <p className="mt-1.5 break-all text-xs text-zinc-400">
                   相册预览：<span className="font-mono">https://{slugPreview}.welotg.com</span>
-                  {' · '}兜底：<span className="font-mono">{window.location.origin}/{slugPreview}</span>
                 </p>
+              </div>
+
+              <div>
+                <label htmlFor="signup-captcha" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                  验证码 <span className="text-red-500">*</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="signup-captcha"
+                    data-testid="signup-captcha-input"
+                    type="text"
+                    inputMode="text"
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={4}
+                    value={captchaCode}
+                    onChange={(e) => {
+                      setCaptchaCode(e.target.value.replace(/\s/g, '').toUpperCase());
+                      clearFieldError('captcha_code');
+                    }}
+                    placeholder="请输入验证码"
+                    className={`${inputCls} min-w-0 flex-1`}
+                  />
+                  <button
+                    type="button"
+                    data-testid="signup-captcha-refresh"
+                    onClick={refreshCaptcha}
+                    aria-label="刷新验证码"
+                    title="点击刷新验证码"
+                    className="relative h-[42px] w-[120px] shrink-0 overflow-hidden rounded-xl border border-zinc-300 bg-white shadow-sm transition hover:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                  >
+                    {captchaSvg ? (
+                      <img
+                        data-testid="signup-captcha-img"
+                        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(captchaSvg)}`}
+                        alt="验证码"
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center text-xs text-zinc-400">
+                        {captchaLoading ? '加载中…' : '点击重试'}
+                      </span>
+                    )}
+                    {captchaLoading && captchaSvg ? (
+                      <span className="absolute inset-0 flex items-center justify-center bg-white/70 text-xs text-zinc-500">
+                        刷新中…
+                      </span>
+                    ) : null}
+                    <span className="pointer-events-none absolute bottom-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-white/90 text-zinc-500 shadow-sm">
+                      <RefreshIcon className="h-3 w-3" />
+                    </span>
+                  </button>
+                </div>
+                <FieldError message={fieldErrors.captcha_code} />
+                {!fieldErrors.captcha_code ? (
+                  captchaLoadError ? (
+                    <p className="mt-1.5 text-xs text-red-600">{captchaLoadError}</p>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-zinc-400">点击图片可刷新，不区分大小写</p>
+                  )
+                ) : null}
               </div>
 
               <button
@@ -640,7 +733,7 @@ export function SignupPage() {
             </form>
           </div>
         </div>
-      </div>
+      </main>
 
       <footer className="border-t border-zinc-200 bg-white py-6 text-center text-xs text-zinc-400">
         © 2026 樱花相册 · Kuala Lumpur · Malaysia

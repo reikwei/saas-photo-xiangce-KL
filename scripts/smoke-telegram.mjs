@@ -93,6 +93,14 @@ async function login(emailAddr, password, base = BASE) {
   return { ...res, cookie: getCookie(res) };
 }
 
+async function getCaptcha(base = BASE) {
+  const res = await req('GET', '/api/signup/captcha', { base });
+  if (res.status !== 200 || !res.json?.id || !res.json?.code) {
+    throw new Error(`captcha failed: ${res.status} ${res.text.slice(0, 200)}`);
+  }
+  return { id: res.json.id, code: res.json.code };
+}
+
 async function waitFor(fn, timeoutMs = 4000, intervalMs = 50) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -156,7 +164,7 @@ function clearKvRateLimits() {
     try {
       const kv = new DatabaseSync(join(dir, f));
       kv.prepare(
-        "DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key = 'tg:webhook_secret_registered'",
+        "DELETE FROM _mf_entries WHERE key LIKE 'rl:%' OR key LIKE 'cap:%' OR key = 'tg:webhook_secret_registered'",
       ).run();
       kv.close();
     } catch {
@@ -473,6 +481,7 @@ async function main() {
   let tenantId = null;
   {
     clearKvRateLimits();
+    const cap = await getCaptcha();
     const res = await req('POST', '/api/signup', {
       body: {
         shop_name: 'TG烟测店',
@@ -481,6 +490,8 @@ async function main() {
         email,
         password: PASSWORD,
         slug,
+        captcha_id: cap.id,
+        captcha_code: cap.code,
       },
     });
     check('signup 201', res.status === 201, `status ${res.status} ${res.text.slice(0, 200)}`);

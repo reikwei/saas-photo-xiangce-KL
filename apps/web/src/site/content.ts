@@ -175,10 +175,10 @@ const zh: SiteDict = {
   },
   home: {
     badge: '吉隆坡养生按摩店专用',
-    heroTitle: '3 分钟上线你的技师相册',
+    heroTitle: '3 分钟创建你的私有相册',
     heroSubtitle: '手机打开即用 · 中英双语 · WhatsApp 一键联系',
     heroDesc:
-      '给吉隆坡养生按摩店用的「今日在岗相册」：后台 3 分钟录完技师，客人实时看到谁空闲，WhatsApp 一键预约。',
+      '「樱花相册」：后台 3 分钟录完技师，客人实时看到谁空闲，WhatsApp Telegram 一键预约。',
     heroPoints: ['3 分钟上线', '实时在岗状态', '客人免装 App', '中英双语', '月付无压力'],
     pointsTitle: '为什么选择樱花相册',
     pointsSubtitle: '专为吉隆坡华人养生按摩店设计，开箱即用',
@@ -198,11 +198,11 @@ const zh: SiteDict = {
       },
       {
         title: '相册 H5 免装 App',
-        desc: '客人不用下载 App，在微信 / WhatsApp 里点开链接就能看今日在岗技师与介绍。',
+        desc: '客人网页查阅，WhatsApp / Telegram 可直接查阅技师介绍。',
       },
       {
         title: '后台 3 分钟录完',
-        desc: '注册后录入技师、上传照片、发链接即可上线；支持分区、双语与 WhatsApp 一键预约。',
+        desc: '注册后录入上传照片即可上线；支持分区、双语与 WhatsApp / Telegram 一键预约。',
       },
     ],
     pricingTitle: '简单透明的价格',
@@ -520,10 +520,10 @@ const en: SiteDict = {
   },
   home: {
     badge: 'Built for KL wellness & massage shops',
-    heroTitle: 'Launch your staff album in 3 minutes',
+    heroTitle: 'Create your private album in 3 minutes',
     heroSubtitle: 'Open on any phone · Chinese & English · One-tap WhatsApp contact',
     heroDesc:
-      "Today's Staff Album for Kuala Lumpur wellness and massage shops: enter your staff in 3 minutes, let customers see who is available in real time, and book via WhatsApp in one tap.",
+      '"Sakura Album": enter your staff in 3 minutes, let customers see who is available in real time, and book via WhatsApp or Telegram in one tap.',
     heroPoints: ['Live in 3 minutes', 'Real-time availability', 'No app for customers', 'Bilingual', 'Cancel anytime'],
     pointsTitle: 'Why Sakura Album',
     pointsSubtitle: 'Designed for Chinese wellness and massage shops in Kuala Lumpur',
@@ -543,11 +543,11 @@ const en: SiteDict = {
       },
       {
         title: 'H5 album, no app install',
-        desc: 'Customers do not need to install an app. Open the link in WeChat, WhatsApp or any mobile browser to see staff on duty today.',
+        desc: 'Customers browse on the web — open the link in WhatsApp or Telegram to view staff profiles.',
       },
       {
         title: 'Set up in 3 minutes',
-        desc: 'Sign up, add staff, upload photos and share your link. Supports zones, bilingual display and one-tap WhatsApp booking.',
+        desc: 'Sign up, add staff and upload photos to go live. Supports zones, bilingual display and one-tap WhatsApp / Telegram booking.',
       },
     ],
     pricingTitle: 'Simple, transparent pricing',
