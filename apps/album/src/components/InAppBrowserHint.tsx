@@ -26,14 +26,14 @@ export function InAppBrowserHint({
     >
       <svg class="inapp-arrow" viewBox="0 0 120 120" aria-hidden="true">
         <path
-          d="M14 106 C 30 66, 56 38, 96 18"
+          d="M14 106 C 34 88, 66 70, 102 56"
           fill="none"
           stroke="currentColor"
           stroke-width="6"
           stroke-linecap="round"
         />
         <path
-          d="M72 14 L 100 16 L 98 44"
+          d="M80 44 L 106 56 L 94 82"
           fill="none"
           stroke="currentColor"
           stroke-width="6"
