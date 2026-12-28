@@ -841,12 +841,12 @@ export function StaffEditPage() {
           ) : (
             <div className="mt-3 grid grid-cols-3 gap-2">
               {staff.media.map((m) => (
-                <div key={m.id} className="flex flex-col gap-1.5">
-                  <div
-                    data-testid="media-tile"
-                    data-media-id={m.id}
-                    className="group relative aspect-[4/5] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100"
-                  >
+                <div
+                  key={m.id}
+                  data-testid="media-tile"
+                  data-media-id={m.id}
+                  className="group relative aspect-[4/5] overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100"
+                >
                   {m.type === 'image' ? (
                     <img
                       src={m.url}
@@ -870,6 +870,29 @@ export function StaffEditPage() {
                       视频
                     </span>
                   ) : null}
+                  {m.type === 'image' ? (
+                    m.id === coverMediaId ? (
+                      <span
+                        data-testid="media-set-cover"
+                        aria-pressed="true"
+                        className="absolute bottom-1.5 left-1.5 inline-flex min-h-6 items-center rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[11px] font-medium leading-none text-white shadow-sm"
+                      >
+                        该图是列表封面
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="media-set-cover"
+                        onClick={() => void handleSetCover(m)}
+                        disabled={readOnly || coverBusyId !== null}
+                        aria-pressed="false"
+                        className="absolute bottom-1.5 left-1.5 inline-flex min-h-6 items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium leading-none text-white backdrop-blur transition active:bg-black/80 disabled:opacity-60"
+                      >
+                        {coverBusyId === m.id ? <Spinner className="h-3 w-3" /> : null}
+                        设为封面
+                      </button>
+                    )
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => void handleDeleteMedia(m)}
@@ -885,24 +908,6 @@ export function StaffEditPage() {
                       <TrashIcon className="h-4 w-4" />
                     )}
                   </button>
-                  </div>
-                  {m.type === 'image' ? (
-                    <button
-                      type="button"
-                      data-testid="media-set-cover"
-                      onClick={() => void handleSetCover(m)}
-                      disabled={readOnly || coverBusyId !== null || m.id === coverMediaId}
-                      aria-pressed={m.id === coverMediaId}
-                      className={`inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border px-1.5 text-[11px] font-medium transition ${
-                        m.id === coverMediaId
-                          ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
-                          : 'border-zinc-300 bg-white text-zinc-700 active:bg-zinc-100 disabled:opacity-50'
-                      }`}
-                    >
-                      {coverBusyId === m.id ? <Spinner className="h-3.5 w-3.5" /> : null}
-                      {m.id === coverMediaId ? '该图是列表封面' : '设为封面'}
-                    </button>
-                  ) : null}
                 </div>
               ))}
               {!readOnly ? (

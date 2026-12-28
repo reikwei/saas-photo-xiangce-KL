@@ -696,7 +696,7 @@ Body：`{ "password": "1234" }`
   "tenant": { "plan": "pro", "status": "active", "trial_ends_at": null, "period_ends_at": "2027-12-31T23:59:59.000Z" },
   "invoices": [
     {
-      "id": "inv_01...",
+      "id": "photo_7K2M9QX4AB",
       "tenant_id": "tn_demo",
       "plan_id": "pro",
       "cycle": "month",
@@ -717,7 +717,7 @@ Body：`{ "password": "1234" }`
 
 **请求**：`{ "cycle": "month" }` 或 `{ "cycle": "year" }`
 
-- 按当前套餐生成 `unpaid` invoice：`amount = price_month | price_year`；`cycle` 写入 `"month"` 或 `"year"`（M3，`migrations/0004_m3.sql` 新增列，默认 `month`）。
+- 按当前套餐生成 `unpaid` invoice：`amount = price_month | price_year`；`cycle` 写入 `"month"` 或 `"year"`（M3，`migrations/0004_m3.sql` 新增列，默认 `month`）；账单编号 `id` 为 `photo_` + 10 位大写字母数字（如 `photo_7K2M9QX4AB`）。
 - `period_start`：若当前 `period_ends_at` 在未来则从它开始，否则从 `now` 开始；`period_end` 为 `period_start` 加 1 个月 / 1 年（月末日期自动收敛，如 1/31 + 1 月 → 2/28）。
 - 不修改 `tenants.period_ends_at`（由总控标记已付后延长）。
 - **201**：`{ "invoice": { ... } }`
@@ -1199,7 +1199,7 @@ Body：`{ "password": "1234" }`
 {
   "items": [
     {
-      "id": "inv_01...",
+      "id": "photo_7K2M9QX4AB",
       "tenant_id": "tn_01...",
       "tenant_name": "康乐养生馆",
       "tenant_slug": "kangle-kl",

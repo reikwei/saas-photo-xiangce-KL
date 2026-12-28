@@ -938,6 +938,17 @@ appRoutes.get('/billing', async (c) => {
   return c.json(body);
 });
 
+const INVOICE_CODE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+function invoiceCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += INVOICE_CODE_CHARS[bytes[i] % INVOICE_CODE_CHARS.length];
+  }
+  return `photo_${out}`;
+}
+
 appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
   const plan = c.get('plan')!;
@@ -952,7 +963,7 @@ appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
   const endDate = cycle === 'month' ? addMonthsClamped(startDate, 1) : addYearsClamped(startDate, 1);
   const amount = cycle === 'month' ? plan.price_month : plan.price_year;
 
-  const id = `inv_${ulid()}`;
+  const id = invoiceCode();
   await c.env.DB.prepare(
     'INSERT INTO invoices (id, tenant_id, plan_id, cycle, amount, period_start, period_end, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   )

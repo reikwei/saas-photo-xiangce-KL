@@ -903,7 +903,7 @@ async function main() {
     check('invoices 为数组', Array.isArray(billing.json?.invoices));
 
     const month = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'month' } });
-    check('月付续费 201', month.status === 201 && String(month.json?.invoice?.id).startsWith('inv_'));
+    check('月付续费 201', month.status === 201 && /^photo_[A-Z0-9]{10}$/.test(String(month.json?.invoice?.id)));
     eq('月付 invoice', [month.json?.invoice?.plan_id, month.json?.invoice?.amount, month.json?.invoice?.status, month.json?.invoice?.period_start, month.json?.invoice?.period_end], ['pro', 50, 'unpaid', '2027-12-31T23:59:59.000Z', '2028-01-31T23:59:59.000Z']);
     const year = await req('POST', '/api/app/billing/renew', { cookie: ownerCookie, body: { cycle: 'year' } });
     eq('年付 invoice', [year.status, year.json?.invoice?.amount, year.json?.invoice?.period_end], [201, 500, '2028-12-31T23:59:59.000Z']);
