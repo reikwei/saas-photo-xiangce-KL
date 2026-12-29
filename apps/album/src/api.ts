@@ -128,3 +128,61 @@ export function postTrack(
     body: JSON.stringify(payload),
   });
 }
+
+const VISIT_PARAM_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+function hasStaffMarkerCookie(): boolean {
+  try {
+    return document.cookie
+      .split(';')
+      .some((part) => part.trim() === 'kl_staff=1');
+  } catch {
+    return false;
+  }
+}
+
+function cleanVisitParam(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  return VISIT_PARAM_RE.test(trimmed) ? trimmed : undefined;
+}
+
+export function postVisit(
+  slug: string,
+  payload: {
+    event: 'home_view' | 'detail_view';
+    staff_id?: string;
+    chan?: string | null;
+    sid?: string | null;
+  },
+): void {
+  if (hasStaffMarkerCookie()) return;
+  const body: Record<string, string> = { event: payload.event };
+  if (payload.staff_id) body.staff_id = payload.staff_id;
+  const chan = cleanVisitParam(payload.chan);
+  const sid = cleanVisitParam(payload.sid);
+  if (chan) body.chan = chan;
+  if (sid) body.sid = sid;
+  const url = `${publicBase(slug)}/visit`;
+  const text = JSON.stringify(body);
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([text], { type: 'application/json' });
+      if (navigator.sendBeacon(url, blob)) return;
+    }
+  } catch {
+    // fall through to fetch
+  }
+  try {
+    void fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: text,
+      keepalive: true,
+    }).catch(() => {
+      // visit reporting must never affect the page
+    });
+  } catch {
+    // ignore
+  }
+}

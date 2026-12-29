@@ -12,7 +12,7 @@ import { leadsRoutes } from './routes/leads';
 import { securityHeaders } from './middleware/security';
 import { csrfProtection } from './middleware/csrf';
 import { basicAuthProtection } from './middleware/basicAuth';
-import { runScheduled } from './lib/cron';
+import { HOURLY_CRON, runHourly, runScheduled } from './lib/cron';
 import { injectAlbumOg } from './lib/og';
 
 const app = new Hono<AppEnv>();
@@ -132,7 +132,12 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
-  async scheduled(_controller, env, _ctx) {
+  async scheduled(controller, env, _ctx) {
+    if (controller.cron === HOURLY_CRON) {
+      const summary = await runHourly(env);
+      console.log('[cron] hourly summary:', JSON.stringify(summary));
+      return;
+    }
     const summary = await runScheduled(env);
     console.log('[cron] scheduled summary:', JSON.stringify(summary));
   },

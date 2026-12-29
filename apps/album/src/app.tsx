@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ApiError, fetchGate, fetchShop, fetchStaff, fetchStatus, postTrack, resolveHost } from './api';
+import { ApiError, fetchGate, fetchShop, fetchStaff, fetchStatus, postTrack, postVisit, resolveHost } from './api';
 import type {
   Lang,
   PublicShopResponse,
   PublicStaffItem,
   PublicStatusResponse,
 } from './types';
-import { resolveChan, resolveRoute } from './slug';
+import { resolveChan, resolveRoute, resolveSid } from './slug';
 import {
   LANG_STORAGE_KEY,
   applyDocumentLang,
@@ -127,6 +127,7 @@ function AlbumApp() {
   const seqRef = useRef(0);
   const statusIdsRef = useRef<Set<string> | null>(null);
   const chanRef = useRef<string | null>(null);
+  const sidRef = useRef<string | null>(null);
 
   const dict = dictFor(lang);
   const watermarkText =
@@ -254,6 +255,8 @@ function AlbumApp() {
 
     const resolvedChan = resolveChan(slug, route.chan);
     chanRef.current = resolvedChan;
+    const resolvedSid = resolveSid(slug, route.sid);
+    sidRef.current = resolvedSid;
 
     (async () => {
       try {
@@ -268,6 +271,11 @@ function AlbumApp() {
         setPage(1);
         setHasMore(staffRes.has_more);
         setPageState('ready');
+        postVisit(slug, {
+          event: 'home_view',
+          chan: resolvedChan,
+          sid: resolvedSid,
+        });
 
         const theme = shopRes.shop.theme === 'light' ? 'light' : 'dark';
         document.documentElement.dataset.theme = theme;
@@ -440,6 +448,16 @@ function AlbumApp() {
   }
 
   const selected = selectedId ? staff.find((item) => item.id === selectedId) ?? null : null;
+
+  useEffect(() => {
+    if (!selectedId || pageState !== 'ready' || !slug) return;
+    postVisit(slug, {
+      event: 'detail_view',
+      staff_id: selectedId,
+      chan: chanRef.current,
+      sid: sidRef.current,
+    });
+  }, [selectedId, pageState, slug]);
 
   useEffect(() => {
     if (selectedId && !staff.some((item) => item.id === selectedId)) {

@@ -32,6 +32,7 @@ import {
   type AppTelegramBindResponse,
   type AppTelegramResponse,
   type AppTelegramTestResponse,
+  type AppVisitsResponse,
   type AppZoneItem,
   type AppZoneListResponse,
   type Invoice,
@@ -73,6 +74,7 @@ import {
 } from '../lib/telegram';
 import { addMonthsClamped, addYearsClamped } from '../lib/time';
 import { parseJson } from '../lib/validate';
+import { loadVisitsSummary } from '../lib/visits';
 import { authMiddleware } from '../middleware/auth';
 import { consumeRateLimit } from '../middleware/rateLimit';
 import { requireRole } from '../middleware/role';
@@ -973,6 +975,12 @@ appRoutes.patch('/team/:id', requireRole('owner'), async (c) => {
     .bind(id)
     .first<AppTeamUser>();
   return c.json({ user });
+});
+
+appRoutes.get('/visits', async (c) => {
+  const tenant = c.get('tenant')!;
+  const body: AppVisitsResponse = await loadVisitsSummary(c.env, tenant.id);
+  return c.json(body);
 });
 
 appRoutes.get('/billing', async (c) => {

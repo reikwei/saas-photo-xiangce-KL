@@ -23,7 +23,7 @@ import { sendWelcomeEmail } from '../lib/email';
 import { runInBackground } from '../lib/http';
 import { hashPassword } from '../lib/password';
 import { notifyTelegram } from '../lib/telegram';
-import { buildSessionCookie, createSession, isSecureRequest } from '../lib/session';
+import { buildSessionCookie, buildStaffMarkerCookie, createSession, isSecureRequest } from '../lib/session';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 
 export const signupRoutes = new Hono<AppEnv>();
@@ -331,6 +331,11 @@ signupRoutes.post('/', async (c) => {
   });
   const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
   c.header('Set-Cookie', buildSessionCookie(token, secure));
+  c.header(
+    'Set-Cookie',
+    buildStaffMarkerCookie(c.req.url, secure, c.env.ALBUM_BASE_DOMAIN),
+    { append: true },
+  );
 
   const route = await provisionTenantRoute(c.env, { id: tenantId, slug, route_status: 'pending' });
 

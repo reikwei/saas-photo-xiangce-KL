@@ -29,6 +29,7 @@
 │  ├─ 0005_telegram_bindings.sql # M3 追加：telegram_bindings（平台 + 商家绑定）
 │  ├─ 0009_platform_settings.sql # 平台级配置（总控 Basic Auth 门禁）
 │  ├─ 0011_tgall.sql    # 聚合相册 tgall：shop_settings.area / listed
+│  ├─ 0012_visits.sql   # 访问统计：visits 明细（30 天）+ visit_daily 按日聚合
 │  └─ seed.sql          # 演示租户 tn_demo（可重复执行；area=武吉免登、listed=1）
 ├─ scripts/
 │  ├─ assemble-dist.mjs # 合并前端产物到根 dist/（缺失时写占位页）
@@ -89,7 +90,7 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | `npm run dev:api:telegram` | 启动本地 Worker（18895，`--persist-to .wrangler/state-tg`），注入 mock Telegram 变量（`TELEGRAM_API_BASE=http://127.0.0.1:18798`、`TELEGRAM_TZ_BOT_KEY=test-token`、`TELEGRAM_WEBHOOK_SECRET=smoke-secret`） |
 | `npm run dev:api:telegram-notoken` | 启动本地 Worker（18896，`--persist-to .wrangler/state-tg`），不配置 `TELEGRAM_TZ_BOT_KEY`，验证无 token no-op |
 | `npm run dev:api:m3` | 手动启动 M3 本地 Worker（18895，`--persist-to .wrangler/state-tg`，`--test-scheduled`，mock CF/Telegram 变量）；`smoke:m3` 会自行启动，无需手动 |
-| `npm run db:migrate:tg` | 对 `.wrangler/state-tg` 本地 D1 应用迁移（0001–0011） |
+| `npm run db:migrate:tg` | 对 `.wrangler/state-tg` 本地 D1 应用迁移（0001–0012） |
 | `npm run db:seed:tg` | 对 `.wrangler/state-tg` 本地 D1 执行 seed |
 | `npm run dev:album` | 启动相册 H5 Vite dev server（5173） |
 | `npm run dev:web` | 启动商家后台 Vite dev server（5174，base `/app/`） |
@@ -115,7 +116,7 @@ npm run dev:api
 npm run smoke
 ```
 
-`scripts/smoke.mjs` 覆盖：公共接口（店铺 / 技师列表 / 分页 / 筛选 / 状态缓存 / 举报 / 统计）、相册访问密码门、**聚合相册 tgall**（默认 1234 解锁、未解锁 401、只列 `listed=1` 且 active/trial、按 on_duty 排序、错 3 次锁 10 分钟、商家 `area`/`listed`）、停用与到期宽限、登录（错密码 / 限流 / 禁用账号 / 平台账号）、`/api/auth/me`、技师 CRUD 与状态切换（busy / add_minutes / 到点回 free / reset-free / 软删除）、分区 CRUD 与配额、店铺信息、团队账号与权限、账单与续费、媒体上传 / 读取 / Range / 配额 / 删除、CSRF、停用租户只读、静态资源与 SPA 回退、登出。脚本通过 `node:sqlite` 直接读写本地 D1 来重置 seed 与构造到期/过期场景，结束时恢复 seed。
+`scripts/smoke.mjs` 覆盖：公共接口（店铺 / 技师列表 / 分页 / 筛选 / 状态缓存 / 举报 / 统计）、相册访问密码门、**聚合相册 tgall**（默认 1234 解锁、未解锁 401、只列 `listed=1` 且 active/trial、按 on_duty 排序、错 3 次锁 10 分钟、商家 `area`/`listed`）、**访问统计**（`/visit` 上报字段、同 IP 同小时去重、不同 IP 累加、chan/sid 校验、跨租户/inactive 技师拒绝、`kl_staff=1` 与 session cookie 排除、停用租户不记录、`/api/app/visits` 今日/累计/15 天趋势/近 15 天 Top10、Cache API 1 小时缓存命中与失效重算）、停用与到期宽限、登录（错密码 / 限流 / 禁用账号 / 平台账号）、`/api/auth/me`、技师 CRUD 与状态切换（busy / add_minutes / 到点回 free / reset-free / 软删除）、分区 CRUD 与配额、店铺信息、团队账号与权限、账单与续费、媒体上传 / 读取 / Range / 配额 / 删除、CSRF、停用租户只读、静态资源与 SPA 回退、登出。脚本通过 `node:sqlite` 直接读写本地 D1 来重置 seed 与构造到期/过期场景，结束时恢复 seed。
 
 ### M2 smoke（注册开通 + 总控后台）
 
@@ -206,9 +207,12 @@ npm run smoke:m3
 
 ## M3 后端功能（Cron / 计费 / 线索 / 自定义域名 / Telegram 绑定 / 账号）
 
-### Cron 定时任务（`0 18 * * *` = 每天 02:00 MYT）
+### Cron 定时任务（`0 * * * *` 每小时访问聚合 + `0 18 * * *` = 每天 02:00 MYT）
 
-实现位于 `workers/api/src/lib/cron.ts`，由 `workers/api/src/index.ts` 的 `scheduled` 调用，每次输出摘要日志 `[cron] scheduled summary: ...`：
+实现位于 `workers/api/src/lib/cron.ts`，由 `workers/api/src/index.ts` 的 `scheduled` 按 `controller.cron` 分流：
+
+- **每小时（`0 * * * *`）**：`runHourly` 按日期从 `visits` 重算 `visit_daily`（`home_pv` / `detail_pv` / `uv`，`INSERT OR REPLACE`，幂等），并删除 30 天前（保留含今日 30 天）的 `visits` 明细；输出 `[cron] hourly summary: ...`。
+- **每日（`0 18 * * *`）**：`runScheduled` 执行以下任务，输出 `[cron] scheduled summary: ...`：
 
 1. **到期提醒（7 / 3 / 1 天）**：`status IN ('trial','active')` 的租户，按 MYT 日历日计算距到期天数（trial 取 `trial_ends_at ?? period_ends_at`，active 取 `period_ends_at`）；`daysLeft ∈ {7,3,1}` 时给平台绑定发送 `⏰ 到期提醒：{name}（{slug}）将于 {YYYY-MM-DD} 到期（剩余 N 天，当前套餐 {plan}）`，给该租户绑定发送商家文案 `⏰ 到期提醒：您的相册「{name}」将于 {YYYY-MM-DD} 到期（剩余 N 天），请及时续费以免影响展示。`（平台/商家文案分开，不混发）；KV 去重 key `remind:{tenantId}:{YYYY-MM-DD}:{days}`（TTL 30 天）；写审计 `reminder.sent`。
 2. **宽限期后自动停用**：`到期时间 + 3 天宽限 < now` 且 `status IN ('trial','active')` → `status = 'suspended'`，写审计 `tenant.auto_suspend`，通知平台绑定 `⛔ 已自动停用：{name}（{slug}），到期日 {YYYY-MM-DD}，宽限期已过`，通知租户绑定 `⛔ 相册已暂停：您的相册「{name}」已于 {YYYY-MM-DD} 到期且宽限期已过，已自动暂停展示。续费后请联系平台恢复。`。
@@ -304,7 +308,7 @@ wrangler --profile account-b secret put RESEND_API_KEY # 可选；不配则不�
 - KV：`kl-album-kv` → `f18d38104567490fa405fa989f802fdc`
 - R2：`kl-album-media`（已建；自定义域 `pimg.welotg.com` 已连接，`[vars] MEDIA_BASE_URL = "https://pimg.welotg.com"`；本地 `wrangler dev` 使用本地模拟 R2，`MEDIA_BASE_URL` 为空时媒体走相对路径 `/media/<key>`）
 - R2（备份，私有）：`kl-album-backup`（绑定 `BACKUP_BUCKET`；无自定义域、r2.dev 公开访问关闭，仅 Worker 的 Cron 读写；每日备份写入 `backups/kl-album-YYYY-MM-DD.json`）
-- Cron：`0 18 * * *`（每天 02:00 MYT，M3 已实现到期提醒 / 自动停用 / 每日备份到 R2，见上文「Cron 定时任务」）
+- Cron：`0 * * * *`（每小时访问统计聚合 + 30 天明细清理）、`0 18 * * *`（每天 02:00 MYT 到期提醒 / 自动停用 / 每日备份到 R2，见上文「Cron 定时任务」）
 - Worker 路由（zone `welotg.com`，精确路由）：`demo.welotg.com/*`、`p.welotg.com/*` → `kl-album-api`；`[assets]` 托管根 `dist/`，`run_worker_first` 为 `/`、`/api`、`/api/*`、`/media/*`、`/app`、`/app/*`、`/admin`、`/admin/*`、`/signup`、`/__scheduled`（最后一项用于本地 `wrangler dev --test-scheduled`，生产环境该路径仍回退到 SPA shell）。
 - M2 起注册新租户时自动调用 Cloudflare API 添加精确路由 `{slug}.welotg.com/*` → `kl-album-api`（`route_status` 记录在 `tenants` 表；失败可在总控 `provision-route` 重试）。
 

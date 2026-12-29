@@ -130,3 +130,26 @@ export function buildClearCookie(secure: boolean): string {
   if (secure) parts.push('Secure');
   return parts.join('; ');
 }
+
+export const STAFF_MARKER_COOKIE = 'kl_staff';
+export const STAFF_MARKER_MAX_AGE = 365 * 24 * 60 * 60;
+
+export function buildStaffMarkerCookie(url: string, secure: boolean, baseDomain?: string): string {
+  let domain = '';
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    const root = (baseDomain ?? 'welotg.com').trim().toLowerCase().replace(/^\.+/, '');
+    if (root && (host === root || host.endsWith(`.${root}`))) domain = `Domain=.${root}`;
+  } catch {
+    domain = '';
+  }
+  const parts = [
+    `${STAFF_MARKER_COOKIE}=1`,
+    'Path=/',
+    ...(domain ? [domain] : []),
+    'SameSite=Lax',
+    `Max-Age=${STAFF_MARKER_MAX_AGE}`,
+  ];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}

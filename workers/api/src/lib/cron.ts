@@ -15,6 +15,10 @@ import {
   registerTelegramWebhook,
   telegramConfigured,
 } from './telegram';
+import { aggregateVisits, type VisitCronSummary } from './visits';
+
+export const HOURLY_CRON = '0 * * * *';
+export const DAILY_CRON = '0 18 * * *';
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -275,6 +279,26 @@ async function ensureTelegramWebhook(env: Env, summary: CronSummary): Promise<vo
   } catch (err) {
     summary.errors.push(`telegram webhook: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+export interface HourlySummary {
+  ran_at: string;
+  visits: VisitCronSummary;
+  errors: string[];
+}
+
+export async function runHourly(env: Env, now: number = Date.now()): Promise<HourlySummary> {
+  const summary: HourlySummary = {
+    ran_at: new Date(now).toISOString(),
+    visits: { days: [], aggregated: 0, deleted: 0 },
+    errors: [],
+  };
+  try {
+    summary.visits = await aggregateVisits(env, now);
+  } catch (err) {
+    summary.errors.push(`visits: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return summary;
 }
 
 export async function runScheduled(env: Env, now: number = Date.now()): Promise<CronSummary> {

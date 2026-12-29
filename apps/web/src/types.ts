@@ -132,6 +132,32 @@ export interface AppBillingResponse {
   plans: Plan[];
 }
 
+export interface AppVisitsDay {
+  date: string;
+  home_view: number;
+  detail_view: number;
+  uv: number;
+}
+
+export interface AppVisitsTopStaff {
+  staff_id: string;
+  code: string;
+  name: string | null;
+  views: number;
+}
+
+export interface AppVisitsResponse {
+  today: AppVisitsDay;
+  total: {
+    home_view: number;
+    detail_view: number;
+    all: number;
+  };
+  trend: AppVisitsDay[];
+  top_staff: AppVisitsTopStaff[];
+  updated_at: string;
+}
+
 export interface ShopSettings {
   tenant_id: string;
   shop_name: string;

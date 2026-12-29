@@ -85,6 +85,7 @@ import {
 } from '../lib/telegram';
 import {
   buildSessionCookie,
+  buildStaffMarkerCookie,
   createSession,
   isSecureRequest,
 } from '../lib/session';
@@ -511,6 +512,11 @@ adminRoutes.post('/tenants/:id/impersonate', async (c) => {
   });
   const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
   c.header('Set-Cookie', buildSessionCookie(token, secure));
+  c.header(
+    'Set-Cookie',
+    buildStaffMarkerCookie(c.req.url, secure, c.env.ALBUM_BASE_DOMAIN),
+    { append: true },
+  );
 
   await writeAudit(c.env, {
     tenantId: id,

@@ -6,6 +6,7 @@
 > M2 新增：注册开通（`/api/signup`、`/api/signup/check-slug`）、总控后台（`/api/admin/*`）、代登录（`/api/auth/me` 的 `impersonated`）、`/admin` 与 `/signup` SPA shell。
 > M3 新增：Cron（到期提醒 7/3/1 天、宽限期后自动停用、每日备份到 R2 保留 7 天）、总控发票（列表 / 标记已付 / 作废）、官网线索 `POST /api/leads`、自定义域名（Cloudflare for SaaS + `GET /api/public/resolve`）、账号自助修改 `PATCH /api/auth/account`、商家 Telegram 绑定（`/api/app/telegram/*`、`/start <token>`、`/unbind`、发送失败 3 次自动解绑）。
 > 聚合相册 tgall 新增：公开接口 `GET /api/public/tgall/gate`、`POST /api/public/tgall/unlock`、`GET /api/public/tgall`；总控 `system-config` 增加 `tgall` / `telegram_channel` 字段；`POST /api/admin/telegram/channel/test`、`POST /api/admin/telegram/menu`；商家 `PATCH /api/app/shop` 增加 `area` / `listed`；机器人 `/start` 私聊回复带「今日在岗」web_app 按钮。
+> 访问统计新增（SAAS-46）：相册上报 `POST /api/public/:slug/visit`（`home_view` / `detail_view`，sendBeacon，同 IP 同小时去重，`kl_staff=1` 商家标记 cookie 排除）；商家后台 `GET /api/app/visits`（今日实时 + 累计 / 15 天趋势 / 近 15 天技师 Top10，历史部分用 Cache API 缓存 1 小时）；每小时 Cron 聚合 `visits` → `visit_daily` 并清理 30 天前明细；登录/注册/代登录写 `kl_staff=1`（生产 `Domain=.welotg.com`）。
 
 ## 通用约定
 
@@ -251,6 +252,28 @@ Body：`{ "password": "1234" }`
 - `event` 必填（1–50 字）；`chan` 可选（≤ 20 字）。
 - 限流：同 IP 120 次/分钟 → `429 rate_limited`。
 - **200**：`{ "ok": true }`
+- 错误：`400 invalid_request`；`404 not_found`；`403 suspended`；`429 rate_limited`。
+
+### POST `/api/public/:slug/visit`（SAAS-46，相册访问明细）
+
+相册页通过 `navigator.sendBeacon`（失败回退 `fetch keepalive`）上报首页访问与技师详情查看，写入 D1 `visits` 明细表。
+
+**请求**
+
+```json
+{ "event": "home_view", "chan": "S", "sid": "sess-01" }
+{ "event": "detail_view", "staff_id": "st_a01", "chan": "S", "sid": "sess-01" }
+```
+
+- `event` 必填：`home_view`（密码门解锁后看到相册列表）或 `detail_view`（打开技师详情抽屉）。
+- `staff_id`：`detail_view` 必填，且必须是当前租户且 `active = 1` 的技师（否则 `400 invalid_request`，`issues[].path = "staff_id"`）。
+- `chan` / `sid`：可选，来自相册 URL 参数，校验 `^[A-Za-z0-9_.-]{1,64}$`（非法 → `400 invalid_request`）。
+- 写入 `visits`：`tenant_id`、`event_type`、`staff_id`（`home_view` 为 `NULL`）、`ip_hash`（客户端 IP 的 SHA-256 十六进制，不存明文 IP）、`chan`、`sid`、`hour_bucket`（MYT UTC+8，格式 `YYYY-MM-DD-HH`）、`created_at`。
+- 去重：唯一索引 `(tenant_id, event_type, COALESCE(staff_id, ''), ip_hash, hour_bucket)` + `INSERT OR IGNORE`；同 IP 同小时 `home_view` 最多 1 条，`detail_view` 每个技师各最多 1 条。
+- 商家 cookie 排除：请求带 `kl_staff=1`（商家后台登录/注册/代登录写入的标记 cookie）或有效 `kl_session` 时直接返回 `{ "ok": true, "skipped": true }`，不计数；相册前端检测到 `kl_staff=1` 时也不上报。
+- 停用/到期超宽限租户：`403 suspended`，不记录。
+- 限流：同 IP 120 次/分钟 → `429 rate_limited`（商家 cookie 跳过的不计）。
+- **200**：`{ "ok": true }`（或 `{ "ok": true, "skipped": true }`）
 - 错误：`400 invalid_request`；`404 not_found`；`403 suspended`；`429 rate_limited`。
 
 ### GET `/api/public/resolve?host=<hostname>`（M3）
@@ -835,6 +858,34 @@ Body：`{ "password": "1234" }`
 - 若 `custom_hostname_id` 存在：调用 Cloudflare API 删除 custom hostname（失败忽略）。
 - 清空 `custom_domain` / `custom_hostname_id` / `custom_hostname_status`；写审计 `tenant.domain_remove`。
 - **200**：`{ "ok": true, "custom_domain": null, "custom_hostname_status": null }`。
+
+### 3.8 访问数据（SAAS-46）
+
+#### GET `/api/app/visits`
+
+商家后台首页「访问数据」卡片数据（`owner` / `frontdesk` 可读；停用租户只读仍可读）。
+
+- **今日实时**：`today.home_view` / `today.detail_view` / `today.uv` 直接统计 `visits` 明细中当前 MYT 日的去重记录（有索引，很轻），不经过缓存。
+- **历史部分**：`total`（不含今日，来自 `visit_daily` 全部日期）、`trend` 中过去 14 天（来自 `visit_daily`）、`top_staff` 中过去 14 天（来自 `visits` 明细，30 天保留期内）用 **Cache API** 按租户 + MYT 日期缓存 1 小时（`Cache-Control: public, max-age=3600`，跨日自动换 key 重算）；今日技师详情次数实时合并进 Top 10。
+- `total.all = total.home_view + total.detail_view`（首页 + 详情合计）。
+- `trend` 固定 15 天（最旧 → 今日，日期为 MYT `YYYY-MM-DD`，含 `uv`）；`top_staff` 为**最近 15 天**每个技师的详情浏览数 Top 10（按次数降序，同次数按 `staff_id` 升序）。
+- **200**：
+
+```json
+{
+  "today": { "date": "2026-12-29", "home_view": 3, "detail_view": 5, "uv": 4 },
+  "total": { "home_view": 120, "detail_view": 240, "all": 360 },
+  "trend": [
+    { "date": "2026-12-15", "home_view": 4, "detail_view": 9, "uv": 8 }
+  ],
+  "top_staff": [
+    { "staff_id": "st_a01", "code": "A01", "name": "林小雨", "views": 42 }
+  ],
+  "updated_at": "2026-12-29T06:00:00.000Z"
+}
+```
+
+- 错误：`401 unauthorized`；`403 forbidden`（`staff` 角色）。
 
 ---
 
@@ -1629,3 +1680,13 @@ Telegram Bot API webhook 入口，无需登录。
 - **聚合页**：`apps/web/src/site/TgallPage.tsx`（`photo.welotg.com/tgall`，H5 手机优先、官网红色系）：密码门（4 位密码 + 数字键盘 + 错误提示 + 锁定倒计时）→ 区域筛选胶囊 + 店铺卡片（店名、区域、在岗人数、最多 3 张缩略图、红色「查看相册」按钮）；空态「暂无店铺」；`document.title = "今日在岗 · 樱花相册"`。
 - **总控页面**：`apps/web/src/pages/admin/AdminSystem.tsx` 在 Basic Auth 卡片下增加「聚合相册 tgall」与「Telegram 频道」两张卡片（开关、4 位密码、频道 ID、保存、发送测试消息、设置机器人菜单按钮）。
 - **smoke**：`scripts/smoke.mjs` 覆盖 tgall 默认 1234 解锁、未解锁 401、只列 `listed=1` 且 active/trial、排序、错 3 次锁 10 分钟、商家 `area`/`listed`；`scripts/smoke-m3.mjs` 覆盖总控 `tgall_password`/`tgall_enabled`/`tg_channel_id`、频道测试（mock Telegram API 成功/失败）、菜单按钮；`scripts/smoke-telegram.mjs` 覆盖 `/start` 私聊按钮与群聊不带按钮。
+
+### 访问统计（SAAS-46）
+
+- **迁移**：`migrations/0012_visits.sql`（`visits` 明细表：`tenant_id` / `event_type` / `staff_id`（可空）/ `ip_hash` / `chan` / `sid` / `hour_bucket`（`YYYY-MM-DD-HH` MYT）/ `created_at`；唯一去重索引 `(tenant_id, event_type, COALESCE(staff_id, ''), ip_hash, hour_bucket)`；索引 `(tenant_id, created_at)`、`(tenant_id, event_type, hour_bucket)`、`(tenant_id, hour_bucket)`、`(hour_bucket)`；`visit_daily(tenant_id, date, home_pv, detail_pv, uv, PRIMARY KEY(tenant_id, date))`）。
+- **商家标记 cookie**：登录成功（`POST /api/auth/login`）、注册自动登录（`POST /api/signup`）、总控代登录（`POST /api/admin/tenants/:id/impersonate`）额外写 `kl_staff=1; Path=/; SameSite=Lax; Max-Age=31536000`（非 HttpOnly，相册 JS 可读）；请求主机为 `welotg.com` 或其子域时加 `Domain=.welotg.com`，本地 `127.0.0.1` / `localhost` 不设 Domain；https 时加 `Secure`。
+- **相册上报**：`apps/album` 在密码门解锁并加载相册列表后上报 `home_view`，打开技师详情抽屉时上报 `detail_view`（`postVisit` 优先 `navigator.sendBeacon`，不可用或返回 false 时回退 `fetch keepalive`）；`chan` / `sid` 从 URL 参数读取（`resolveChan` / `resolveSid`，sessionStorage 记住），校验 `[A-Za-z0-9_.-]{1,64}` 后透传；检测到 `kl_staff=1` cookie 时不上报；上报失败不影响页面。
+- **Cron**：`wrangler.toml` 增加每小时触发 `0 * * * *`（保留每日 `0 18 * * *`）；`scheduled` 按 `controller.cron` 分流：每小时任务 `runHourly` 按日期从 `visits` 重算 `visit_daily`（`INSERT OR REPLACE`，幂等；`uv = COUNT(DISTINCT ip_hash)`）并删除 30 天前（保留含今日 30 天）的 `visits` 明细；每日任务保持提醒/自动停用/备份/Telegram webhook 不变。
+- **`GET /api/app/visits`**：今日数据实时读 `visits`；历史累计/过去 14 天趋势读 `visit_daily`，近 15 天技师 Top 10 的历史部分读 `visits`（30 天保留期内），三者用 Cache API 缓存 1 小时（key 含租户与 MYT 日期，跨日自动重算）；今日技师详情次数实时合并进 Top 10。
+- **商家后台首页**：`apps/web/src/components/VisitsCard.tsx`（`data-testid="visits-card"`）展示今日访问 / 今日详情浏览 / 累计访问（首页 + 详情合计）、近 15 天双色柱状 SVG 迷你图（`visits-trend`）、近 15 天技师详情 Top 10（`visits-top-staff`，无数据空态 `visits-top-empty`）；不展示联系点击（`wa_click` 仍只走 `/track` KV 计数）。
+- **smoke**：`scripts/smoke.mjs` 覆盖 `/visit` 上报字段、同 IP 同小时去重、不同 IP 累加、chan/sid 校验、跨租户/inactive 技师拒绝、`kl_staff=1` 与 session cookie 排除、停用租户不记录、`/api/app/visits` 今日/累计/15 天趋势/近 15 天 Top10、Cache API 1 小时缓存命中与失效重算；`scripts/smoke-m3.mjs` 覆盖每小时 Cron 聚合（home_pv/detail_pv/uv）、幂等与 30 天明细清理。

@@ -115,9 +115,21 @@ export const trackSchema = z.object({
   chan: z
     .string()
     .trim()
-    .max(20)
+    .max(64)
     .regex(/^[A-Za-z0-9_.-]*$/, 'invalid_chan')
     .optional(),
+});
+
+const visitParamSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_.-]{1,64}$/, 'invalid_param');
+
+export const visitSchema = z.object({
+  event: z.enum(['home_view', 'detail_view']),
+  staff_id: z.string().trim().max(64).optional(),
+  chan: visitParamSchema.optional(),
+  sid: visitParamSchema.optional(),
 });
 
 export const renewSchema = z.object({

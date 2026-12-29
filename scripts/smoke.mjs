@@ -181,6 +181,25 @@ function clearKvRateLimits() {
   clearKvKeys('rl:%');
 }
 
+function clearCacheEntries() {
+  const dir = join(root, '.wrangler/state/v3/cache/miniflare-CacheObject');
+  let files = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite');
+  } catch {
+    return;
+  }
+  for (const f of files) {
+    try {
+      const cacheDb = new DatabaseSync(join(dir, f));
+      cacheDb.prepare('DELETE FROM _mf_entries').run();
+      cacheDb.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function mediaPath(url) {
   const s = String(url ?? '');
   if (s.startsWith('https://pimg.welotg.com/')) return `/media/${s.slice('https://pimg.welotg.com/'.length)}`;
@@ -583,6 +602,349 @@ async function main() {
     const ipRl31 = await login(`iprl-${RUN_ID}-31@demo.kl`, 'wrong');
     eq('每 IP 第 31 次 429', [ipRl31.status, ipRl31.json?.error], [429, 'rate_limited']);
     clearKvRateLimits();
+  }
+
+  // ---------------------------------------------------------------- 访问统计
+  section('访问统计');
+  {
+    dbRun("DELETE FROM visits WHERE tenant_id = 'tn_demo'");
+    dbRun("DELETE FROM visit_daily WHERE tenant_id = 'tn_demo'");
+    clearKvKeys('rl:visit:%');
+    clearCacheEntries();
+
+    const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const shiftDay = (date, days) =>
+      new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+    const ipA = '203.0.113.10';
+    const ipB = '203.0.113.11';
+    const ipC = '203.0.113.12';
+
+    const loginRes = await login('owner@demo.kl', 'Demo@12345');
+    const loginCookies =
+      typeof loginRes.headers.getSetCookie === 'function'
+        ? loginRes.headers.getSetCookie()
+        : [loginRes.headers.get('set-cookie') ?? ''];
+    check(
+      '登录写 kl_staff=1 标记 cookie',
+      loginCookies.some((sc) => /kl_staff=1/.test(sc)),
+      JSON.stringify(loginCookies),
+    );
+    check(
+      '本地 dev kl_staff 不带 Domain',
+      loginCookies.filter((sc) => /kl_staff=1/.test(sc)).every((sc) => !/Domain=/i.test(sc)),
+      JSON.stringify(loginCookies),
+    );
+
+    const v1 = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view', chan: 'S', sid: 'sess-01' },
+      headers: { 'CF-Connecting-IP': ipA },
+    });
+    eq('home_view 上报 200', [v1.status, v1.json?.ok], [200, true]);
+    const row1 = dbGet(
+      "SELECT * FROM visits WHERE tenant_id = 'tn_demo' AND event_type = 'home_view'",
+    );
+    check(
+      'visits 字段（event_type/staff_id NULL/ip_hash SHA-256/chan/sid/hour_bucket MYT）',
+      row1 &&
+        row1.staff_id === null &&
+        /^[0-9a-f]{64}$/.test(row1.ip_hash) &&
+        row1.chan === 'S' &&
+        row1.sid === 'sess-01' &&
+        /^\d{4}-\d{2}-\d{2}-\d{2}$/.test(row1.hour_bucket) &&
+        row1.hour_bucket.startsWith(today),
+      JSON.stringify(row1),
+    );
+    check('ip_hash 不是明文 IP', row1 && !row1.ip_hash.includes(ipA));
+
+    const v2 = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view' },
+      headers: { 'CF-Connecting-IP': ipA },
+    });
+    eq('同 IP 同小时 home_view 去重（仍 200）', [v2.status, v2.json?.ok], [200, true]);
+    eq(
+      '同 IP 同小时 home_view 只记 1 条',
+      dbGet("SELECT COUNT(*) AS c FROM visits WHERE tenant_id = 'tn_demo' AND event_type = 'home_view'").c,
+      1,
+    );
+    await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view' },
+      headers: { 'CF-Connecting-IP': ipB },
+    });
+    eq(
+      '不同 IP home_view 累加',
+      dbGet("SELECT COUNT(*) AS c FROM visits WHERE tenant_id = 'tn_demo' AND event_type = 'home_view'").c,
+      2,
+    );
+
+    const d1 = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view', staff_id: 'st_a01' },
+      headers: { 'CF-Connecting-IP': ipA },
+    });
+    eq('detail_view 上报 200', [d1.status, d1.json?.ok], [200, true]);
+    await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view', staff_id: 'st_a01' },
+      headers: { 'CF-Connecting-IP': ipA },
+    });
+    eq(
+      '同 IP 同小时同技师 detail_view 去重',
+      dbGet(
+        "SELECT COUNT(*) AS c FROM visits WHERE tenant_id = 'tn_demo' AND event_type = 'detail_view' AND staff_id = 'st_a01'",
+      ).c,
+      1,
+    );
+    await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view', staff_id: 'st_a02' },
+      headers: { 'CF-Connecting-IP': ipA },
+    });
+    await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view', staff_id: 'st_a01' },
+      headers: { 'CF-Connecting-IP': ipB },
+    });
+    eq(
+      'detail_view 不同技师/不同 IP 累加',
+      dbGet("SELECT COUNT(*) AS c FROM visits WHERE tenant_id = 'tn_demo' AND event_type = 'detail_view'").c,
+      3,
+    );
+
+    const badEvent = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'wa_click' },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq('非法事件 400', [badEvent.status, badEvent.json?.error], [400, 'invalid_request']);
+    const badChan = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view', chan: 'bad chan!' },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq('非法 chan 400', [badChan.status, badChan.json?.error], [400, 'invalid_request']);
+    const badSid = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view', sid: 'x'.repeat(65) },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq('超长 sid 400', [badSid.status, badSid.json?.error], [400, 'invalid_request']);
+    const noStaff = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view' },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq(
+      'detail_view 缺 staff_id 400',
+      [noStaff.status, noStaff.json?.error, noStaff.json?.issues?.[0]?.path],
+      [400, 'invalid_request', 'staff_id'],
+    );
+    const badStaff = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view', staff_id: 'st_nope' },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq('detail_view 未知技师 400', [badStaff.status, badStaff.json?.error], [400, 'invalid_request']);
+
+    const otherTenant = `tn_other_${RUN_ID}`;
+    const otherStaff = `st_other_${RUN_ID}`;
+    dbRun(
+      "INSERT OR REPLACE INTO tenants (id, slug, name, plan, status) VALUES (?, ?, '跨租户测试', 'pro', 'active')",
+      otherTenant,
+      `other${RUN_ID.toLowerCase()}`,
+    );
+    dbRun(
+      "INSERT OR REPLACE INTO staff (id, tenant_id, code, name, active) VALUES (?, ?, 'X01', '别家技师', 1)",
+      otherStaff,
+      otherTenant,
+    );
+    const crossTenant = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view', staff_id: otherStaff },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq('跨租户 staff_id 400', [crossTenant.status, crossTenant.json?.error], [400, 'invalid_request']);
+    dbRun('DELETE FROM staff WHERE id = ?', otherStaff);
+    dbRun('DELETE FROM tenants WHERE id = ?', otherTenant);
+
+    const inactiveStaff = `st_inactive_${RUN_ID}`;
+    dbRun(
+      "INSERT OR REPLACE INTO staff (id, tenant_id, code, name, active) VALUES (?, 'tn_demo', ?, '下架技师', 0)",
+      inactiveStaff,
+      `Z${RUN_ID}`,
+    );
+    const inactiveRes = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'detail_view', staff_id: inactiveStaff },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq('inactive 技师 400', [inactiveRes.status, inactiveRes.json?.error], [400, 'invalid_request']);
+    dbRun('DELETE FROM staff WHERE id = ?', inactiveStaff);
+
+    const beforeMerchant = dbGet("SELECT COUNT(*) AS c FROM visits WHERE tenant_id = 'tn_demo'").c;
+    const merchantCookie = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view' },
+      cookie: 'kl_staff=1',
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq(
+      'kl_staff cookie 排除（skipped）',
+      [merchantCookie.status, merchantCookie.json?.ok, merchantCookie.json?.skipped],
+      [200, true, true],
+    );
+    const merchantSession = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view' },
+      cookie: ownerCookie,
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq(
+      '商家 session cookie 排除（skipped）',
+      [merchantSession.status, merchantSession.json?.ok, merchantSession.json?.skipped],
+      [200, true, true],
+    );
+    eq(
+      '商家 cookie 不写入 visits',
+      dbGet("SELECT COUNT(*) AS c FROM visits WHERE tenant_id = 'tn_demo'").c,
+      beforeMerchant,
+    );
+
+    dbRun("UPDATE tenants SET status = 'suspended' WHERE id = 'tn_demo'");
+    const suspendedRes = await req('POST', '/api/public/demo/visit', {
+      body: { event: 'home_view' },
+      headers: { 'CF-Connecting-IP': ipC },
+    });
+    eq('停用租户不记录（403 suspended）', [suspendedRes.status, suspendedRes.json?.error], [403, 'suspended']);
+    eq(
+      '停用租户 visits 不增加',
+      dbGet("SELECT COUNT(*) AS c FROM visits WHERE tenant_id = 'tn_demo'").c,
+      beforeMerchant,
+    );
+    dbRun("UPDATE tenants SET status = 'active' WHERE id = 'tn_demo'");
+
+    const noAuth = await req('GET', '/api/app/visits');
+    eq('未登录 /api/app/visits 401', [noAuth.status, noAuth.json?.error], [401, 'unauthorized']);
+    const visitsRes = await req('GET', '/api/app/visits', { cookie: ownerCookie });
+    eq('/api/app/visits 200', visitsRes.status, 200);
+    eq(
+      '今日访问/今日详情/今日 UV',
+      [
+        visitsRes.json?.today?.date,
+        visitsRes.json?.today?.home_view,
+        visitsRes.json?.today?.detail_view,
+        visitsRes.json?.today?.uv,
+      ],
+      [today, 2, 3, 2],
+    );
+    eq(
+      '累计访问（首页 + 详情合计）',
+      [
+        visitsRes.json?.total?.home_view,
+        visitsRes.json?.total?.detail_view,
+        visitsRes.json?.total?.all,
+      ],
+      [2, 3, 5],
+    );
+    eq(
+      '趋势 15 天且最后一天为今日',
+      [
+        visitsRes.json?.trend?.length,
+        visitsRes.json?.trend?.[14]?.date,
+        visitsRes.json?.trend?.[14]?.home_view,
+        visitsRes.json?.trend?.[14]?.detail_view,
+      ],
+      [15, today, 2, 3],
+    );
+    eq(
+      '技师 Top10 排序与字段',
+      [
+        visitsRes.json?.top_staff?.length,
+        visitsRes.json?.top_staff?.[0]?.staff_id,
+        visitsRes.json?.top_staff?.[0]?.code,
+        visitsRes.json?.top_staff?.[0]?.name,
+        visitsRes.json?.top_staff?.[0]?.views,
+        visitsRes.json?.top_staff?.[1]?.staff_id,
+        visitsRes.json?.top_staff?.[1]?.views,
+      ],
+      [2, 'st_a01', 'A01', '林小雨', 2, 'st_a02', 1],
+    );
+
+    const yesterday = shiftDay(today, -1);
+    const day3 = shiftDay(today, -3);
+    const day20 = shiftDay(today, -20);
+    dbRun(
+      "INSERT OR REPLACE INTO visit_daily (tenant_id, date, home_pv, detail_pv, uv) VALUES ('tn_demo', ?, 10, 7, 6)",
+      yesterday,
+    );
+    dbRun(
+      "INSERT OR REPLACE INTO visit_daily (tenant_id, date, home_pv, detail_pv, uv) VALUES ('tn_demo', ?, 100, 50, 40)",
+      day20,
+    );
+    for (let i = 0; i < 2; i++) {
+      dbRun(
+        "INSERT INTO visits (id, tenant_id, event_type, staff_id, ip_hash, hour_bucket) VALUES (?, 'tn_demo', 'detail_view', 'st_s01', ?, ?)",
+        `v_test_s01_3_${i}`,
+        `hash_s01_3_${i}`,
+        `${day3}-0${i}`,
+      );
+    }
+    for (let i = 0; i < 5; i++) {
+      dbRun(
+        "INSERT INTO visits (id, tenant_id, event_type, staff_id, ip_hash, hour_bucket) VALUES (?, 'tn_demo', 'detail_view', 'st_s01', ?, ?)",
+        `v_test_s01_20_${i}`,
+        `hash_s01_20_${i}`,
+        `${day20}-0${i}`,
+      );
+    }
+    clearCacheEntries();
+    const visitsHist = await req('GET', '/api/app/visits', { cookie: ownerCookie });
+    eq(
+      '历史聚合合并累计（含 20 天前 visit_daily）',
+      [
+        visitsHist.json?.total?.home_view,
+        visitsHist.json?.total?.detail_view,
+        visitsHist.json?.total?.all,
+      ],
+      [112, 60, 172],
+    );
+    eq(
+      '历史聚合合并趋势（昨日）',
+      [
+        visitsHist.json?.trend?.[13]?.date,
+        visitsHist.json?.trend?.[13]?.home_view,
+        visitsHist.json?.trend?.[13]?.detail_view,
+        visitsHist.json?.trend?.[13]?.uv,
+      ],
+      [yesterday, 10, 7, 6],
+    );
+    eq(
+      '趋势最早一天为 14 天前且 20 天前不进入趋势',
+      [visitsHist.json?.trend?.[0]?.date, visitsHist.json?.trend?.[0]?.home_view],
+      [shiftDay(today, -14), 0],
+    );
+    eq(
+      '技师 Top10 仅统计近 15 天（st_s01=2，不含 20 天前 5 条）',
+      [
+        visitsHist.json?.top_staff?.length,
+        visitsHist.json?.top_staff?.[0]?.staff_id,
+        visitsHist.json?.top_staff?.[0]?.views,
+        visitsHist.json?.top_staff?.[1]?.staff_id,
+        visitsHist.json?.top_staff?.[1]?.views,
+        visitsHist.json?.top_staff?.[2]?.staff_id,
+        visitsHist.json?.top_staff?.[2]?.views,
+      ],
+      [3, 'st_a01', 2, 'st_s01', 2, 'st_a02', 1],
+    );
+
+    dbRun(
+      "UPDATE visit_daily SET home_pv = 20 WHERE tenant_id = 'tn_demo' AND date = ?",
+      yesterday,
+    );
+    const cachedRes = await req('GET', '/api/app/visits', { cookie: ownerCookie });
+    eq(
+      '1 小时缓存生效（修改 visit_daily 后仍返回缓存值）',
+      [cachedRes.json?.total?.home_view, cachedRes.json?.trend?.[13]?.home_view],
+      [112, 10],
+    );
+    clearCacheEntries();
+    const freshRes = await req('GET', '/api/app/visits', { cookie: ownerCookie });
+    eq(
+      '缓存失效后重算（读取最新 visit_daily）',
+      [freshRes.json?.total?.home_view, freshRes.json?.trend?.[13]?.home_view],
+      [122, 20],
+    );
+
+    dbRun("DELETE FROM visits WHERE tenant_id = 'tn_demo'");
+    dbRun("DELETE FROM visit_daily WHERE tenant_id = 'tn_demo'");
+    clearCacheEntries();
+    clearKvKeys('rl:visit:%');
   }
 
   // ---------------------------------------------------------------- 技师管理

@@ -36,7 +36,7 @@ binding = "BACKUP_BUCKET"
 bucket_name = "kl-album-backup"
 
 [triggers]
-crons = ["0 18 * * *"]
+crons = ["0 * * * *", "0 18 * * *"]
 
 [assets]
 directory = "./dist"

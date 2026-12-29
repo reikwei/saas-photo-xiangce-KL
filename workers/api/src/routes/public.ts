@@ -9,6 +9,7 @@ import {
   reportSchema,
   trackSchema,
   ulid,
+  visitSchema,
   type Media,
   type MediaItem,
   type PublicShopResponse,
@@ -31,7 +32,9 @@ import { mediaUrl } from '../lib/media';
 import { loadPlan } from '../lib/plans';
 import { loadTgallSettings } from '../lib/systemConfig';
 import { notifyTelegram, notifyTenant } from '../lib/telegram';
+import { getSession, getSessionToken, parseCookies } from '../lib/session';
 import { parseJson } from '../lib/validate';
+import { recordVisit } from '../lib/visits';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
 
 export const publicRoutes = new Hono<AppEnv>();
@@ -711,6 +714,70 @@ publicRoutes.post('/:slug/track', async (c) => {
     await c.env.KV.put(key, String(prev + 1), { expirationTtl: 7 * 24 * 60 * 60 });
   } catch {
     // tracking must never fail the request
+  }
+  return c.json({ ok: true });
+});
+
+async function hasMerchantSession(c: Context<AppEnv>): Promise<boolean> {
+  const cookies = parseCookies(c.req.header('Cookie'));
+  if (cookies.kl_staff === '1') return true;
+  const token = getSessionToken(c);
+  if (!token) return false;
+  try {
+    return (await getSession(c.env, token)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+publicRoutes.post('/:slug/visit', async (c) => {
+  const resolved = await loadPublicTenant(c);
+  if ('error' in resolved) return resolved.error;
+  const tenant = resolved.tenant;
+
+  if (await hasMerchantSession(c)) return c.json({ ok: true, skipped: true });
+
+  const ip = clientIp(c);
+  const rl = await consumeRateLimit(c.env.KV, `rl:visit:${ip}`, 120, 60);
+  if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const parsed = await parseJson(c, visitSchema);
+  if (!parsed.ok) return parsed.response;
+  const { event, staff_id, chan, sid } = parsed.data;
+
+  let staffId: string | null = null;
+  if (event === 'detail_view') {
+    if (!staff_id) {
+      return c.json(
+        { error: 'invalid_request', issues: [{ path: 'staff_id', message: 'required' }] },
+        400,
+      );
+    }
+    const staff = await c.env.DB.prepare(
+      'SELECT id FROM staff WHERE id = ? AND tenant_id = ? AND active = 1',
+    )
+      .bind(staff_id, tenant.id)
+      .first<{ id: string }>();
+    if (!staff) {
+      return c.json(
+        { error: 'invalid_request', issues: [{ path: 'staff_id', message: 'not_found' }] },
+        400,
+      );
+    }
+    staffId = staff.id;
+  }
+
+  try {
+    await recordVisit(c.env, {
+      tenantId: tenant.id,
+      event,
+      staffId,
+      ip,
+      chan: chan ?? null,
+      sid: sid ?? null,
+    });
+  } catch (err) {
+    console.error('[visits] record failed:', err instanceof Error ? err.message : String(err));
   }
   return c.json({ ok: true });
 });

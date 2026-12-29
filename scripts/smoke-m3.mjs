@@ -710,6 +710,8 @@ function cleanupData() {
         'audit_logs',
         'users',
         'telegram_bindings',
+        'visits',
+        'visit_daily',
       ]) {
         dbRun(`DELETE FROM ${table} WHERE tenant_id = ?`, t.id);
       }
@@ -1987,6 +1989,105 @@ async function main() {
       !!secondSetWebhook && secondSetWebhook.body?.secret_token === WEBHOOK_SECRET,
       JSON.stringify(secondSetWebhook?.body),
     );
+  }
+
+  // ================================================================ 访问统计每小时聚合
+  section('访问统计每小时聚合（0 * * * *）');
+  {
+    const today = mytDate(Date.now());
+    const oldDay = addDays(today, -35);
+    const recentDay = addDays(today, -2);
+    const hour = (day, h) => `${day}-${String(h).padStart(2, '0')}`;
+    dbRun('DELETE FROM visits WHERE tenant_id = ?', R7);
+    dbRun('DELETE FROM visit_daily WHERE tenant_id = ?', R7);
+    dbRun(
+      "INSERT INTO visits (id, tenant_id, event_type, staff_id, ip_hash, hour_bucket) VALUES (?, ?, 'home_view', NULL, 'h1', ?)",
+      `v_m3_${RUN}_1`,
+      R7,
+      hour(today, 1),
+    );
+    dbRun(
+      "INSERT INTO visits (id, tenant_id, event_type, staff_id, ip_hash, hour_bucket) VALUES (?, ?, 'home_view', NULL, 'h2', ?)",
+      `v_m3_${RUN}_2`,
+      R7,
+      hour(today, 2),
+    );
+    dbRun(
+      "INSERT INTO visits (id, tenant_id, event_type, staff_id, ip_hash, hour_bucket) VALUES (?, ?, 'detail_view', 'st_a01', 'h1', ?)",
+      `v_m3_${RUN}_3`,
+      R7,
+      hour(today, 3),
+    );
+    dbRun(
+      "INSERT INTO visits (id, tenant_id, event_type, staff_id, ip_hash, hour_bucket) VALUES (?, ?, 'home_view', NULL, 'h4', ?)",
+      `v_m3_${RUN}_4`,
+      R7,
+      hour(recentDay, 5),
+    );
+    dbRun(
+      "INSERT INTO visits (id, tenant_id, event_type, staff_id, ip_hash, hour_bucket) VALUES (?, ?, 'home_view', NULL, 'h5', ?)",
+      `v_m3_${RUN}_5`,
+      R7,
+      hour(oldDay, 5),
+    );
+
+    const hourlyRes = await fetch(`${BASE}/__scheduled?cron=${encodeURIComponent('0 * * * *')}`);
+    check('触发每小时 scheduled 成功', hourlyRes.status === 200, `status ${hourlyRes.status}`);
+    await sleep(200);
+
+    const todayRow = dbGet(
+      'SELECT home_pv, detail_pv, uv FROM visit_daily WHERE tenant_id = ? AND date = ?',
+      R7,
+      today,
+    );
+    eq(
+      '今日聚合 home_pv=2 / detail_pv=1 / uv=2（同 ip 去重）',
+      [todayRow?.home_pv, todayRow?.detail_pv, todayRow?.uv],
+      [2, 1, 2],
+    );
+    const recentRow = dbGet(
+      'SELECT home_pv, detail_pv, uv FROM visit_daily WHERE tenant_id = ? AND date = ?',
+      R7,
+      recentDay,
+    );
+    eq(
+      '2 天前聚合 home_pv=1 / detail_pv=0 / uv=1',
+      [recentRow?.home_pv, recentRow?.detail_pv, recentRow?.uv],
+      [1, 0, 1],
+    );
+    eq(
+      '35 天前明细已清理',
+      dbGet('SELECT COUNT(*) AS c FROM visits WHERE tenant_id = ? AND hour_bucket LIKE ?', R7, `${oldDay}%`).c,
+      0,
+    );
+    const oldRow = dbGet(
+      'SELECT home_pv, detail_pv, uv FROM visit_daily WHERE tenant_id = ? AND date = ?',
+      R7,
+      oldDay,
+    );
+    eq(
+      '35 天前仍保留最终聚合',
+      [oldRow?.home_pv, oldRow?.detail_pv, oldRow?.uv],
+      [1, 0, 1],
+    );
+    eq('近 30 天明细保留', dbGet('SELECT COUNT(*) AS c FROM visits WHERE tenant_id = ?', R7).c, 4);
+
+    const hourlyRes2 = await fetch(`${BASE}/__scheduled?cron=${encodeURIComponent('0 * * * *')}`);
+    check('二次触发每小时 scheduled 成功', hourlyRes2.status === 200);
+    await sleep(200);
+    const todayRow2 = dbGet(
+      'SELECT home_pv, detail_pv, uv FROM visit_daily WHERE tenant_id = ? AND date = ?',
+      R7,
+      today,
+    );
+    eq(
+      '二次聚合幂等不重复累加',
+      [todayRow2?.home_pv, todayRow2?.detail_pv, todayRow2?.uv],
+      [2, 1, 2],
+    );
+
+    dbRun('DELETE FROM visits WHERE tenant_id = ?', R7);
+    dbRun('DELETE FROM visit_daily WHERE tenant_id = ?', R7);
   }
 
   // ================================================================ Webhook secret 校验

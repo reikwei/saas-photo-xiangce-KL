@@ -10,10 +10,12 @@ import type {
   AppShopResponse,
   AppStaffItem,
   AppStaffListResponse,
+  AppVisitsResponse,
   AppZoneListResponse,
 } from '../types';
 import { StaffStatusControl } from '../components/StaffStatusControl';
 import { StatusBadge } from '../components/StatusBadge';
+import { VisitsCard } from '../components/VisitsCard';
 import {
   CheckIcon,
   RefreshIcon,
@@ -43,6 +45,9 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
+  const [visits, setVisits] = useState<AppVisitsResponse | null>(null);
+  const [visitsLoading, setVisitsLoading] = useState(true);
+  const [visitsError, setVisitsError] = useState<string | null>(null);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -61,9 +66,23 @@ export function DashboardPage() {
     }
   }, []);
 
+  const loadVisits = useCallback(async (silent = false) => {
+    if (!silent) setVisitsLoading(true);
+    setVisitsError(null);
+    try {
+      const res = await api.get<AppVisitsResponse>('/api/app/visits');
+      setVisits(res);
+    } catch (err) {
+      setVisitsError(errorMessage(err));
+    } finally {
+      setVisitsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadVisits();
+  }, [load, loadVisits]);
 
   const activeStaff = useMemo(
     () => (data ? data.staff.items.filter((s) => s.active === 1) : []),
@@ -201,8 +220,11 @@ export function DashboardPage() {
         <p className="text-xs text-zinc-500">{todayLabel(now)}</p>
         <button
           type="button"
-          onClick={() => void load(true)}
-          disabled={loading}
+          onClick={() => {
+            void load(true);
+            void loadVisits(true);
+          }}
+          disabled={loading || visitsLoading}
           data-testid="dashboard-refresh"
           className="inline-flex h-9 items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 transition active:bg-zinc-100 disabled:opacity-50"
         >
@@ -342,6 +364,13 @@ export function DashboardPage() {
           </ol>
         </MobileCard>
       ) : null}
+
+      <VisitsCard
+        data={visits}
+        loading={visitsLoading}
+        error={visitsError}
+        onRetry={() => void loadVisits()}
+      />
 
       <MobileCard>
         <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3">
