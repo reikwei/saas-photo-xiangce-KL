@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, errorMessage } from '../../lib/api';
-import { formatDateTime, formatMoney } from '../../lib/format';
+import { formatDateTime } from '../../lib/format';
 import type { AdminStatsResponse } from '../../types';
 import {
   AlertCircle,
@@ -49,7 +49,7 @@ export function AdminOverviewPage() {
   if (loading && !data) {
     return (
       <>
-        <PageHeader title="平台概览" description="租户、收入与线索一览" />
+        <PageHeader title="平台概览" description="租户与线索一览" />
         <LoadingBlock label="正在加载平台数据…" />
       </>
     );
@@ -58,7 +58,7 @@ export function AdminOverviewPage() {
   if (error && !data) {
     return (
       <>
-        <PageHeader title="平台概览" description="租户、收入与线索一览" />
+        <PageHeader title="平台概览" description="租户与线索一览" />
         <ErrorBlock message={error} onRetry={() => void load()} />
       </>
     );
@@ -108,14 +108,6 @@ export function AdminOverviewPage() {
       iconClass: 'bg-amber-50 text-amber-600',
     },
     {
-      key: 'mrr',
-      label: '月收入 MRR',
-      value: formatMoney(data.mrr),
-      hint: '生效中租户月费合计',
-      icon: <CardIcon className="h-5 w-5" />,
-      iconClass: 'bg-emerald-50 text-emerald-600',
-    },
-    {
       key: 'leads_new',
       label: '新线索',
       value: data.leads_new,
@@ -129,7 +121,7 @@ export function AdminOverviewPage() {
     <>
       <PageHeader
         title="平台概览"
-        description="租户、收入与线索一览"
+        description="租户与线索一览"
         actions={
           <button
             type="button"
