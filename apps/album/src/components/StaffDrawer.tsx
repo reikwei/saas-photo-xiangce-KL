@@ -408,7 +408,7 @@ export function StaffDrawer({
                   title={dict.contactWeChat}
                   data-testid="contact-btn-wx"
                 >
-                  <IconWeChat size={26} />
+                  <IconWeChat size={24} />
                 </button>
               )}
               {qq && (
@@ -420,7 +420,7 @@ export function StaffDrawer({
                   title={dict.contactQQ}
                   data-testid="contact-btn-qq"
                 >
-                  <IconQQ size={26} />
+                  <IconQQ size={24} />
                 </button>
               )}
             </div>

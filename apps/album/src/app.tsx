@@ -507,6 +507,18 @@ function AlbumApp() {
     };
   }, [overlayOpen]);
 
+  useEffect(() => {
+    if (!shopData || !zoneId) return;
+    const stillVisible = shopData.zones.some(
+      (zone) => zone.id === zoneId && (zone.staff_count ?? 0) > 0,
+    );
+    if (stillVisible) return;
+    filtersRef.current = { zoneId: null, outcallOnly };
+    setZoneId(null);
+    void loadFirstPage(null, outcallOnly);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shopData, zoneId]);
+
   if (pageState === 'loading') {
     return <LoadingShell />;
   }
@@ -534,11 +546,9 @@ function AlbumApp() {
   }
 
   const shop = shopData.shop;
-  const visibleZones = shopData.zones.filter(
-    (zone) => (zone.staff_count ?? 0) > 0 || zone.id === zoneId,
-  );
-  const showAll = shopData.zones.some((zone) => (zone.staff_count ?? 0) > 0) || zoneId !== null;
-  const showOutcall = (shopData.outcall_count ?? 0) > 0;
+  const visibleZones = shopData.zones.filter((zone) => (zone.staff_count ?? 0) > 0);
+  const showAll = visibleZones.length > 0;
+  const showOutcall = Boolean(shopData.has_outcall);
   const hasContact = Boolean(
     (shop.whatsapp ?? '').trim() ||
       (shop.telegram ?? '').trim() ||

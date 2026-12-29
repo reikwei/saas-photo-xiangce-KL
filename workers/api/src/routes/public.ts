@@ -479,7 +479,7 @@ publicRoutes.get('/:slug', async (c) => {
     .first<ShopSettings>();
   const zoneRows = await c.env.DB.prepare(
     `SELECT z.id, z.name, z.sort,
-            COALESCE(SUM(CASE WHEN s.active = 1 AND s.status != 'off' THEN 1 ELSE 0 END), 0) AS staff_count
+            COALESCE(SUM(CASE WHEN s.active = 1 THEN 1 ELSE 0 END), 0) AS staff_count
      FROM zones z
      LEFT JOIN staff s ON s.zone_id = z.id AND s.tenant_id = z.tenant_id
      WHERE z.tenant_id = ?
@@ -489,10 +489,10 @@ publicRoutes.get('/:slug', async (c) => {
     .bind(tenant.id)
     .all<{ id: string; name: string; sort: number; staff_count: number }>();
   const outcallRow = await c.env.DB.prepare(
-    "SELECT COUNT(*) AS cnt FROM staff WHERE tenant_id = ? AND active = 1 AND status != 'off' AND outcall = 1",
+    'SELECT 1 AS ok FROM staff WHERE tenant_id = ? AND active = 1 AND outcall = 1 LIMIT 1',
   )
     .bind(tenant.id)
-    .first<{ cnt: number }>();
+    .first<{ ok: number }>();
   const plan = await loadPlan(c.env, tenant.plan);
 
   const body: PublicShopResponse = {
@@ -519,7 +519,7 @@ publicRoutes.get('/:slug', async (c) => {
       sort: z.sort,
       staff_count: Number(z.staff_count ?? 0),
     })),
-    outcall_count: Number(outcallRow?.cnt ?? 0),
+    has_outcall: Boolean(outcallRow?.ok),
     plan: {
       id: plan.id,
       languages: plan.languages,

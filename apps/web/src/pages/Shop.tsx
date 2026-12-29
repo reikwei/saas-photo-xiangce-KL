@@ -167,12 +167,12 @@ export function ShopPage() {
       nextErrors.telegram = 'Telegram 账号格式不正确，例如 @kanglekl';
     }
     const wechat = form.wechat.trim();
-    if (wechat && (wechat.length > 30 || /\s/.test(wechat))) {
-      nextErrors.wechat = '微信号最多 30 个字符，且不能包含空格';
+    if (wechat && !/^[A-Za-z][A-Za-z0-9_-]{4,29}$/.test(wechat)) {
+      nextErrors.wechat = '微信号格式不正确：5–30 位字母/数字/下划线/减号，字母开头';
     }
     const qq = form.qq.trim();
-    if (qq && !/^\d{5,15}$/.test(qq)) {
-      nextErrors.qq = 'QQ 号需为 5–15 位数字';
+    if (qq && !/^[1-9][0-9]{4,10}$/.test(qq)) {
+      nextErrors.qq = 'QQ 号格式不正确：5–11 位数字，不能以 0 开头';
     }
     const mapUrl = form.map_url.trim();
     if (mapUrl && !/^https?:\/\//i.test(mapUrl)) {
@@ -468,14 +468,14 @@ export function ShopPage() {
                 value={form.wechat}
                 onChange={(e) => update('wechat', e.target.value)}
                 disabled={readOnly}
-                placeholder="例如 kanglekl"
+                placeholder="例如 kangle_kl"
                 className={`${mInput} ${errors.wechat ? 'border-red-400' : ''}`}
               />
               {errors.wechat ? (
                 <p className="mt-1.5 text-xs text-red-600">{errors.wechat}</p>
               ) : (
                 <p className="mt-1.5 text-xs leading-5 text-zinc-400">
-                  填写后相册详情页会显示微信图标，客人点击自动复制微信号。
+                  5–30 位字母/数字/下划线/减号，字母开头；填写后相册详情页会显示微信图标，客人点击自动复制微信号。
                 </p>
               )}
             </div>
@@ -489,7 +489,7 @@ export function ShopPage() {
                 data-testid="shop-qq"
                 type="text"
                 inputMode="numeric"
-                maxLength={15}
+                maxLength={11}
                 value={form.qq}
                 onChange={(e) => update('qq', e.target.value)}
                 disabled={readOnly}
@@ -500,7 +500,7 @@ export function ShopPage() {
                 <p className="mt-1.5 text-xs text-red-600">{errors.qq}</p>
               ) : (
                 <p className="mt-1.5 text-xs leading-5 text-zinc-400">
-                  填写后相册详情页会显示 QQ 图标，客人点击自动复制 QQ 号。
+                  5–11 位数字，不能以 0 开头；填写后相册详情页会显示 QQ 图标，客人点击自动复制 QQ 号。
                 </p>
               )}
             </div>

@@ -6,7 +6,7 @@
 > M2 新增：注册开通（`/api/signup`、`/api/signup/check-slug`）、总控后台（`/api/admin/*`）、代登录（`/api/auth/me` 的 `impersonated`）、`/admin` 与 `/signup` SPA shell。
 > M3 新增：Cron（到期提醒 7/3/1 天、宽限期后自动停用、每日备份到 R2 保留 7 天）、总控发票（列表 / 标记已付 / 作废）、官网线索 `POST /api/leads`、自定义域名（Cloudflare for SaaS + `GET /api/public/resolve`）、账号自助修改 `PATCH /api/auth/account`、商家 Telegram 绑定（`/api/app/telegram/*`、`/start <token>`、`/unbind`、发送失败 3 次自动解绑）。
 > 聚合相册 tgall 新增：公开接口 `GET /api/public/tgall/gate`、`POST /api/public/tgall/unlock`、`GET /api/public/tgall`；总控 `system-config` 增加 `tgall` / `telegram_channel` 字段；`POST /api/admin/telegram/channel/test`、`POST /api/admin/telegram/menu`；商家 `PATCH /api/app/shop` 增加 `area` / `listed`；机器人 `/start` 私聊回复带「今日在岗」web_app 按钮。
-> 分类/联系方式更新（SAAS-49）：注册不再创建默认「A区」分区；「分区」对外文案统一改名「分类」（API 字段仍为 `zone` / `zone_id` / `zone_max`）；`PATCH /api/app/shop` 增加 `wechat` / `qq`（migration `0013_shop_wechat_qq.sql`），`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count` 与 `outcall_count`。
+> 分类/联系方式更新（SAAS-49）：注册不再创建默认「A区」分区；「分区」对外文案统一改名「分类」（API 字段仍为 `zone` / `zone_id` / `zone_max`）；`PATCH /api/app/shop` 增加 `wechat` / `qq`（migration `0013_shop_wechat_qq.sql`），`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count` 与 `has_outcall`。
 > 访问统计新增（SAAS-46）：相册上报 `POST /api/public/:slug/visit`（`home_view` / `detail_view`，sendBeacon，同 IP 同小时去重，`kl_staff=1` 商家标记 cookie 排除）；商家后台 `GET /api/app/visits`（今日实时 + 累计 / 15 天趋势 / 近 15 天技师 Top10，历史部分用 Cache API 缓存 1 小时）；每小时 Cron 聚合 `visits` → `visit_daily` 并清理 30 天前明细；登录/注册/代登录写 `kl_staff=1`（生产 `Domain=.welotg.com`）。
 
 ## 通用约定
@@ -151,17 +151,17 @@ Body：`{ "password": "1234" }`
   },
   "zones": [
     { "id": "zn_a", "name": "A区", "sort": 0, "staff_count": 3 },
-    { "id": "zn_s", "name": "S区", "sort": 1, "staff_count": 3 },
+    { "id": "zn_s", "name": "S区", "sort": 1, "staff_count": 4 },
     { "id": "zn_t", "name": "T区", "sort": 2, "staff_count": 3 }
   ],
-  "outcall_count": 3,
+  "has_outcall": true,
   "plan": { "id": "pro", "languages": "zh,en", "photo_max": 5, "video_max": 2 },
   "status": "active"
 }
 ```
 
 - `shop.name` 取 `shop_settings.shop_name`，缺失时回退 `tenants.name`；`theme` 默认 `dark`，`watermark` 默认 `0`，`lang` 默认 `zh,en`；`wechat` / `qq` 默认 `null`。
-- `zones[].staff_count`：该分类下 `active = 1` 且 `status != 'off'` 的在岗技师数；`outcall_count`：全店 `active = 1` 且 `status != 'off'` 且 `outcall = 1` 的技师数。相册顶部 chips 用它们决定是否显示「全部」「分类」和「可外出」。
+- `zones[].staff_count`：该分类下 `active = 1` 的技师数；`has_outcall`：全店是否存在 `active = 1` 且 `outcall = 1` 的技师。相册顶部 chips 用它们决定是否显示「全部」「分类」和「可外出」。
 - `status` 为租户原始状态（`trial` / `active`）。
 - 错误：`404 not_found`（slug 不存在）；`403 suspended`（停用/到期超宽限）。
 
@@ -628,8 +628,8 @@ Body：`{ "password": "1234" }`
 
 - `whatsapp`：支持任意国家区号；允许 `+` / 空格 / 横线 / 括号 / 点，去掉这些字符后须为 7–15 位数字且不以 `0` 开头（如 `+60 12-345 6789`、`+86 138 0013 8000`），归一化为纯数字存储。
 - `telegram`：店铺 Telegram 账号（可带或不带 `@`，5–32 位字母/数字/下划线，字母开头）；存储时去掉 `@`，空字符串归一化为 `null`；相册详情页展示为 `https://t.me/<username>` 链接。
-- `wechat`：店铺微信号，最多 30 个字符且不能包含空白字符；空字符串归一化为 `null`；相册详情页显示微信图标，点击复制微信号。
-- `qq`：店铺 QQ 号，5–15 位数字；空字符串归一化为 `null`；相册详情页显示 QQ 图标，点击复制 QQ 号。
+- `wechat`：店铺微信号，允许空字符串；非空时须匹配 `^[A-Za-z][A-Za-z0-9_-]{4,29}$`（5–30 位字母/数字/下划线/减号，字母开头）；空字符串归一化为 `null`；相册详情页显示微信图标，点击复制微信号。
+- `qq`：店铺 QQ 号，允许空字符串；非空时须匹配 `^[1-9][0-9]{4,10}$`（5–11 位数字，不能以 0 开头）；空字符串归一化为 `null`；相册详情页显示 QQ 图标，点击复制 QQ 号。
 - `theme`：`dark | light`。
 - `watermark`：`0 | 1` 或布尔。
 - `watermark_text`：照片水印自定义文字，最多 16 个字符；空字符串归一化为 `null`（相册端回退显示店铺名）。仅在 `watermark = 1` 时显示在照片左下角，视频不加水印。
@@ -1714,7 +1714,7 @@ Telegram Bot API webhook 入口，无需登录。
 - **迁移**：`migrations/0013_shop_wechat_qq.sql`（`shop_settings.wechat TEXT`、`shop_settings.qq TEXT`）。
 - **注册**：`POST /api/signup` 不再创建默认「A区」分区，新租户 `zones` 为空。
 - **改名**：商家后台 / 总控 / 官网文案「分区」统一改「分类」（「分区管理」→「分类管理」）；API 字段与错误码仍为 `zone` / `zone_id` / `zone_max` / `invalid_zone`。
-- **公开相册**：`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count`（`active = 1` 且 `status != 'off'`）、`outcall_count`。相册顶部 chips：仅显示有在岗技师的分类；有在岗技师时才显示「全部」；`outcall_count > 0` 才显示「可外出」；都没有则不显示 chips 行。相册底部：四个联系方式（WhatsApp / Telegram / 微信 / QQ）都未填写时 `.list-end` 只显示纯分割线，不显示「{店名}联系方式」文字。
+- **公开相册**：`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count`（`active = 1` 的技师数）、`has_outcall`（是否存在 `active = 1` 且 `outcall = 1` 的技师）。相册顶部 chips：仅显示有上架技师的分类；有上架技师分类时才显示「全部」；`has_outcall` 为真才显示「可外出」；都没有则不显示 chips 行。相册底部：四个联系方式（WhatsApp / Telegram / 微信 / QQ）都未填写时 `.list-end` 只显示纯分割线，不显示「{店名}联系方式」文字。
 - **相册详情抽屉**：联系方式改为一排小方形图标按钮（WhatsApp / Telegram / 微信 / QQ）；WhatsApp / Telegram 保持原跳转逻辑，微信 / QQ 点击复制号码并在屏幕中央弹出黑底提示（3 秒渐隐：「微信号已复制」/「QQ号已复制」）。
 - **商家后台**：店铺页新增「微信号」「QQ 号」输入框（`PATCH /api/app/shop` 支持 `wechat` / `qq`，空字符串归一化为 `null`）。
-- **smoke**：`scripts/smoke.mjs` 覆盖公开接口 `wechat/qq/staff_count/outcall_count` 与 `PATCH /api/app/shop` 的 `wechat/qq` 校验/清空/恢复；`scripts/smoke-m2.mjs` 覆盖注册不建默认分区、新租户公开相册 zones 为空与 `outcall_count = 0`。
+- **smoke**：`scripts/smoke.mjs` 覆盖公开接口 `wechat/qq/staff_count/has_outcall` 与 `PATCH /api/app/shop` 的 `wechat/qq` 校验/清空/恢复；`scripts/smoke-m2.mjs` 覆盖注册不建默认分区、新租户公开相册 zones 为空与 `has_outcall = false`。

@@ -411,8 +411,8 @@ async function main() {
     eq('shop.watermark', res.json?.shop?.watermark, 0);
     eq('shop.lang', res.json?.shop?.lang, 'zh,en');
     eq('zones', res.json?.zones?.map((z) => z.name), ['A区', 'S区', 'T区']);
-    eq('zones staff_count', res.json?.zones?.map((z) => [z.name, z.staff_count]), [['A区', 3], ['S区', 3], ['T区', 3]]);
-    eq('outcall_count', res.json?.outcall_count, 3);
+    eq('zones staff_count', res.json?.zones?.map((z) => [z.name, z.staff_count]), [['A区', 3], ['S区', 4], ['T区', 3]]);
+    eq('has_outcall', res.json?.has_outcall, true);
     eq('plan', res.json?.plan, { id: 'pro', languages: 'zh,en', photo_max: 5, video_max: 2 });
     eq('status', res.json?.status, 'active');
     eq('header nosniff', res.headers.get('x-content-type-options'), 'nosniff');
@@ -1155,8 +1155,16 @@ async function main() {
     eq('恢复 whatsapp', [restoreWa.status, restoreWa.json?.shop?.whatsapp], [200, '60123456789']);
     const badWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: 'a b' } });
     eq('非法 wechat 400', [badWechat.status, badWechat.json?.error], [400, 'invalid_request']);
+    const shortWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: 'abc' } });
+    eq('过短 wechat 400', [shortWechat.status, shortWechat.json?.error], [400, 'invalid_request']);
+    const digitWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: '1abcde' } });
+    eq('数字开头 wechat 400', [digitWechat.status, digitWechat.json?.error], [400, 'invalid_request']);
     const badQQ = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { qq: 'abc' } });
     eq('非法 qq 400', [badQQ.status, badQQ.json?.error], [400, 'invalid_request']);
+    const zeroQQ = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { qq: '012345' } });
+    eq('0 开头 qq 400', [zeroQQ.status, zeroQQ.json?.error], [400, 'invalid_request']);
+    const longQQ = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { qq: '123456789012' } });
+    eq('超 11 位 qq 400', [longQQ.status, longQQ.json?.error], [400, 'invalid_request']);
     const okContact = await req('PATCH', '/api/app/shop', {
       cookie: ownerCookie,
       body: { wechat: 'kangle_kl', qq: '987654321' },

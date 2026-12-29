@@ -685,7 +685,7 @@ async function main() {
       [pub.status, pub.json?.shop?.name, pub.json?.status, pub.json?.zones?.map((z) => z.name)],
       [200, '烟测养生馆', 'trial', []],
     );
-    eq('新租户公开相册无分区 chip 数据', [pub.json?.outcall_count, pub.json?.shop?.wechat, pub.json?.shop?.qq], [0, null, null]);
+    eq('新租户公开相册无分区 chip 数据', [pub.json?.has_outcall, pub.json?.shop?.wechat, pub.json?.shop?.qq], [false, null, null]);
     const pubStaff = await req('GET', `/api/public/${slug1}/staff`);
     eq('新租户公开技师为空', [pubStaff.status, pubStaff.json?.total], [200, 0]);
     eq('注册后 check-slug taken', (await req('GET', `/api/signup/check-slug?slug=${slug1}`)).json, {

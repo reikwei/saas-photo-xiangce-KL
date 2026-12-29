@@ -189,7 +189,7 @@ export interface PublicPlan {
 export interface PublicShopResponse {
   shop: PublicShop;
   zones: PublicZone[];
-  outcall_count: number;
+  has_outcall: boolean;
   plan: PublicPlan;
   status: TenantStatus;
 }
