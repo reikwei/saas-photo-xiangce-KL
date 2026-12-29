@@ -375,7 +375,7 @@ export function TeamPage() {
 
       <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-xs leading-5 text-sky-900">
         <p>店长可管理全部功能与账单；</p>
-        <p>前台可管理技师、状态、分区与店铺信息，团队与账单不可见；</p>
+        <p>前台可管理技师、状态、分类与店铺信息，团队与账单不可见；</p>
       </div>
 
       {items.length === 0 ? (

@@ -33,7 +33,7 @@ function pageTitle(pathname: string): string {
   if (pathname === '/staff') return '技师管理';
   if (pathname === '/staff/new') return '新增技师';
   if (pathname.startsWith('/staff/')) return '编辑技师';
-  if (pathname === '/zones') return '分区管理';
+  if (pathname === '/zones') return '分类管理';
   if (pathname === '/shop') return '店铺信息';
   if (pathname === '/team') return '团队账号';
   if (pathname === '/billing') return '套餐账单';

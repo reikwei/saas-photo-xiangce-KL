@@ -5,6 +5,8 @@ import { IconOutcall } from '../icons';
 interface HeaderProps {
   shopName: string;
   zones: PublicZone[];
+  showAll: boolean;
+  showOutcall: boolean;
   zoneId: string | null;
   outcallOnly: boolean;
   lang: Lang;
@@ -18,6 +20,8 @@ interface HeaderProps {
 export function Header({
   shopName,
   zones,
+  showAll,
+  showOutcall,
   zoneId,
   outcallOnly,
   lang,
@@ -27,6 +31,7 @@ export function Header({
   onZoneChange,
   onOutcallToggle,
 }: HeaderProps) {
+  const showTabs = showAll || zones.length > 0 || showOutcall;
   return (
     <header class="topbar">
       <div class="topbar-inner">
@@ -50,37 +55,43 @@ export function Header({
             </div>
           )}
         </div>
-        <nav class="tabs" aria-label="Zones">
-          <button
-            type="button"
-            class={`tab ${zoneId === null ? 'active' : ''}`}
-            aria-pressed={zoneId === null}
-            onClick={() => onZoneChange(null)}
-          >
-            {dict.all}
-          </button>
-          {zones.map((zone) => (
-            <button
-              key={zone.id}
-              type="button"
-              class={`tab ${zoneId === zone.id ? 'active' : ''}`}
-              aria-pressed={zoneId === zone.id}
-              onClick={() => onZoneChange(zone.id)}
-            >
-              {zone.name}
-            </button>
-          ))}
-          <span class="tab-sep" aria-hidden="true" />
-          <button
-            type="button"
-            class={`chip ${outcallOnly ? 'active' : ''}`}
-            aria-pressed={outcallOnly}
-            onClick={onOutcallToggle}
-          >
-            <IconOutcall size={13} />
-            {dict.outcall}
-          </button>
-        </nav>
+        {showTabs && (
+          <nav class="tabs" aria-label="Categories">
+            {showAll && (
+              <button
+                type="button"
+                class={`tab ${zoneId === null ? 'active' : ''}`}
+                aria-pressed={zoneId === null}
+                onClick={() => onZoneChange(null)}
+              >
+                {dict.all}
+              </button>
+            )}
+            {zones.map((zone) => (
+              <button
+                key={zone.id}
+                type="button"
+                class={`tab ${zoneId === zone.id ? 'active' : ''}`}
+                aria-pressed={zoneId === zone.id}
+                onClick={() => onZoneChange(zone.id)}
+              >
+                {zone.name}
+              </button>
+            ))}
+            {showAll && showOutcall && <span class="tab-sep" aria-hidden="true" />}
+            {showOutcall && (
+              <button
+                type="button"
+                class={`chip ${outcallOnly ? 'active' : ''}`}
+                aria-pressed={outcallOnly}
+                onClick={onOutcallToggle}
+              >
+                <IconOutcall size={13} />
+                {dict.outcall}
+              </button>
+            )}
+          </nav>
+        )}
       </div>
     </header>
   );

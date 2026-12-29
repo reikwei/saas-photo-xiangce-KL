@@ -301,7 +301,7 @@ const zh: SiteDict = {
     steps: [
       {
         title: '注册并录入技师',
-        desc: '填写店名与技师编号、姓名、照片，支持分区与排序；增值服务可代录 10 名技师。',
+        desc: '填写店名与技师编号、姓名、照片，支持分类与排序；增值服务可代录 10 名技师。',
       },
       {
         title: '设置相册与状态',
@@ -325,11 +325,11 @@ const zh: SiteDict = {
       },
       {
         title: '3 分钟录完技师',
-        desc: '注册后按引导录入编号、姓名、分区与照片即可上线；支持排序与封面展示。',
+        desc: '注册后按引导录入编号、姓名、分类与照片即可上线；支持排序与封面展示。',
       },
       {
-        title: '分区与筛选',
-        desc: '按 A 区 / S 区 / T 区等分区展示，支持「可外出」筛选，客人找技师更快。',
+        title: '分类与筛选',
+        desc: '按 A 区 / S 区 / T 区等分类展示，支持「可外出」筛选，客人找技师更快。',
       },
       {
         title: '中英双语界面',
@@ -356,7 +356,7 @@ const zh: SiteDict = {
         '一个链接实时展示今日在岗技师',
         '客人自助查看空闲 / 上钟 / 等待状态',
         '前台点一下切换状态，10 秒同步',
-        '照片、分区、简介统一管理，随时更新',
+        '照片、分类、简介统一管理，随时更新',
       ],
     },
     pricingTitle: '简单透明的价格',
@@ -399,7 +399,7 @@ const zh: SiteDict = {
         tagline: '单店起步，够用不贵',
         month: '20 USDT / 月',
         year: '200 USDT / 年',
-        features: ['10 位技师', '照片 3 张 / 人', '分区 1 个', '英文', '1 家门店'],
+        features: ['10 位技师', '照片 3 张 / 人', '分类 1 个', '英文', '1 家门店'],
         cta: '免费试用 14 天',
       },
       {
@@ -412,7 +412,7 @@ const zh: SiteDict = {
           '30 位技师',
           '照片 5 张 / 人',
           '视频 2 条 / 人',
-          '分区 5 个',
+          '分类 5 个',
           '中 / 英双语',
           '1 家门店',
         ],
@@ -429,7 +429,7 @@ const zh: SiteDict = {
           '100 位技师',
           '照片 10 张 / 人',
           '视频 5 条 / 人',
-          '分区 10 个',
+          '分类 10 个',
           '自定义域名',
           '中 / 英 / 马来语',
           '3 家门店',
@@ -444,7 +444,7 @@ const zh: SiteDict = {
       { label: '技师数', values: ['10', '30', '100'] },
       { label: '照片 / 人', values: ['3', '5', '10'] },
       { label: '视频 / 人', values: ['—', '2', '5'] },
-      { label: '分区数', values: ['1', '5', '10'] },
+      { label: '分类数', values: ['1', '5', '10'] },
       { label: '自定义域名', values: ['—', '—', '✓'] },
       { label: '语言', values: ['英文', '中 / 英', '中 / 英 / 马来'] },
       { label: '门店数', values: ['1', '1', '3'] },
@@ -538,7 +538,7 @@ const zh: SiteDict = {
           },
           {
             q: '和Telegram群发照片相比有什么优势？',
-            a: 'Telegram群发照片容易被刷走，状态也无法实时更新。樱花相册用一个链接统一展示今日在岗技师、分区和实时状态，客人可以自己查看，前台不用反复回答。',
+            a: 'Telegram群发照片容易被刷走，状态也无法实时更新。樱花相册用一个链接统一展示今日在岗技师、分类和实时状态，客人可以自己查看，前台不用反复回答。',
           },
           {
             q: '能绑自己的域名吗？',
@@ -800,7 +800,7 @@ const en: SiteDict = {
     steps: [
       {
         title: 'Sign up and add staff',
-        desc: "Enter your shop name and each staff member's code, name, zone and photos. The optional add-on can enter 10 staff for you.",
+        desc: "Enter your shop name and each staff member's code, name, category and photos. The optional add-on can enter 10 staff for you.",
       },
       {
         title: 'Set up your album and statuses',
@@ -824,11 +824,11 @@ const en: SiteDict = {
       },
       {
         title: 'Set up in 3 minutes',
-        desc: 'Follow the guide to add codes, names, zones and photos. Supports sorting and cover images.',
+        desc: 'Follow the guide to add codes, names, categories and photos. Supports sorting and cover images.',
       },
       {
-        title: 'Zones and filters',
-        desc: 'Show staff by zone (A / S / T) and filter by "available to go out" so customers find the right person faster.',
+        title: 'Categories and filters',
+        desc: 'Show staff by category and filter by "available to go out" so customers find the right person faster.',
       },
       {
         title: 'Chinese & English',
@@ -855,7 +855,7 @@ const en: SiteDict = {
         "One link shows today's on-duty staff in real time",
         'Customers check free / busy / waiting status themselves',
         'Front desk taps once; album syncs in about 10 seconds',
-        'Photos, zones and profiles managed in one place',
+        'Photos, categories and profiles managed in one place',
       ],
     },
     pricingTitle: 'Simple, transparent pricing',
@@ -898,7 +898,7 @@ const en: SiteDict = {
         tagline: 'For single shops getting started',
         month: '20 USDT / month',
         year: '200 USDT / year',
-        features: ['10 staff', '3 photos / staff', '1 zone', 'English', '1 shop'],
+        features: ['10 staff', '3 photos / staff', '1 category', 'English', '1 shop'],
         cta: 'Start 14-day free trial',
       },
       {
@@ -911,7 +911,7 @@ const en: SiteDict = {
           '30 staff',
           '5 photos / staff',
           '2 videos / staff',
-          '5 zones',
+          '5 categories',
           'Chinese / English',
           '1 shop',
         ],
@@ -928,7 +928,7 @@ const en: SiteDict = {
           '100 staff',
           '10 photos / staff',
           '5 videos / staff',
-          '10 zones',
+          '10 categories',
           'Custom domain',
           'Chinese / English / Malay',
           '3 shops',
@@ -943,7 +943,7 @@ const en: SiteDict = {
       { label: 'Staff', values: ['10', '30', '100'] },
       { label: 'Photos / staff', values: ['3', '5', '10'] },
       { label: 'Videos / staff', values: ['—', '2', '5'] },
-      { label: 'Zones', values: ['1', '5', '10'] },
+      { label: 'Categories', values: ['1', '5', '10'] },
       { label: 'Custom domain', values: ['—', '—', '✓'] },
       { label: 'Languages', values: ['EN', 'ZH / EN', 'ZH / EN / MS'] },
       { label: 'Shops', values: ['1', '1', '3'] },
@@ -1037,7 +1037,7 @@ const en: SiteDict = {
           },
           {
             q: 'How is it better than sending photos in a Telegram group?',
-            a: 'Photos in Telegram groups get buried and statuses cannot update in real time. Sakura Album uses one link to show on-duty staff, zones and live status, so customers can check for themselves and the front desk answers fewer questions.',
+            a: 'Photos in Telegram groups get buried and statuses cannot update in real time. Sakura Album uses one link to show on-duty staff, categories and live status, so customers can check for themselves and the front desk answers fewer questions.',
           },
           {
             q: 'Can I use my own domain?',

@@ -543,6 +543,10 @@ video {
   background: var(--border);
 }
 
+.list-end-plain::after {
+  display: none;
+}
+
 .empty {
   display: flex;
   flex-direction: column;
@@ -1188,59 +1192,92 @@ video {
   word-break: break-word;
 }
 
-.book-row {
-  display: flex;
-  gap: 8px;
-}
-
-.wa-btn,
-.tg-btn {
+.contact-row {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 13px 16px;
-  border-radius: 14px;
-  font-size: 15px;
-  font-weight: 700;
-  text-decoration: none;
-  transition: transform 0.15s, filter 0.15s;
+  gap: 12px;
+  margin-top: 10px;
 }
 
-.wa-btn {
-  background: #25d366;
-  color: #052e14;
-  box-shadow: 0 8px 20px rgba(37, 211, 102, 0.22);
-}
-
-.tg-btn {
-  background: #2aabee;
-  color: #fff;
-  box-shadow: 0 8px 20px rgba(42, 171, 238, 0.24);
-}
-
-.book-row .wa-btn,
-.book-row .tg-btn {
-  flex: 1;
-  min-width: 0;
-  width: auto;
-  min-height: 40px;
-  white-space: nowrap;
-  gap: 6px;
-  padding: 9px 10px;
+.contact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
   border-radius: 12px;
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.15s, filter 0.15s;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+.contact-btn svg {
+  display: block;
+}
+
+.contact-btn.wa {
+  background: #25d366;
+}
+
+.contact-btn.tg {
+  background: #2aabee;
+}
+
+.contact-btn.wx {
+  background: #07c160;
+}
+
+.contact-btn.qq {
+  background: #12b7f5;
+}
+
+.contact-btn:active {
+  transform: scale(0.94);
+}
+
+.contact-btn:hover {
+  filter: brightness(1.06);
+}
+
+.copy-toast {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 80;
+  max-width: calc(100vw - 48px);
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.86);
+  color: #fff;
   font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  animation: copy-toast 3s ease forwards;
 }
 
-.wa-btn:active,
-.tg-btn:active {
-  transform: scale(0.985);
-}
-
-.wa-btn:hover,
-.tg-btn:hover {
-  filter: brightness(1.04);
+@keyframes copy-toast {
+  0% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 /* ---------- report modal ---------- */

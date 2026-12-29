@@ -41,8 +41,8 @@ INSERT INTO users (id, tenant_id, email, password_hash, name, role, staff_id, ac
   ('us_owner', 'tn_demo', 'owner@demo.kl', 'pbkdf2$100000$U1dGQ5uRfh6XLB7f/ABMPQ==$kktnRnHgUYXCFm0dABUUUaNz63NlizqW82f/FiR96VU=', '店长', 'owner', NULL, 1),
   ('us_admin', NULL, 'admin@klalbum.my', 'pbkdf2$100000$NEDPElmMV/lUFwIkHg9wvA==$dpvIgRpBf5hCDulJWIjrzmbYEgJjZ8ewq4eepeE2WKw=', '平台管理员', 'platform', NULL, 1);
 
-INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, hours, theme, watermark, lang, area, listed, updated_at) VALUES
-  ('tn_demo', '康乐养生馆', 'No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur', 'https://maps.google.com/?q=Bukit+Bintang+Kuala+Lumpur', '60123456789', '10:00 - 02:00', 'dark', 0, 'zh,en', '武吉免登', 1, strftime('%Y-%m-%dT%H:%M:%S.000Z', 'now'));
+INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, wechat, qq, hours, theme, watermark, lang, area, listed, updated_at) VALUES
+  ('tn_demo', '康乐养生馆', 'No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur', 'https://maps.google.com/?q=Bukit+Bintang+Kuala+Lumpur', '60123456789', 'kanglekl', '123456789', '10:00 - 02:00', 'dark', 0, 'zh,en', '武吉免登', 1, strftime('%Y-%m-%dT%H:%M:%S.000Z', 'now'));
 
 INSERT INTO channels (id, tenant_id, code, label) VALUES
   ('ch_s', 'tn_demo', 'S', 'WhatsApp 群'),

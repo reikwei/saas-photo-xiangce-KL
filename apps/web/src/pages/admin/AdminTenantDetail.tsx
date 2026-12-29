@@ -546,7 +546,7 @@ export function AdminTenantDetailPage() {
             {counts.zones}
             <span className="ml-1 text-sm font-normal text-zinc-400">/ {plan.zone_max}</span>
           </p>
-          <p className="mt-0.5 text-sm font-medium text-zinc-700">分区数</p>
+          <p className="mt-0.5 text-sm font-medium text-zinc-700">分类数</p>
         </Card>
         <Card className="p-4">
           <div className="flex items-center justify-between">
@@ -1137,6 +1137,22 @@ export function AdminTenantDetailPage() {
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
+                <dt className="text-zinc-500">Telegram</dt>
+                <dd className="text-right font-mono text-xs text-zinc-700">
+                  {shop.telegram ? `@${shop.telegram}` : '—'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-zinc-500">微信</dt>
+                <dd className="text-right font-mono text-xs text-zinc-700">
+                  {shop.wechat ?? '—'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-zinc-500">QQ</dt>
+                <dd className="text-right font-mono text-xs text-zinc-700">{shop.qq ?? '—'}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
                 <dt className="shrink-0 text-zinc-500">地址</dt>
                 <dd className="text-right text-xs leading-5 text-zinc-700">{shop.address ?? '—'}</dd>
               </div>
@@ -1183,7 +1199,7 @@ export function AdminTenantDetailPage() {
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-zinc-500">分区上限</dt>
+                <dt className="text-zinc-500">分类上限</dt>
                 <dd className="text-right text-xs text-zinc-700">
                   {plan.zone_max >= 999 ? '不限' : plan.zone_max}
                 </dd>

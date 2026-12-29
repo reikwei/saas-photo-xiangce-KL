@@ -100,7 +100,7 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
       ['staff_max', '技师上限'],
       ['photo_max', '照片上限'],
       ['video_max', '视频上限'],
-      ['zone_max', '分区上限'],
+      ['zone_max', '分类上限'],
       ['store_max', '门店上限'],
     ];
     const numbers: Record<string, number> = {};
@@ -227,7 +227,7 @@ function PlanCard({ plan, onSaved }: { plan: Plan; onSaved: (plan: Plan) => void
           </div>
           <div>
             <label htmlFor={`plan-zone-${plan.id}`} className="mb-1.5 block text-xs font-medium text-zinc-600">
-              分区上限
+              分类上限
             </label>
             <input
               id={`plan-zone-${plan.id}`}

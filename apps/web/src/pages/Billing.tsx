@@ -40,7 +40,7 @@ function planFeatures(plan: Plan): { label: string; value: string }[] {
     { label: '技师数', value: `最多 ${plan.staff_max} 位` },
     { label: '照片 / 人', value: `${plan.photo_max} 张` },
     { label: '视频 / 人', value: plan.video_max > 0 ? `${plan.video_max} 条` : '不支持' },
-    { label: '分区数', value: plan.zone_max >= 999 ? '不限' : `${plan.zone_max} 个` },
+    { label: '分类数', value: plan.zone_max >= 999 ? '不限' : `${plan.zone_max} 个` },
     { label: '自定义域名', value: plan.custom_domain ? '支持' : '不支持' },
     { label: '门店数', value: `${plan.store_max} 家` },
     { label: '语言', value: langLabel(plan.languages) },
@@ -173,7 +173,7 @@ export function BillingPage() {
             { label: '技师上限', value: `${plan.staff_max} 位` },
             { label: '照片 / 人', value: `${plan.photo_max} 张` },
             { label: '视频 / 人', value: plan.video_max > 0 ? `${plan.video_max} 条` : '不支持' },
-            { label: '分区数', value: plan.zone_max >= 999 ? '不限' : `${plan.zone_max} 个` },
+            { label: '分类数', value: plan.zone_max >= 999 ? '不限' : `${plan.zone_max} 个` },
           ].map((item) => (
             <div key={item.label} className="rounded-xl bg-zinc-50 px-3 py-2.5">
               <p className="text-[11px] text-zinc-500">{item.label}</p>

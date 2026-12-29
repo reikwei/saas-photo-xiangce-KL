@@ -205,7 +205,7 @@ export function StaffListPage() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="搜索编号 / 姓名 / 分区"
+          placeholder="搜索编号 / 姓名 / 分类"
           aria-label="搜索技师"
           data-testid="staff-search"
           className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-3.5 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
@@ -227,7 +227,7 @@ export function StaffListPage() {
                     : 'border-zinc-200 bg-white text-zinc-600 active:bg-zinc-100'
                 }`}
               >
-                {name || '全部分区'}
+                {name || '全部分类'}
               </button>
             );
           })}
@@ -280,7 +280,7 @@ export function StaffListPage() {
             title={tab === 'active' ? '还没有在岗技师' : '没有已下架的技师'}
             description={
               tab === 'active'
-                ? '新增技师后，可以设置编号、分区、简介并上传照片。'
+                ? '新增技师后，可以设置编号、分类、简介并上传照片。'
                 : '下架的技师会出现在这里，可随时重新上架。'
             }
             action={
@@ -334,7 +334,7 @@ export function StaffListPage() {
                       ) : null}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                      <span>{staff.zone_name || '未分区'}</span>
+                      <span>{staff.zone_name || '未分类'}</span>
                       <span className="inline-flex items-center gap-1">
                         <ImageIcon className="h-3.5 w-3.5" />
                         {photoCount}

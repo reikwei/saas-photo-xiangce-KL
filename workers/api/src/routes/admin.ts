@@ -135,6 +135,8 @@ async function loadShop(env: AppEnv['Bindings'], tenant: Tenant): Promise<ShopSe
     map_url: null,
     whatsapp: null,
     telegram: null,
+    wechat: null,
+    qq: null,
     hours: null,
     theme: 'dark',
     watermark: 0,

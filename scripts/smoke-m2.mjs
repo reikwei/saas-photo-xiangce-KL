@@ -631,8 +631,8 @@ async function main() {
         u1.active === 1 &&
         String(u1.password_hash).startsWith('pbkdf2$'),
     );
-    const z1 = dbGet('SELECT * FROM zones WHERE tenant_id = ?', tenant1Id);
-    check('DB 默认分区 A区', z1 && z1.name === 'A区' && z1.sort === 0);
+    const z1Count = dbGet('SELECT COUNT(*) AS cnt FROM zones WHERE tenant_id = ?', tenant1Id);
+    check('DB 注册不建默认分区', Number(z1Count?.cnt) === 0, JSON.stringify(z1Count));
     const sh1 = dbGet('SELECT * FROM shop_settings WHERE tenant_id = ?', tenant1Id);
     check(
       'DB shop_settings 落库',
@@ -675,7 +675,7 @@ async function main() {
     const staff = await req('GET', '/api/app/staff', { cookie: signupCookie });
     eq('新租户 /api/app/staff', [staff.status, staff.json?.total, staff.json?.items?.length], [200, 0, 0]);
     const zones = await req('GET', '/api/app/zones', { cookie: signupCookie });
-    eq('新租户 /api/app/zones', [zones.status, zones.json?.items?.map((z) => z.name)], [200, ['A区']]);
+    eq('新租户 /api/app/zones', [zones.status, zones.json?.items?.map((z) => z.name)], [200, []]);
     const shop = await req('GET', '/api/app/shop', { cookie: signupCookie });
     eq('新租户 /api/app/shop', [shop.status, shop.json?.shop?.shop_name, shop.json?.shop?.whatsapp], [200, '烟测养生馆', '60123456789']);
     await unlockGate(slug1);
@@ -683,8 +683,9 @@ async function main() {
     eq(
       '新租户公开相册',
       [pub.status, pub.json?.shop?.name, pub.json?.status, pub.json?.zones?.map((z) => z.name)],
-      [200, '烟测养生馆', 'trial', ['A区']],
+      [200, '烟测养生馆', 'trial', []],
     );
+    eq('新租户公开相册无分区 chip 数据', [pub.json?.outcall_count, pub.json?.shop?.wechat, pub.json?.shop?.qq], [0, null, null]);
     const pubStaff = await req('GET', `/api/public/${slug1}/staff`);
     eq('新租户公开技师为空', [pubStaff.status, pubStaff.json?.total], [200, 0]);
     eq('注册后 check-slug taken', (await req('GET', `/api/signup/check-slug?slug=${slug1}`)).json, {
@@ -725,7 +726,9 @@ async function main() {
   // ---------------------------------------------------------------- 跨租户 IDOR
   section('跨租户 IDOR（租户 2 不能读写租户 1 资源）');
   {
-    const z1 = dbGet('SELECT id FROM zones WHERE tenant_id = ?', tenant1Id);
+    const zoneCreate = await req('POST', '/api/app/zones', { cookie: signupCookie, body: { name: 'A区' } });
+    check('租户1创建分区 201', zoneCreate.status === 201, `status ${zoneCreate.status} ${zoneCreate.text.slice(0, 160)}`);
+    const z1 = { id: zoneCreate.json?.zone?.id };
     const u1 = dbGet('SELECT id FROM users WHERE tenant_id = ?', tenant1Id);
     const staffCreate = await req('POST', '/api/app/staff', {
       cookie: signupCookie,

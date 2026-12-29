@@ -516,9 +516,9 @@ export function StaffEditPage() {
               <dd className="font-medium text-zinc-900">{staff.name?.trim() || '未填写'}</dd>
             </div>
             <div>
-              <dt className="text-xs text-zinc-400">分区</dt>
+              <dt className="text-xs text-zinc-400">分类</dt>
               <dd className="font-medium text-zinc-900">
-                {zones.find((z) => z.id === staff.zone_id)?.name ?? '未分区'}
+                {zones.find((z) => z.id === staff.zone_id)?.name ?? '未分类'}
               </dd>
             </div>
             <div>
@@ -581,7 +581,7 @@ export function StaffEditPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="staff-zone" className="mb-1.5 block text-sm font-medium text-zinc-700">
-                  分区
+                  分类
                 </label>
                 <select
                   id="staff-zone"
@@ -590,7 +590,7 @@ export function StaffEditPage() {
                   disabled={readOnly}
                   className={mInput}
                 >
-                  <option value="">未分区</option>
+                  <option value="">未分类</option>
                   {zones.map((z) => (
                     <option key={z.id} value={z.id}>
                       {z.name}

@@ -188,6 +188,8 @@ async function loadShop(c: Context<AppEnv>, tenant: Tenant): Promise<ShopSetting
     map_url: null,
     whatsapp: null,
     telegram: null,
+    wechat: null,
+    qq: null,
     hours: null,
     theme: 'dark',
     watermark: 0,
@@ -575,6 +577,14 @@ appRoutes.patch('/shop', async (c) => {
     const raw = (input.telegram ?? '').trim().replace(/^@/, '');
     input.telegram = raw.length > 0 ? raw : null;
   }
+  if (input.wechat !== undefined) {
+    const raw = (input.wechat ?? '').trim();
+    input.wechat = raw.length > 0 ? raw : null;
+  }
+  if (input.qq !== undefined) {
+    const raw = (input.qq ?? '').trim();
+    input.qq = raw.length > 0 ? raw : null;
+  }
   if (input.watermark_text !== undefined) {
     const raw = (input.watermark_text ?? '').trim();
     input.watermark_text = raw.length > 0 ? raw : null;
@@ -593,6 +603,8 @@ appRoutes.patch('/shop', async (c) => {
     'map_url',
     'whatsapp',
     'telegram',
+    'wechat',
+    'qq',
     'hours',
     'theme',
     'watermark',
@@ -624,8 +636,8 @@ appRoutes.patch('/shop', async (c) => {
         .run();
     } else {
       await c.env.DB.prepare(
-        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, hours, theme, watermark, watermark_text, gate_password, lang, area, listed, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, wechat, qq, hours, theme, watermark, watermark_text, gate_password, lang, area, listed, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           tenant.id,
@@ -634,6 +646,8 @@ appRoutes.patch('/shop', async (c) => {
           input.map_url ?? null,
           input.whatsapp ?? null,
           input.telegram ?? null,
+          input.wechat ?? null,
+          input.qq ?? null,
           input.hours ?? null,
           input.theme ?? 'dark',
           input.watermark ?? 0,

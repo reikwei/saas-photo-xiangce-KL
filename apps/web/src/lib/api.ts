@@ -106,7 +106,7 @@ export function quotaMessage(resource?: string): string {
     case 'video':
       return '视频数量已达当前套餐上限，请先删除部分视频';
     case 'zone':
-      return '分区数量已达当前套餐上限';
+      return '分类数量已达当前套餐上限';
     default:
       return '已达到当前套餐配额上限';
   }
@@ -158,7 +158,7 @@ export function errorMessage(err: unknown): string {
       case 'account_disabled':
         return '账号已被停用，请联系平台管理员';
       case 'invalid_zone':
-        return '所选分区不存在，请刷新后重试';
+        return '所选分类不存在，请刷新后重试';
       case 'invalid_staff':
         return '关联的技师不存在';
       case 'file_too_large':

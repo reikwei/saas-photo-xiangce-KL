@@ -30,7 +30,8 @@
 │  ├─ 0009_platform_settings.sql # 平台级配置（总控 Basic Auth 门禁）
 │  ├─ 0011_tgall.sql    # 聚合相册 tgall：shop_settings.area / listed
 │  ├─ 0012_visits.sql   # 访问统计：visits 明细（30 天）+ visit_daily 按日聚合
-│  └─ seed.sql          # 演示租户 tn_demo（可重复执行；area=武吉免登、listed=1）
+│  ├─ 0013_shop_wechat_qq.sql # 店铺联系方式：shop_settings.wechat / qq
+│  └─ seed.sql          # 演示租户 tn_demo（可重复执行；area=武吉免登、listed=1、wechat/qq）
 ├─ scripts/
 │  ├─ assemble-dist.mjs # 合并前端产物到根 dist/（缺失时写占位页）
 │  ├─ hash-password.mjs # 生成 PBKDF2 密码哈希（与 Worker 校验一致）
@@ -78,7 +79,7 @@ npm run dev:web            # http://localhost:5174/app/   商家后台
 | 店长 owner | `owner@demo.kl` | `Demo@12345` |
 | 平台管理员 platform | `admin@klalbum.my` | `Admin@12345` |
 
-演示数据：3 个分区（A区 / S区 / T区）、10 名技师（A01–A03、S01–S04、T01–T03；状态含 free / busy / wait / off，3 名可外出）、店铺设置（`area = '武吉免登'`、`listed = 1`，会出现在聚合页 tgall）、渠道（S / X）、三档套餐（basic / pro / premium）。
+演示数据：3 个分类（A区 / S区 / T区）、10 名技师（A01–A03、S01–S04、T01–T03；状态含 free / busy / wait / off，3 名可外出）、店铺设置（WhatsApp / 微信 `kanglekl` / QQ `123456789`、`area = '武吉免登'`、`listed = 1`，会出现在聚合页 tgall）、渠道（S / X）、三档套餐（basic / pro / premium）。
 
 ## 脚本说明
 
@@ -116,7 +117,7 @@ npm run dev:api
 npm run smoke
 ```
 
-`scripts/smoke.mjs` 覆盖：公共接口（店铺 / 技师列表 / 分页 / 筛选 / 状态缓存 / 举报 / 统计）、相册访问密码门、**聚合相册 tgall**（默认 1234 解锁、未解锁 401、只列 `listed=1` 且 active/trial、按 on_duty 排序、错 3 次锁 10 分钟、商家 `area`/`listed`）、**访问统计**（`/visit` 上报字段、同 IP 同小时去重、不同 IP 累加、chan/sid 校验、跨租户/inactive 技师拒绝、`kl_staff=1` 与 session cookie 排除、停用租户不记录、`/api/app/visits` 今日/累计/15 天趋势/近 15 天 Top10、Cache API 1 小时缓存命中与失效重算）、停用与到期宽限、登录（错密码 / 限流 / 禁用账号 / 平台账号）、`/api/auth/me`、技师 CRUD 与状态切换（busy / add_minutes / 到点回 free / reset-free / 软删除）、分区 CRUD 与配额、店铺信息、团队账号与权限、账单与续费、媒体上传 / 读取 / Range / 配额 / 删除、CSRF、停用租户只读、静态资源与 SPA 回退、登出。脚本通过 `node:sqlite` 直接读写本地 D1 来重置 seed 与构造到期/过期场景，结束时恢复 seed。
+`scripts/smoke.mjs` 覆盖：公共接口（店铺 / 技师列表 / 分页 / 筛选 / 状态缓存 / 举报 / 统计）、相册访问密码门、**聚合相册 tgall**（默认 1234 解锁、未解锁 401、只列 `listed=1` 且 active/trial、按 on_duty 排序、错 3 次锁 10 分钟、商家 `area`/`listed`）、**访问统计**（`/visit` 上报字段、同 IP 同小时去重、不同 IP 累加、chan/sid 校验、跨租户/inactive 技师拒绝、`kl_staff=1` 与 session cookie 排除、停用租户不记录、`/api/app/visits` 今日/累计/15 天趋势/近 15 天 Top10、Cache API 1 小时缓存命中与失效重算）、停用与到期宽限、登录（错密码 / 限流 / 禁用账号 / 平台账号）、`/api/auth/me`、技师 CRUD 与状态切换（busy / add_minutes / 到点回 free / reset-free / 软删除）、分类 CRUD 与配额、店铺信息（含微信 / QQ 联系方式）、团队账号与权限、账单与续费、媒体上传 / 读取 / Range / 配额 / 删除、CSRF、停用租户只读、静态资源与 SPA 回退、登出。脚本通过 `node:sqlite` 直接读写本地 D1 来重置 seed 与构造到期/过期场景，结束时恢复 seed。
 
 ### M2 smoke（注册开通 + 总控后台）
 
@@ -129,7 +130,7 @@ npm run dev:api:notoken
 npm run smoke:m2
 ```
 
-`scripts/smoke-m2.mjs` 会在 `127.0.0.1:8799` 启动本地 mock Cloudflare API（校验 `Authorization: Bearer smoke-token`、zone id、pattern/script；pattern 含 `fail` 返回 403；重复 pattern 返回错误码 10020），覆盖：`check-slug`（合法 / 保留词 / 太短 / 太长 / 非法字符 / 连字符 / 已占用 / 限流）、注册校验失败（字段错误码）、注册成功（tenant / owner / 默认分区 A区 / shop_settings / channels / audit 落库、自动登录 Cookie、`/api/auth/me`、`/api/app/*`、公开相册、mock CF 路由）、自动生成 slug、重复 slug/email 409、注册限流（5 次/小时）、CF 路由失败不阻塞注册、平台管理员登录与权限（非 platform 403）、stats、租户列表搜索/筛选/分页、详情、PATCH 套餐/状态/日期/名称/域名、suspend → 公开 403 suspended → resume → 200、extend-trial（含 suspended 试用恢复 trial）、impersonate → Cookie → `/me impersonated:true` → `/api/app/*` 读写 → logout、provision-route（mock 成功→active / 已存在 10020→active / 失败→failed / 无 token→pending）、plans GET/PATCH、leads GET/PATCH、audit 列表与筛选、系统配置（Basic Auth 默认未配置不拦截、校验、保存账号密码、留空密码不覆盖、开启后无凭据/错误凭据 401 且带 `WWW-Authenticate`、正确凭据 200、`/api/auth/me` 与 `/app/` 不受影响、审计不含密码、非生产关闭开关不拦截、清理恢复）、`/admin` `/admin/*` `/signup` SPA shell。结束时自动清理测试租户/线索/审计/平台配置并恢复套餐配置。
+`scripts/smoke-m2.mjs` 会在 `127.0.0.1:8799` 启动本地 mock Cloudflare API（校验 `Authorization: Bearer smoke-token`、zone id、pattern/script；pattern 含 `fail` 返回 403；重复 pattern 返回错误码 10020），覆盖：`check-slug`（合法 / 保留词 / 太短 / 太长 / 非法字符 / 连字符 / 已占用 / 限流）、注册校验失败（字段错误码）、注册成功（tenant / owner / 不建默认分类 / shop_settings / channels / audit 落库、自动登录 Cookie、`/api/auth/me`、`/api/app/*`、公开相册、mock CF 路由）、自动生成 slug、重复 slug/email 409、注册限流（5 次/小时）、CF 路由失败不阻塞注册、平台管理员登录与权限（非 platform 403）、stats、租户列表搜索/筛选/分页、详情、PATCH 套餐/状态/日期/名称/域名、suspend → 公开 403 suspended → resume → 200、extend-trial（含 suspended 试用恢复 trial）、impersonate → Cookie → `/me impersonated:true` → `/api/app/*` 读写 → logout、provision-route（mock 成功→active / 已存在 10020→active / 失败→failed / 无 token→pending）、plans GET/PATCH、leads GET/PATCH、audit 列表与筛选、系统配置（Basic Auth 默认未配置不拦截、校验、保存账号密码、留空密码不覆盖、开启后无凭据/错误凭据 401 且带 `WWW-Authenticate`、正确凭据 200、`/api/auth/me` 与 `/app/` 不受影响、审计不含密码、非生产关闭开关不拦截、清理恢复）、`/admin` `/admin/*` `/signup` SPA shell。结束时自动清理测试租户/线索/审计/平台配置并恢复套餐配置。
 
 ### Telegram 通知 smoke（独立端口 18895/18896 + `.wrangler/state-tg`）
 
@@ -171,7 +172,7 @@ npm run smoke:m3
 
 1. 官网 `/signup`（SPA shell，由 Worker 返回 `/app/index.html`）填写店名、联系人、WhatsApp、邮箱、密码，可选 slug；输入 slug 时实时调 `GET /api/signup/check-slug?slug=`。
 2. `POST /api/signup` 校验（失败 `400 validation_failed` + `fields`；邮箱/slug 冲突 `409 email_taken` / `slug_taken`；同 IP 5 次/小时限流）。
-3. 单事务创建：`tenant`（`plan=pro`、`status=trial`、14 天试用、`route_status=pending`）+ `owner` 账号 + 默认分区「A区」+ `shop_settings`（店名、WhatsApp、`lang=zh,en`、`theme=dark`）+ 默认渠道（`S`=WhatsApp 群、`X`=小红书）+ 审计 `tenant.signup`。
+3. 单事务创建：`tenant`（`plan=pro`、`status=trial`、14 天试用、`route_status=pending`）+ `owner` 账号 + `shop_settings`（店名、WhatsApp、`lang=zh,en`、`theme=dark`；不创建默认分类）+ 默认渠道（`S`=WhatsApp 群、`X`=小红书）+ 审计 `tenant.signup`。
 4. 自动登录（KV session + `kl_session` Cookie）。
 5. 子域名路由开通：有 `CF_API_TOKEN` 时调用 Cloudflare API 添加精确路由 `{slug}.welotg.com/*` → `kl-album-api`（成功或已存在 → `route_status=active`；失败 → `failed` + `route_error`，不阻塞注册）；无 token 保持 `pending`。
 6. 通知：通过 Telegram 机器人给平台绑定（`telegram_bindings.tenant_id = ''` 且 `status = 'active'`）发送「🎉 新店注册」通知（`waitUntil`，失败只记日志）；有 `RESEND_API_KEY` 时仍会异步发送欢迎邮件（可选）。

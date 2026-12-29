@@ -406,10 +406,13 @@ async function main() {
     eq('shop.area', res.json?.shop?.area, '武吉免登');
     eq('shop.listed', res.json?.shop?.listed, 1);
     check('shop.whatsapp 60 开头', String(res.json?.shop?.whatsapp).startsWith('60'));
+    eq('shop.wechat/qq', [res.json?.shop?.wechat, res.json?.shop?.qq], ['kanglekl', '123456789']);
     eq('shop.theme', res.json?.shop?.theme, 'dark');
     eq('shop.watermark', res.json?.shop?.watermark, 0);
     eq('shop.lang', res.json?.shop?.lang, 'zh,en');
     eq('zones', res.json?.zones?.map((z) => z.name), ['A区', 'S区', 'T区']);
+    eq('zones staff_count', res.json?.zones?.map((z) => [z.name, z.staff_count]), [['A区', 3], ['S区', 3], ['T区', 3]]);
+    eq('outcall_count', res.json?.outcall_count, 3);
     eq('plan', res.json?.plan, { id: 'pro', languages: 'zh,en', photo_max: 5, video_max: 2 });
     eq('status', res.json?.status, 'active');
     eq('header nosniff', res.headers.get('x-content-type-options'), 'nosniff');
@@ -1150,6 +1153,27 @@ async function main() {
       body: { whatsapp: '60123456789' },
     });
     eq('恢复 whatsapp', [restoreWa.status, restoreWa.json?.shop?.whatsapp], [200, '60123456789']);
+    const badWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: 'a b' } });
+    eq('非法 wechat 400', [badWechat.status, badWechat.json?.error], [400, 'invalid_request']);
+    const badQQ = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { qq: 'abc' } });
+    eq('非法 qq 400', [badQQ.status, badQQ.json?.error], [400, 'invalid_request']);
+    const okContact = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { wechat: 'kangle_kl', qq: '987654321' },
+    });
+    eq('PATCH wechat/qq', [okContact.status, okContact.json?.shop?.wechat, okContact.json?.shop?.qq], [200, 'kangle_kl', '987654321']);
+    const pubContact = await req('GET', '/api/public/demo');
+    eq('公开接口返回 wechat/qq', [pubContact.json?.shop?.wechat, pubContact.json?.shop?.qq], ['kangle_kl', '987654321']);
+    const clearContact = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { wechat: '', qq: '' },
+    });
+    eq('清空 wechat/qq 归一化为 null', [clearContact.status, clearContact.json?.shop?.wechat, clearContact.json?.shop?.qq], [200, null, null]);
+    const restoreContact = await req('PATCH', '/api/app/shop', {
+      cookie: ownerCookie,
+      body: { wechat: 'kanglekl', qq: '123456789' },
+    });
+    eq('恢复 wechat/qq', [restoreContact.status, restoreContact.json?.shop?.wechat, restoreContact.json?.shop?.qq], [200, 'kanglekl', '123456789']);
     const restored = await req('PATCH', '/api/app/shop', {
       cookie: ownerCookie,
       body: { hours: '10:00 - 02:00', watermark: 0, theme: 'dark', address: 'No. 88, Jalan Bukit Bintang, 55100 Kuala Lumpur' },

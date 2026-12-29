@@ -6,6 +6,7 @@
 > M2 新增：注册开通（`/api/signup`、`/api/signup/check-slug`）、总控后台（`/api/admin/*`）、代登录（`/api/auth/me` 的 `impersonated`）、`/admin` 与 `/signup` SPA shell。
 > M3 新增：Cron（到期提醒 7/3/1 天、宽限期后自动停用、每日备份到 R2 保留 7 天）、总控发票（列表 / 标记已付 / 作废）、官网线索 `POST /api/leads`、自定义域名（Cloudflare for SaaS + `GET /api/public/resolve`）、账号自助修改 `PATCH /api/auth/account`、商家 Telegram 绑定（`/api/app/telegram/*`、`/start <token>`、`/unbind`、发送失败 3 次自动解绑）。
 > 聚合相册 tgall 新增：公开接口 `GET /api/public/tgall/gate`、`POST /api/public/tgall/unlock`、`GET /api/public/tgall`；总控 `system-config` 增加 `tgall` / `telegram_channel` 字段；`POST /api/admin/telegram/channel/test`、`POST /api/admin/telegram/menu`；商家 `PATCH /api/app/shop` 增加 `area` / `listed`；机器人 `/start` 私聊回复带「今日在岗」web_app 按钮。
+> 分类/联系方式更新（SAAS-49）：注册不再创建默认「A区」分区；「分区」对外文案统一改名「分类」（API 字段仍为 `zone` / `zone_id` / `zone_max`）；`PATCH /api/app/shop` 增加 `wechat` / `qq`（migration `0013_shop_wechat_qq.sql`），`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count` 与 `outcall_count`。
 > 访问统计新增（SAAS-46）：相册上报 `POST /api/public/:slug/visit`（`home_view` / `detail_view`，sendBeacon，同 IP 同小时去重，`kl_staff=1` 商家标记 cookie 排除）；商家后台 `GET /api/app/visits`（今日实时 + 累计 / 15 天趋势 / 近 15 天技师 Top10，历史部分用 Cache API 缓存 1 小时）；每小时 Cron 聚合 `visits` → `visit_daily` 并清理 30 天前明细；登录/注册/代登录写 `kl_staff=1`（生产 `Domain=.welotg.com`）。
 
 ## 通用约定
@@ -125,7 +126,7 @@ Body：`{ "password": "1234" }`
 
 ### GET `/api/public/:slug`
 
-返回店铺信息、分区、套餐允许的语言与租户状态。需先解锁（见上）。
+返回店铺信息、分类（含各分类在岗技师数）、可外出在岗技师数、套餐允许的语言与租户状态。需先解锁（见上）。
 
 **200 示例**
 
@@ -138,6 +139,8 @@ Body：`{ "password": "1234" }`
     "map_url": "https://maps.google.com/?q=Bukit+Bintang+Kuala+Lumpur",
     "whatsapp": "60123456789",
     "telegram": "kanglekl",
+    "wechat": "kanglekl",
+    "qq": "123456789",
     "hours": "10:00 - 02:00",
     "theme": "dark",
     "watermark": 0,
@@ -147,16 +150,18 @@ Body：`{ "password": "1234" }`
     "listed": 1
   },
   "zones": [
-    { "id": "zn_a", "name": "A区", "sort": 0 },
-    { "id": "zn_s", "name": "S区", "sort": 1 },
-    { "id": "zn_t", "name": "T区", "sort": 2 }
+    { "id": "zn_a", "name": "A区", "sort": 0, "staff_count": 3 },
+    { "id": "zn_s", "name": "S区", "sort": 1, "staff_count": 3 },
+    { "id": "zn_t", "name": "T区", "sort": 2, "staff_count": 3 }
   ],
+  "outcall_count": 3,
   "plan": { "id": "pro", "languages": "zh,en", "photo_max": 5, "video_max": 2 },
   "status": "active"
 }
 ```
 
-- `shop.name` 取 `shop_settings.shop_name`，缺失时回退 `tenants.name`；`theme` 默认 `dark`，`watermark` 默认 `0`，`lang` 默认 `zh,en`。
+- `shop.name` 取 `shop_settings.shop_name`，缺失时回退 `tenants.name`；`theme` 默认 `dark`，`watermark` 默认 `0`，`lang` 默认 `zh,en`；`wechat` / `qq` 默认 `null`。
+- `zones[].staff_count`：该分类下 `active = 1` 且 `status != 'off'` 的在岗技师数；`outcall_count`：全店 `active = 1` 且 `status != 'off'` 且 `outcall = 1` 的技师数。相册顶部 chips 用它们决定是否显示「全部」「分类」和「可外出」。
 - `status` 为租户原始状态（`trial` / `active`）。
 - 错误：`404 not_found`（slug 不存在）；`403 suspended`（停用/到期超宽限）。
 
@@ -165,7 +170,7 @@ Body：`{ "password": "1234" }`
 只返回 `active = 1` 且 `status != 'off'` 的技师，按 `sort ASC, code ASC` 排序。
 
 **查询参数**
-- `zone`：分区 id，精确过滤（可选）
+- `zone`：分类 id，精确过滤（可选）
 - `outcall`：`1`（或 `true`）只返回可外出技师（可选）
 - `page`：页码，默认 1，每页 20
 
@@ -463,7 +468,7 @@ Body：`{ "password": "1234" }`
 }
 ```
 
-- `staff_count` 只统计 `active = 1` 的技师；`zone_count` 统计全部分区。
+- `staff_count` 只统计 `active = 1` 的技师；`zone_count` 统计全部分类。
 - `status` 为 `effectiveStatus` 计算后的值。
 
 #### POST `/api/app/staff`
@@ -589,6 +594,8 @@ Body：`{ "password": "1234" }`
     "map_url": "https://maps.google.com/?q=Bukit+Bintang+Kuala+Lumpur",
     "whatsapp": "60123456789",
     "telegram": "kanglekl",
+    "wechat": "kanglekl",
+    "qq": "123456789",
     "hours": "10:00 - 02:00",
     "theme": "dark",
     "watermark": 0,
@@ -617,10 +624,12 @@ Body：`{ "password": "1234" }`
 
 #### PATCH `/api/app/shop`
 
-部分更新：`shop_name?`、`address?`、`map_url?`、`whatsapp?`、`telegram?`、`hours?`、`theme?`、`watermark?`、`watermark_text?`、`gate_password?`、`lang?`、`area?`、`listed?`。
+部分更新：`shop_name?`、`address?`、`map_url?`、`whatsapp?`、`telegram?`、`wechat?`、`qq?`、`hours?`、`theme?`、`watermark?`、`watermark_text?`、`gate_password?`、`lang?`、`area?`、`listed?`。
 
 - `whatsapp`：支持任意国家区号；允许 `+` / 空格 / 横线 / 括号 / 点，去掉这些字符后须为 7–15 位数字且不以 `0` 开头（如 `+60 12-345 6789`、`+86 138 0013 8000`），归一化为纯数字存储。
-- `telegram`：店铺 Telegram 账号（可带或不带 `@`，5–32 位字母/数字/下划线，字母开头）；存储时去掉 `@`，空字符串归一化为 `null`；相册页展示为 `https://t.me/<username>` 链接。
+- `telegram`：店铺 Telegram 账号（可带或不带 `@`，5–32 位字母/数字/下划线，字母开头）；存储时去掉 `@`，空字符串归一化为 `null`；相册详情页展示为 `https://t.me/<username>` 链接。
+- `wechat`：店铺微信号，最多 30 个字符且不能包含空白字符；空字符串归一化为 `null`；相册详情页显示微信图标，点击复制微信号。
+- `qq`：店铺 QQ 号，5–15 位数字；空字符串归一化为 `null`；相册详情页显示 QQ 图标，点击复制 QQ 号。
 - `theme`：`dark | light`。
 - `watermark`：`0 | 1` 或布尔。
 - `watermark_text`：照片水印自定义文字，最多 16 个字符；空字符串归一化为 `null`（相册端回退显示店铺名）。仅在 `watermark = 1` 时显示在照片左下角，视频不加水印。
@@ -632,7 +641,7 @@ Body：`{ "password": "1234" }`
 - **200**：`{ "shop": { ... } }`
 - 错误：`400 invalid_request`。
 
-### 3.3 分区
+### 3.3 分类
 
 #### GET `/api/app/zones`
 
@@ -654,7 +663,7 @@ Body：`{ "password": "1234" }`
 **请求**：`{ "name": "B区", "sort": 3 }`（`sort` 省略时取 `MAX(sort) + 1`）
 
 - **201**：`{ "zone": { "id": "zn_...", "name": "B区", "sort": 3, "staff_count": 0 } }`
-- 错误：`400 invalid_request`；`403 quota_exceeded`（`resource: "zone"`，按分区总数与 `plan.zone_max` 比较）。
+- 错误：`400 invalid_request`；`403 quota_exceeded`（`resource: "zone"`，按分类总数与 `plan.zone_max` 比较）。
 
 #### PATCH `/api/app/zones/:id`
 
@@ -665,7 +674,7 @@ Body：`{ "password": "1234" }`
 
 #### DELETE `/api/app/zones/:id`
 
-删除分区，并把该分区下所有技师的 `zone_id` 置为 `NULL`（含 inactive 技师）。
+删除分类，并把该分类下所有技师的 `zone_id` 置为 `NULL`（含 inactive 技师）。
 
 - **200**：`{ "ok": true }`
 - 错误：`404 not_found`。
@@ -1018,7 +1027,7 @@ Body：`{ "password": "1234" }`
 
 - `tenants`：`id = tn_<ULID>`，`slug`，`name = shop_name`，`plan = "pro"`，`status = "trial"`，`trial_ends_at = now + 14 天`（ISO），`period_ends_at = NULL`，`route_status = "pending"`，`route_error = NULL`。
 - `users`：`id = us_<ULID>`，`tenant_id`，`email`（小写），`name = contact_name`，`role = "owner"`，`active = 1`，密码 PBKDF2。
-- `zones`：默认分区「A区」（`sort = 0`）。
+- `zones`：不创建默认分类（新租户分类为空，由商家在后台自行添加）。
 - `shop_settings`：`shop_name`、`whatsapp`（归一化）、`theme = "dark"`、`watermark = 0`、`lang = "zh,en"`、`updated_at`。
 - `channels`：`S` = `WhatsApp 群`、`X` = `小红书`。
 - `audit_logs`：`action = "tenant.signup"`，`tenant_id`，`user_id = owner id`，`detail = {"slug","email","shop_name"}`。
@@ -1143,7 +1152,7 @@ Body：`{ "password": "1234" }`
 {
   "tenant": { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "plan": "pro", "status": "trial", "trial_ends_at": "...", "period_ends_at": null, "custom_domain": null, "route_status": "active", "route_error": null, "created_at": "..." },
   "plan": { "id": "pro", "name": "专业版", "price_month": 50, "price_year": 500, "staff_max": 30, "photo_max": 5, "video_max": 2, "zone_max": 5, "custom_domain": 0, "staff_portal": 0, "languages": "zh,en", "store_max": 1 },
-  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "updated_at": "..." },
+  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "wechat": null, "qq": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "updated_at": "..." },
   "owner": { "id": "us_01...", "email": "owner@example.com", "name": "陈店长" },
   "users": [
     { "id": "us_01...", "email": "owner@example.com", "name": "陈店长", "role": "owner", "active": 1, "staff_id": null, "created_at": "..." }
@@ -1614,7 +1623,7 @@ Telegram Bot API webhook 入口，无需登录。
 - `GET /api/app/team` 的 items 额外包含 `staff_id`（便于编辑 `role = staff` 的账号）。
 - 举报 `leads.message` 在同时提供 `reason` 与 `detail` 时用换行符拼接。
 - `POST /api/public/:slug/report`（10 次/分钟/IP）与 `/track`（120 次/分钟/IP）加了 IP 限流。
-- 新增技师/分区未传 `sort` 时默认追加到末尾（`MAX(sort) + 1`），而非固定 0。
+- 新增技师/分类未传 `sort` 时默认追加到末尾（`MAX(sort) + 1`），而非固定 0。
 - `POST /api/app/billing/renew` 的 `period_start` 在当前 `period_ends_at` 未来时从该日期续接，否则从当前时间起算。
 - 平台管理员登录返回 `tenant: null, plan: null`。
 - 团队创建/更新、技师创建/更新中的 `outcall`、`active`、`watermark` 同时接受 `0/1` 与布尔值。
@@ -1699,3 +1708,13 @@ Telegram Bot API webhook 入口，无需登录。
 - **`GET /api/app/visits`**：今日数据实时读 `visits`；历史累计/过去 14 天趋势读 `visit_daily`，近 15 天技师 Top 10 的历史部分读 `visits`（30 天保留期内），三者用 Cache API 缓存 1 小时（key 含租户与 MYT 日期，跨日自动重算）；今日技师详情次数实时合并进 Top 10。
 - **商家后台首页**：`apps/web/src/components/VisitsCard.tsx`（`data-testid="visits-card"`）展示今日访问 / 今日详情浏览 / 累计访问（首页 + 详情合计）、近 15 天双色柱状 SVG 迷你图（`visits-trend`）、近 15 天技师详情 Top 10（`visits-top-staff`，无数据空态 `visits-top-empty`）；不展示联系点击（`wa_click` 仍只走 `/track` KV 计数）。
 - **smoke**：`scripts/smoke.mjs` 覆盖 `/visit` 上报字段、同 IP 同小时去重、不同 IP 累加、chan/sid 校验、跨租户/inactive 技师拒绝、`kl_staff=1` 与 session cookie 排除、停用租户不记录、`/api/app/visits` 今日/累计/15 天趋势/近 15 天 Top10、Cache API 1 小时缓存命中与失效重算；`scripts/smoke-m3.mjs` 覆盖每小时 Cron 聚合（home_pv/detail_pv/uv）、幂等与 30 天明细清理。
+
+### 分类改名、注册不建默认分区、相册 chips / 底部 / 微信 QQ 联系方式（SAAS-49）
+
+- **迁移**：`migrations/0013_shop_wechat_qq.sql`（`shop_settings.wechat TEXT`、`shop_settings.qq TEXT`）。
+- **注册**：`POST /api/signup` 不再创建默认「A区」分区，新租户 `zones` 为空。
+- **改名**：商家后台 / 总控 / 官网文案「分区」统一改「分类」（「分区管理」→「分类管理」）；API 字段与错误码仍为 `zone` / `zone_id` / `zone_max` / `invalid_zone`。
+- **公开相册**：`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count`（`active = 1` 且 `status != 'off'`）、`outcall_count`。相册顶部 chips：仅显示有在岗技师的分类；有在岗技师时才显示「全部」；`outcall_count > 0` 才显示「可外出」；都没有则不显示 chips 行。相册底部：四个联系方式（WhatsApp / Telegram / 微信 / QQ）都未填写时 `.list-end` 只显示纯分割线，不显示「{店名}联系方式」文字。
+- **相册详情抽屉**：联系方式改为一排小方形图标按钮（WhatsApp / Telegram / 微信 / QQ）；WhatsApp / Telegram 保持原跳转逻辑，微信 / QQ 点击复制号码并在屏幕中央弹出黑底提示（3 秒渐隐：「微信号已复制」/「QQ号已复制」）。
+- **商家后台**：店铺页新增「微信号」「QQ 号」输入框（`PATCH /api/app/shop` 支持 `wechat` / `qq`，空字符串归一化为 `null`）。
+- **smoke**：`scripts/smoke.mjs` 覆盖公开接口 `wechat/qq/staff_count/outcall_count` 与 `PATCH /api/app/shop` 的 `wechat/qq` 校验/清空/恢复；`scripts/smoke-m2.mjs` 覆盖注册不建默认分区、新租户公开相册 zones 为空与 `outcall_count = 0`。

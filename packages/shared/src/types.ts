@@ -77,6 +77,8 @@ export interface ShopSettings {
   map_url: string | null;
   whatsapp: string | null;
   telegram: string | null;
+  wechat: string | null;
+  qq: string | null;
   hours: string | null;
   theme: string;
   watermark: number;
@@ -159,6 +161,8 @@ export interface PublicShop {
   map_url: string | null;
   whatsapp: string | null;
   telegram: string | null;
+  wechat: string | null;
+  qq: string | null;
   hours: string | null;
   theme: string;
   watermark: number;
@@ -172,6 +176,7 @@ export interface PublicZone {
   id: string;
   name: string;
   sort: number;
+  staff_count: number;
 }
 
 export interface PublicPlan {
@@ -184,6 +189,7 @@ export interface PublicPlan {
 export interface PublicShopResponse {
   shop: PublicShop;
   zones: PublicZone[];
+  outcall_count: number;
   plan: PublicPlan;
   status: TenantStatus;
 }

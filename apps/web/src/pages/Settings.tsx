@@ -147,7 +147,7 @@ export function SettingsPage() {
       : []),
     {
       to: '/zones',
-      label: '分区管理',
+      label: '分类管理',
       icon: <ZonesIcon className="h-4 w-4" />,
       iconClass: 'bg-emerald-50 text-emerald-600',
       testId: 'me-link-zones',

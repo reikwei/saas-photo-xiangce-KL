@@ -57,6 +57,19 @@ export const shopUpdateSchema = z.object({
     .regex(/^(@?[A-Za-z][A-Za-z0-9_]{4,31})?$/, 'invalid_telegram')
     .nullable()
     .optional(),
+  wechat: z
+    .string()
+    .trim()
+    .max(30, 'invalid_wechat')
+    .refine((v) => v === '' || !/\s/.test(v), 'invalid_wechat')
+    .nullable()
+    .optional(),
+  qq: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || /^\d{5,15}$/.test(v), 'invalid_qq')
+    .nullable()
+    .optional(),
   hours: z.string().trim().max(100).nullable().optional(),
   theme: z.enum(['dark', 'light']).optional(),
   watermark: boolInt.optional(),

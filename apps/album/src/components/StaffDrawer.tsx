@@ -7,7 +7,9 @@ import {
   IconChevronRight,
   IconClose,
   IconPlay,
+  IconQQ,
   IconTelegram,
+  IconWeChat,
   IconWhatsApp,
 } from '../icons';
 
@@ -20,6 +22,34 @@ interface StaffDrawerProps {
   now: number;
   onClose: () => void;
   onWhatsAppClick: () => void;
+  onNotify: (message: string) => void;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to legacy copy
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-9999px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, area.value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export function StaffDrawer({
@@ -31,6 +61,7 @@ export function StaffDrawer({
   now,
   onClose,
   onWhatsAppClick,
+  onNotify,
 }: StaffDrawerProps) {
   const [index, setIndex] = useState(0);
   const [ratio, setRatio] = useState<{ id: string; value: string } | null>(null);
@@ -137,6 +168,19 @@ export function StaffDrawer({
   const tgHref = telegram
     ? `https://t.me/${encodeURIComponent(telegram)}?text=${encodeURIComponent(buildWaMessage(lang, item.code, item.name))}`
     : '';
+  const wechat = (shop.wechat ?? '').trim();
+  const qq = (shop.qq ?? '').trim();
+  const hasContact = Boolean(waHref || tgHref || wechat || qq);
+
+  const copyWeChat = async () => {
+    const ok = await copyText(wechat);
+    onNotify(ok ? dict.wechatCopied : dict.copyFailed);
+  };
+
+  const copyQQ = async () => {
+    const ok = await copyText(qq);
+    onNotify(ok ? dict.qqCopied : dict.copyFailed);
+  };
 
   return (
     <div class="drawer-backdrop" onClick={onClose}>
@@ -326,30 +370,58 @@ export function StaffDrawer({
             {item.outcall === 1 && <span class="outcall-pill">{dict.outcall}</span>}
           </div>
           {item.bio && <p class="drawer-bio">{item.bio}</p>}
-          {(waHref || tgHref) && (
-            <div class="book-row">
+          {hasContact && (
+            <div class="contact-row">
               {waHref && (
                 <a
-                  class="wa-btn"
+                  class="contact-btn wa"
                   href={waHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={onWhatsAppClick}
+                  aria-label={dict.bookWhatsApp}
+                  title={dict.bookWhatsApp}
+                  data-testid="contact-btn-wa"
                 >
-                  <IconWhatsApp size={16} />
-                  <span>{dict.bookWhatsApp}</span>
+                  <IconWhatsApp size={24} />
                 </a>
               )}
               {tgHref && (
                 <a
-                  class="tg-btn"
+                  class="contact-btn tg"
                   href={tgHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  aria-label={dict.bookTelegram}
+                  title={dict.bookTelegram}
+                  data-testid="contact-btn-tg"
                 >
-                  <IconTelegram size={16} />
-                  <span>{dict.bookTelegram}</span>
+                  <IconTelegram size={24} />
                 </a>
+              )}
+              {wechat && (
+                <button
+                  type="button"
+                  class="contact-btn wx"
+                  onClick={() => void copyWeChat()}
+                  aria-label={`${dict.contactWeChat} ${wechat}`}
+                  title={dict.contactWeChat}
+                  data-testid="contact-btn-wx"
+                >
+                  <IconWeChat size={26} />
+                </button>
+              )}
+              {qq && (
+                <button
+                  type="button"
+                  class="contact-btn qq"
+                  onClick={() => void copyQQ()}
+                  aria-label={`${dict.contactQQ} ${qq}`}
+                  title={dict.contactQQ}
+                  data-testid="contact-btn-qq"
+                >
+                  <IconQQ size={26} />
+                </button>
               )}
             </div>
           )}

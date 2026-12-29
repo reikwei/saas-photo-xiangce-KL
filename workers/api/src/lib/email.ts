@@ -36,7 +36,7 @@ export async function sendWelcomeEmail(
       <h2 style="margin:0 0 8px;font-size:16px;">3 步上线</h2>
       <ol style="margin:0 0 20px;padding-left:20px;line-height:1.8;">
         <li>登录商家后台，完善店铺信息（地址、WhatsApp、营业时间）。</li>
-        <li>添加分区与技师，上传照片或视频。</li>
+        <li>添加分类与技师，上传照片或视频。</li>
         <li>把相册链接发给客人，或在后台生成渠道码链接。</li>
       </ol>
       <p style="margin:0;color:#71717a;font-size:13px;line-height:1.6;">登录邮箱：${escapeHtml(opts.to)}<br/>如需协助，直接回复本邮件即可。</p>
@@ -44,7 +44,7 @@ export async function sendWelcomeEmail(
   </body>
 </html>`;
 
-  const text = `${opts.contactName} 你好，\n\n${opts.shopName} 的 14 天免费试用已开通。\n\n商家后台：${adminUrl}\n相册地址：${album}\n\n3 步上线：\n1. 登录商家后台，完善店铺信息（地址、WhatsApp、营业时间）。\n2. 添加分区与技师，上传照片或视频。\n3. 把相册链接发给客人，或在后台生成渠道码链接。\n\n登录邮箱：${opts.to}\n`;
+  const text = `${opts.contactName} 你好，\n\n${opts.shopName} 的 14 天免费试用已开通。\n\n商家后台：${adminUrl}\n相册地址：${album}\n\n3 步上线：\n1. 登录商家后台，完善店铺信息（地址、WhatsApp、营业时间）。\n2. 添加分类与技师，上传照片或视频。\n3. 把相册链接发给客人，或在后台生成渠道码链接。\n\n登录邮箱：${opts.to}\n`;
 
   try {
     const res = await fetch('https://api.resend.com/emails', {

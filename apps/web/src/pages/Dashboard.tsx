@@ -180,8 +180,8 @@ export function DashboardPage() {
     },
     {
       key: 'zones',
-      title: '添加分区',
-      desc: '比如 中式按摩、足疗，客人按分区找技师',
+      title: '添加分类',
+      desc: '比如 中式按摩、足疗，客人按分类找技师',
       action: '去添加',
       done: zonesDone,
       to: '/zones',
@@ -189,7 +189,7 @@ export function DashboardPage() {
     {
       key: 'staff',
       title: '添加技师',
-      desc: '把店里的技师加进来，写上姓名、编号和分区',
+      desc: '把店里的技师加进来，写上姓名、编号和分类',
       action: '去添加',
       done: staffDone,
       to: '/staff',
@@ -429,7 +429,7 @@ export function DashboardPage() {
                         </Link>
                       </div>
                       <p className="mt-1 text-xs text-zinc-500">
-                        {staff.zone_name || '未分区'}
+                        {staff.zone_name || '未分类'}
                         {staff.outcall ? ' · 可外出' : ''}
                       </p>
                     </div>

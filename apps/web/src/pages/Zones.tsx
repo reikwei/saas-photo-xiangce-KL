@@ -72,11 +72,11 @@ export function ZonesPage() {
     if (!sheet || saving || readOnly) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      toast.error(sheet.mode === 'add' ? '请输入分区名称' : '分区名称不能为空');
+      toast.error(sheet.mode === 'add' ? '请输入分类名称' : '分类名称不能为空');
       return;
     }
     if (trimmed.length > 30) {
-      toast.error('分区名称最多 30 个字符');
+      toast.error('分类名称最多 30 个字符');
       return;
     }
     if (sheet.mode === 'edit' && trimmed === sheet.zone.name) {
@@ -87,7 +87,7 @@ export function ZonesPage() {
     try {
       if (sheet.mode === 'add') {
         const res = await api.post<{ zone: AppZoneItem }>('/api/app/zones', { name: trimmed });
-        toast.success(`已新增分区「${res.zone.name}」`);
+        toast.success(`已新增分类「${res.zone.name}」`);
       } else {
         await api.patch(`/api/app/zones/${sheet.zone.id}`, { name: trimmed });
         toast.success(`已改名为「${trimmed}」`);
@@ -103,11 +103,11 @@ export function ZonesPage() {
 
   const handleDelete = async (zone: AppZoneItem) => {
     const ok = await confirm({
-      title: `删除分区「${zone.name}」？`,
+      title: `删除分类「${zone.name}」？`,
       message:
         zone.staff_count > 0
-          ? `该分区下有 ${zone.staff_count} 位在岗技师，删除后他们会变为「未分区」，可稍后在技师编辑中重新分配。`
-          : '删除后不可恢复，确定要删除这个分区吗？',
+          ? `该分类下有 ${zone.staff_count} 位在岗技师，删除后他们会变为「未分类」，可稍后在技师编辑中重新分配。`
+          : '删除后不可恢复，确定要删除这个分类吗？',
       confirmText: '确认删除',
       danger: true,
     });
@@ -115,7 +115,7 @@ export function ZonesPage() {
     setDeletingId(zone.id);
     try {
       await api.delete(`/api/app/zones/${zone.id}`);
-      toast.success(`已删除分区「${zone.name}」`);
+      toast.success(`已删除分类「${zone.name}」`);
       await load(true);
     } catch (err) {
       toast.error(errorMessage(err));
@@ -141,15 +141,15 @@ export function ZonesPage() {
   return (
     <div className="space-y-3 pb-24">
       {readOnly ? (
-        <ReadOnlyNotice>只读模式：店铺已停用或到期，无法修改分区。</ReadOnlyNotice>
+        <ReadOnlyNotice>只读模式：店铺已停用或到期，无法修改分类。</ReadOnlyNotice>
       ) : null}
 
       <MobileCard className="p-3.5">
         <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="font-medium text-zinc-700">分区配额</span>
+          <span className="font-medium text-zinc-700">分类配额</span>
           <span className="tabular-nums text-zinc-500">
             <strong className={quotaFull ? 'text-red-600' : 'text-zinc-900'}>{quota.zone_count}</strong> /{' '}
-            {unlimited ? '不限' : quota.zone_max} 个分区
+            {unlimited ? '不限' : quota.zone_max} 个分类
           </span>
         </div>
         {!unlimited ? (
@@ -161,15 +161,15 @@ export function ZonesPage() {
           />
         ) : null}
         {quotaFull ? (
-          <p className="mt-2 text-xs text-red-600">分区数量已达当前套餐上限，请删除部分分区或升级套餐。</p>
+          <p className="mt-2 text-xs text-red-600">分类数量已达当前套餐上限，请删除部分分类或升级套餐。</p>
         ) : null}
       </MobileCard>
 
       {items.length === 0 ? (
         <MobileEmpty
           icon={<ZonesIcon className="h-10 w-10" />}
-          title="还没有分区"
-          description="添加第一个分区（例如 A区），方便顾客在相册中按区域筛选技师。"
+          title="还没有分类"
+          description="添加第一个分类（例如 中式按摩、足疗），方便顾客在相册中按分类筛选技师。"
         />
       ) : (
         <div className="space-y-2.5">
@@ -226,19 +226,19 @@ export function ZonesPage() {
           type="button"
           onClick={openAdd}
           disabled={readOnly || quotaFull}
-          title={readOnly ? '只读模式：店铺已停用或到期' : quotaFull ? '分区数量已达上限' : undefined}
+          title={readOnly ? '只读模式：店铺已停用或到期' : quotaFull ? '分类数量已达上限' : undefined}
           data-testid="zone-open-add-btn"
           className={mBtnPrimary}
         >
           <PlusIcon className="h-5 w-5" />
-          新增分区
+          新增分类
         </button>
       </FixedActionBar>
 
       <Modal
         open={sheet !== null}
         onClose={closeSheet}
-        title={sheet?.mode === 'edit' ? `改名 · ${sheet.zone.name}` : '新增分区'}
+        title={sheet?.mode === 'edit' ? `改名 · ${sheet.zone.name}` : '新增分类'}
         size="sm"
         footer={
           <>
@@ -258,14 +258,14 @@ export function ZonesPage() {
               className="inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white transition active:bg-emerald-700 disabled:opacity-50 sm:h-auto sm:flex-none sm:rounded-lg sm:py-2 sm:text-sm"
             >
               {saving ? <Spinner className="h-4 w-4" /> : null}
-              {sheet?.mode === 'edit' ? '保存' : '添加分区'}
+              {sheet?.mode === 'edit' ? '保存' : '添加分类'}
             </button>
           </>
         }
       >
         <form id="zone-form" onSubmit={handleSubmit} noValidate>
           <label htmlFor="zone-name-input" className="mb-1.5 block text-sm font-medium text-zinc-700">
-            分区名称
+            分类名称
           </label>
           <input
             id="zone-name-input"
@@ -273,13 +273,13 @@ export function ZonesPage() {
             maxLength={30}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="例如 B区"
+            placeholder="例如 足疗"
             autoFocus
             data-testid={sheet?.mode === 'edit' ? 'zone-edit-input' : 'zone-add-input'}
-            aria-label="分区名称"
+            aria-label="分类名称"
             className={mInput}
           />
-          <p className="mt-2 text-xs text-zinc-400">分区名称最多 30 个字符；相册顶部会显示分区筛选。</p>
+          <p className="mt-2 text-xs text-zinc-400">分类名称最多 30 个字符；相册顶部会显示分类筛选。</p>
         </form>
       </Modal>
     </div>

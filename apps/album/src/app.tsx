@@ -115,6 +115,8 @@ function AlbumApp() {
   const [now, setNow] = useState(() => Date.now());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const staffRef = useRef(staff);
   staffRef.current = staff;
@@ -142,6 +144,21 @@ function AlbumApp() {
   useEffect(() => {
     applyDocumentLang(lang);
   }, [lang]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  function showToast(message: string) {
+    if (toastTimerRef.current != null) window.clearTimeout(toastTimerRef.current);
+    setToast(message);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3000);
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -517,12 +534,25 @@ function AlbumApp() {
   }
 
   const shop = shopData.shop;
+  const visibleZones = shopData.zones.filter(
+    (zone) => (zone.staff_count ?? 0) > 0 || zone.id === zoneId,
+  );
+  const showAll = shopData.zones.some((zone) => (zone.staff_count ?? 0) > 0) || zoneId !== null;
+  const showOutcall = (shopData.outcall_count ?? 0) > 0;
+  const hasContact = Boolean(
+    (shop.whatsapp ?? '').trim() ||
+      (shop.telegram ?? '').trim() ||
+      (shop.wechat ?? '').trim() ||
+      (shop.qq ?? '').trim(),
+  );
 
   return (
     <div class="page">
       <Header
         shopName={shopData.shop.name}
-        zones={shopData.zones}
+        zones={visibleZones}
+        showAll={showAll}
+        showOutcall={showOutcall}
         zoneId={zoneId}
         outcallOnly={outcallOnly}
         lang={lang}
@@ -577,8 +607,10 @@ function AlbumApp() {
               >
                 {loadingMore ? dict.loadingMore : moreError ? dict.loadMoreError : dict.loadMore}
               </button>
-            ) : (
+            ) : hasContact ? (
               <div class="list-end">{fmt(dict.listEndContact, { name: shop.name })}</div>
+            ) : (
+              <div class="list-end list-end-plain" aria-hidden="true" />
             )}
           </>
         )}
@@ -594,6 +626,7 @@ function AlbumApp() {
           now={now}
           onClose={() => setSelectedId(null)}
           onWhatsAppClick={handleWhatsAppClick}
+          onNotify={showToast}
         />
       )}
       {reportOpen && (
@@ -603,6 +636,11 @@ function AlbumApp() {
           dict={dict}
           onClose={() => setReportOpen(false)}
         />
+      )}
+      {toast && (
+        <div class="copy-toast" role="status" data-testid="copy-toast">
+          {toast}
+        </div>
       )}
     </div>
   );

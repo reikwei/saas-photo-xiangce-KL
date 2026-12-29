@@ -40,6 +40,8 @@ interface ShopForm {
   map_url: string;
   whatsapp: string;
   telegram: string;
+  wechat: string;
+  qq: string;
   hours: string;
   theme: 'dark' | 'light';
   watermark: boolean;
@@ -61,6 +63,8 @@ function formFromShop(shop: ShopSettings): ShopForm {
     map_url: shop.map_url ?? '',
     whatsapp: shop.whatsapp ?? '',
     telegram: shop.telegram ? `@${shop.telegram}` : '',
+    wechat: shop.wechat ?? '',
+    qq: shop.qq ?? '',
     hours: shop.hours ?? '',
     theme: shop.theme === 'light' ? 'light' : 'dark',
     watermark: shop.watermark === 1,
@@ -84,6 +88,8 @@ export function ShopPage() {
     shop_name?: string;
     whatsapp?: string;
     telegram?: string;
+    wechat?: string;
+    qq?: string;
     map_url?: string;
     gate_password?: string;
     area?: string;
@@ -121,6 +127,8 @@ export function ShopPage() {
       key === 'shop_name' ||
       key === 'whatsapp' ||
       key === 'telegram' ||
+      key === 'wechat' ||
+      key === 'qq' ||
       key === 'map_url' ||
       key === 'gate_password' ||
       key === 'area'
@@ -158,6 +166,14 @@ export function ShopPage() {
     if (telegram && !/^@?[A-Za-z][A-Za-z0-9_]{4,31}$/.test(telegram)) {
       nextErrors.telegram = 'Telegram 账号格式不正确，例如 @kanglekl';
     }
+    const wechat = form.wechat.trim();
+    if (wechat && (wechat.length > 30 || /\s/.test(wechat))) {
+      nextErrors.wechat = '微信号最多 30 个字符，且不能包含空格';
+    }
+    const qq = form.qq.trim();
+    if (qq && !/^\d{5,15}$/.test(qq)) {
+      nextErrors.qq = 'QQ 号需为 5–15 位数字';
+    }
     const mapUrl = form.map_url.trim();
     if (mapUrl && !/^https?:\/\//i.test(mapUrl)) {
       nextErrors.map_url = '地图链接需以 http:// 或 https:// 开头';
@@ -182,6 +198,8 @@ export function ShopPage() {
         map_url: mapUrl || null,
         whatsapp: whatsappDigits || null,
         telegram: telegram || null,
+        wechat: wechat || null,
+        qq: qq || null,
         hours: form.hours.trim() || null,
         theme: form.theme,
         watermark: form.watermark ? 1 : 0,
@@ -290,7 +308,7 @@ export function ShopPage() {
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
               <ZonesIcon className="h-4 w-4" />
             </span>
-            <span className="min-w-0 flex-1 text-sm font-medium text-zinc-800">分区管理</span>
+            <span className="min-w-0 flex-1 text-sm font-medium text-zinc-800">分类管理</span>
             <ChevronRightIcon className="h-4 w-4 shrink-0 text-zinc-300" />
           </Link>
           {isOwner ? (
@@ -408,7 +426,11 @@ export function ShopPage() {
               />
               {errors.whatsapp ? (
                 <p className="mt-1.5 text-xs text-red-600">{errors.whatsapp}</p>
-              ) : null}
+              ) : (
+                <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+                  填写后相册详情页会显示 WhatsApp 图标，客人点击直达 WhatsApp 预约。
+                </p>
+              )}
             </div>
 
             <div>
@@ -429,7 +451,56 @@ export function ShopPage() {
                 <p className="mt-1.5 text-xs text-red-600">{errors.telegram}</p>
               ) : (
                 <p className="mt-1.5 text-xs leading-5 text-zinc-400">
-                  填写后相册页底部会显示 Telegram 联系入口，客人点击直达 Telegram 私聊。
+                  填写后相册详情页会显示 Telegram 图标，客人点击直达 Telegram 私聊。
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="shop-wechat" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                微信号
+              </label>
+              <input
+                id="shop-wechat"
+                data-testid="shop-wechat"
+                type="text"
+                maxLength={30}
+                value={form.wechat}
+                onChange={(e) => update('wechat', e.target.value)}
+                disabled={readOnly}
+                placeholder="例如 kanglekl"
+                className={`${mInput} ${errors.wechat ? 'border-red-400' : ''}`}
+              />
+              {errors.wechat ? (
+                <p className="mt-1.5 text-xs text-red-600">{errors.wechat}</p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+                  填写后相册详情页会显示微信图标，客人点击自动复制微信号。
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="shop-qq" className="mb-1.5 block text-sm font-medium text-zinc-700">
+                QQ 号
+              </label>
+              <input
+                id="shop-qq"
+                data-testid="shop-qq"
+                type="text"
+                inputMode="numeric"
+                maxLength={15}
+                value={form.qq}
+                onChange={(e) => update('qq', e.target.value)}
+                disabled={readOnly}
+                placeholder="例如 123456789"
+                className={`${mInput} ${errors.qq ? 'border-red-400' : ''}`}
+              />
+              {errors.qq ? (
+                <p className="mt-1.5 text-xs text-red-600">{errors.qq}</p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-5 text-zinc-400">
+                  填写后相册详情页会显示 QQ 图标，客人点击自动复制 QQ 号。
                 </p>
               )}
             </div>

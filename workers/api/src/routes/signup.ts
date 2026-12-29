@@ -269,7 +269,6 @@ signupRoutes.post('/', async (c) => {
   const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const tenantId = `tn_${ulid()}`;
   const userId = `us_${ulid()}`;
-  const zoneId = `zn_${ulid()}`;
   const channelSId = `ch_${ulid()}`;
   const channelXId = `ch_${ulid()}`;
   const auditId = `au_${ulid()}`;
@@ -285,11 +284,6 @@ signupRoutes.post('/', async (c) => {
         `INSERT INTO users (id, tenant_id, email, password_hash, name, role, staff_id, active)
          VALUES (?, ?, ?, ?, ?, 'owner', NULL, 1)`,
       ).bind(userId, tenantId, input.email, passwordHash, input.contact_name),
-      c.env.DB.prepare('INSERT INTO zones (id, tenant_id, name, sort) VALUES (?, ?, ?, 0)').bind(
-        zoneId,
-        tenantId,
-        'A区',
-      ),
       c.env.DB.prepare(
         `INSERT INTO shop_settings (tenant_id, shop_name, whatsapp, theme, watermark, lang, updated_at)
          VALUES (?, ?, ?, 'dark', 0, 'zh,en', ?)`,

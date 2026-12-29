@@ -165,6 +165,8 @@ export interface ShopSettings {
   map_url: string | null;
   whatsapp: string | null;
   telegram: string | null;
+  wechat: string | null;
+  qq: string | null;
   hours: string | null;
   theme: string;
   watermark: number;
