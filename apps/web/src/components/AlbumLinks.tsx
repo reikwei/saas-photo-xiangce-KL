@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { copyText } from '../lib/hooks';
 import { useToast } from '../context/ToastContext';
-import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon } from './Icons';
+import { AlbumQrSheet } from './AlbumQrSheet';
+import { CheckIcon, CopyIcon, LinkIcon, QrIcon } from './Icons';
 
-export function AlbumLinks({ slug }: { slug: string }) {
+export function AlbumLinks({ slug, shopName }: { slug: string; shopName: string }) {
   const toast = useToast();
   const [copied, setCopied] = useState<string | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
   const subdomainUrl = `https://${slug}.welotg.com`;
 
   const handleCopy = async (key: string, text: string) => {
@@ -19,7 +21,7 @@ export function AlbumLinks({ slug }: { slug: string }) {
     }
   };
 
-  const rows = [{ key: 'sub', label: '客人访问地址', url: subdomainUrl, link: true }];
+  const rows = [{ key: 'sub', label: '客人访问地址', url: subdomainUrl }];
 
   return (
     <div className="space-y-2.5">
@@ -49,21 +51,25 @@ export function AlbumLinks({ slug }: { slug: string }) {
                 </>
               )}
             </button>
-            {row.link ? (
-              <a
-                href={row.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-medium text-zinc-700 transition active:bg-zinc-100"
-              >
-                <ExternalLinkIcon className="h-3.5 w-3.5" />
-                打开相册
-              </a>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => setQrOpen(true)}
+              data-testid="album-qr-btn"
+              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white text-xs font-medium whitespace-nowrap text-zinc-700 transition active:bg-zinc-100"
+            >
+              <QrIcon className="h-3.5 w-3.5" />
+              分享相册二维码
+            </button>
           </div>
           <p className="mt-2 text-[11px] leading-5 text-zinc-500">复制链接发给客人（记得告知密码）</p>
         </div>
       ))}
+      <AlbumQrSheet
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        url={subdomainUrl}
+        shopName={shopName}
+      />
     </div>
   );
 }

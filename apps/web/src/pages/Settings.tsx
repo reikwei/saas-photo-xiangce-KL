@@ -216,7 +216,7 @@ export function SettingsPage() {
             <h2 className="text-[15px] font-semibold text-zinc-900">相册链接</h2>
           </div>
         </div>
-        <AlbumLinks slug={tenant.slug} />
+        <AlbumLinks slug={tenant.slug} shopName={tenant.name} />
       </MobileCard>
 
       <MobileCard className="p-4">

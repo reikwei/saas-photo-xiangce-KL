@@ -244,7 +244,7 @@ export function ShopPage() {
             <h2 className="text-[15px] font-semibold text-zinc-900">相册地址</h2>
           </div>
         </div>
-        <AlbumLinks slug={tenant.slug} />
+        <AlbumLinks slug={tenant.slug} shopName={tenant.name} />
         <div className="mt-4 border-t border-zinc-100 pt-4">
           <label
             htmlFor="shop-gate-password"
