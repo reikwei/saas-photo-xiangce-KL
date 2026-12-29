@@ -1196,6 +1196,50 @@ async function main() {
     eq('impersonate logout 后 /me 401', [meAfter.status, meAfter.json?.error], [401, 'unauthorized']);
     const adminStill = await req('GET', '/api/admin/stats', { cookie: adminCookie });
     eq('admin session 不受影响', adminStill.status, 200);
+
+    const exitNotImp = await req('POST', '/api/auth/exit-impersonation', { cookie: adminCookie });
+    eq('exit-impersonation 非代登录 403', [exitNotImp.status, exitNotImp.json?.error], [403, 'not_impersonating']);
+    const exitNotImpSc = exitNotImp.headers.getSetCookie?.()[0] ?? exitNotImp.headers.get('set-cookie') ?? '';
+    check('exit-impersonation 非代登录清 cookie', /Max-Age=0/i.test(exitNotImpSc));
+    const adminStill2 = await req('GET', '/api/admin/stats', { cookie: adminCookie });
+    eq('exit-impersonation 非代登录不影响 admin session', adminStill2.status, 200);
+
+    const imp2 = await req('POST', `/api/admin/tenants/${tenant1Id}/impersonate`, { cookie: adminCookie });
+    const imp2Cookie = getCookie(imp2);
+    check('impersonate 再次 200', imp2.status === 200 && !!imp2Cookie);
+    const exitImp = await req('POST', '/api/auth/exit-impersonation', { cookie: imp2Cookie });
+    eq('exit-impersonation 200', [exitImp.status, exitImp.json?.ok, exitImp.json?.redirect], [200, true, '/admin/']);
+    const backCookie = getCookie(exitImp);
+    check('exit-impersonation Set-Cookie 新会话', !!backCookie && backCookie !== imp2Cookie);
+    const oldMe = await req('GET', '/api/auth/me', { cookie: imp2Cookie });
+    eq('exit-impersonation 旧代登录会话失效', [oldMe.status, oldMe.json?.error], [401, 'unauthorized']);
+    const backMe = await req('GET', '/api/auth/me', { cookie: backCookie });
+    eq(
+      'exit-impersonation 后 /me 为平台管理员',
+      [backMe.status, backMe.json?.user?.email, backMe.json?.user?.role, backMe.json?.tenant, backMe.json?.impersonated],
+      [200, 'admin@klalbum.my', 'platform', null, false],
+    );
+    const backAdmin = await req('GET', '/api/admin/stats', { cookie: backCookie });
+    eq('exit-impersonation 后可访问 admin', backAdmin.status, 200);
+    const exitAudit = dbGet(
+      "SELECT * FROM audit_logs WHERE tenant_id = ? AND action = 'tenant.exit_impersonate' ORDER BY created_at DESC, id DESC LIMIT 1",
+      tenant1Id,
+    );
+    check(
+      'audit tenant.exit_impersonate',
+      exitAudit && exitAudit.user_id === adminId && exitAudit.detail.includes(email1),
+    );
+
+    const imp3 = await req('POST', `/api/admin/tenants/${tenant1Id}/impersonate`, { cookie: adminCookie });
+    const imp3Cookie = getCookie(imp3);
+    dbRun('UPDATE users SET active = 0 WHERE id = ?', adminId);
+    const exitGone = await req('POST', '/api/auth/exit-impersonation', { cookie: imp3Cookie });
+    dbRun('UPDATE users SET active = 1 WHERE id = ?', adminId);
+    eq('exit-impersonation admin 失效 403', [exitGone.status, exitGone.json?.error], [403, 'admin_unavailable']);
+    const exitGoneSc = exitGone.headers.getSetCookie?.()[0] ?? exitGone.headers.get('set-cookie') ?? '';
+    check('exit-impersonation admin 失效清 cookie', /Max-Age=0/i.test(exitGoneSc));
+    const goneMe = await req('GET', '/api/auth/me', { cookie: imp3Cookie });
+    eq('exit-impersonation admin 失效销毁代登录会话', [goneMe.status, goneMe.json?.error], [401, 'unauthorized']);
   }
 
   // ---------------------------------------------------------------- provision-route
@@ -1390,6 +1434,7 @@ async function main() {
       'tenant.suspend',
       'tenant.resume',
       'tenant.impersonate',
+      'tenant.exit_impersonate',
       'tenant.provision_route',
       'tenant.domain',
     ]) {

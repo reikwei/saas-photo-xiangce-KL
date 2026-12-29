@@ -149,6 +149,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'tenant.resume': '恢复租户',
   'tenant.extend_trial': '延长试用',
   'tenant.impersonate': '代登录',
+  'tenant.exit_impersonate': '返回管理后台',
   'tenant.provision_route': '开通路由',
   'tenant.domain': '绑定自定义域名',
   'tenant.domain_remove': '移除自定义域名',

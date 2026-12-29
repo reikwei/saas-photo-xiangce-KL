@@ -257,21 +257,6 @@ export function DashboardPage() {
         </div>
       </MobileCard>
 
-      <div className="grid grid-cols-4 gap-2">
-        {statCards.map((card) => (
-          <div
-            key={card.key}
-            data-testid={`stat-${card.key}`}
-            className="rounded-2xl border border-zinc-200 bg-white px-2 py-3 text-center shadow-sm"
-          >
-            <p className={`text-2xl font-bold leading-none tabular-nums ${card.valueClass}`}>
-              {card.value}
-            </p>
-            <p className="mt-1.5 text-[11px] font-medium text-zinc-500">{card.label}</p>
-          </div>
-        ))}
-      </div>
-
       {completed < checklist.length ? (
         <MobileCard
           data-testid="newbie-guide"
@@ -371,6 +356,21 @@ export function DashboardPage() {
         error={visitsError}
         onRetry={() => void loadVisits()}
       />
+
+      <div className="grid grid-cols-4 gap-2">
+        {statCards.map((card) => (
+          <div
+            key={card.key}
+            data-testid={`stat-${card.key}`}
+            className="rounded-2xl border border-zinc-200 bg-white px-2 py-3 text-center shadow-sm"
+          >
+            <p className={`text-2xl font-bold leading-none tabular-nums ${card.valueClass}`}>
+              {card.value}
+            </p>
+            <p className="mt-1.5 text-[11px] font-medium text-zinc-500">{card.label}</p>
+          </div>
+        ))}
+      </div>
 
       <MobileCard>
         <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3">

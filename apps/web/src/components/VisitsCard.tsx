@@ -89,7 +89,6 @@ export function VisitsCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold text-zinc-900">访问数据</h2>
-          <p className="mt-0.5 text-xs leading-5 text-zinc-500">客人打开相册和查看技师详情</p>
         </div>
         <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-500">
           近 15 天

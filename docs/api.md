@@ -374,6 +374,15 @@ Body：`{ "password": "1234" }`
 
 **200**：`{ "ok": true }`
 
+### POST `/api/auth/exit-impersonation`
+
+需 Cookie，仅对代登录 session（`impersonatedBy` 存在）生效：把当前代登录会话换回操作该代登录的平台管理员会话，无需重新登录。
+
+- 校验 `impersonatedBy` 对应的用户仍为 `role = "platform"` 且 `active = 1`；通过后为其新建 session（`userId = admin.id`、`tenantId = null`、`role = "platform"`），销毁旧代登录 session，`Set-Cookie: kl_session=...`（同登录，另写 `kl_staff=1`）。
+- 审计：`tenant.exit_impersonate`（`tenant_id` 为当前代登录租户、`user_id = 平台管理员`、`target = "user:<被代登录用户 id>"`、`detail = { impersonated_user_id, impersonated_email }`）。
+- **200**：`{ "ok": true, "redirect": "/admin/" }`
+- 错误：`403 not_impersonating`（当前会话不是代登录会话，清 Cookie）；`403 admin_unavailable`（原平台管理员已失效，销毁代登录 session 并清 Cookie）；`401 unauthorized`（未登录 / session 失效）。
+
 ### GET `/api/auth/me`
 
 需 Cookie。返回结构同登录响应 `{ user, tenant, plan, impersonated, impersonated_by? }`。
@@ -1202,7 +1211,7 @@ Body：`{ "password": "1234" }`
 - 为该租户最早的可用 `owner`（`active = 1`）创建 session：KV 值额外含 `impersonatedBy: <平台管理员 id>`，TTL 7 天；`Set-Cookie: kl_session=...`（同登录）。
 - 审计：`tenant.impersonate`（`tenant_id`、`user_id = 平台管理员`、`target = "user:<owner id>"`、`detail = { owner_id, owner_email }`）。
 - **200**：`{ "ok": true, "redirect": "/app/" }`
-- 之后用该 Cookie 调 `GET /api/auth/me` 返回 `impersonated: true` 与 `impersonated_by`；`/api/app/*` 读写照常（`tenant_id` 取 session）；`/api/admin/*` 返回 `403 forbidden`；`POST /api/auth/logout` 清 KV + Cookie。
+- 之后用该 Cookie 调 `GET /api/auth/me` 返回 `impersonated: true` 与 `impersonated_by`；`/api/app/*` 读写照常（`tenant_id` 取 session）；`/api/admin/*` 返回 `403 forbidden`；`POST /api/auth/exit-impersonation` 换回平台管理员会话（见 §2）；`POST /api/auth/logout` 清 KV + Cookie。
 - 错误：`404 not_found`（租户不存在）；`404 owner_not_found`（无可用 owner）。
 
 ### POST `/api/admin/tenants/:id/provision-route`
@@ -1580,7 +1589,7 @@ Telegram Bot API webhook 入口，无需登录。
 12. **`created_at` 格式**：为 `YYYY-MM-DD HH:MM:SS`（UTC，无 `Z`），前端展示时按 UTC 解析（`new Date(s.replace(" ", "T") + "Z")`）。
 13. **注册页（`/signup`）**：`POST /api/signup` 校验失败返回 `400 { error: "validation_failed", fields: { ... } }`，按 `fields` 的键定位输入框、按错误码（`required` / `too_long` / `invalid_whatsapp` / `invalid_email` / `too_short` / `weak_password` / `invalid_slug` / `reserved_slug`）显示提示；`409 email_taken` / `slug_taken` 单独提示；`400 captcha_invalid` 提示验证码错误或已过期并刷新验证码。表单先调 `GET /api/signup/captcha` 展示图形验证码（点击图片刷新），提交时带 `captcha_id` + `captcha_code`；提交失败后自动刷新验证码。slug 输入框可实时调 `GET /api/signup/check-slug?slug=`，返回 `{ available, reason? }`。注册成功 201 已自动登录（Cookie 已写入），直接跳 `admin_url` 或 `/app/`；`route_status` 为 `pending`/`failed` 时相册子域名可能尚未生效，提示稍候或联系平台。已登录用户访问 `/signup` 直接跳对应后台（`platform` → `/admin/`，其他 → `/app/`）。
 14. **总控后台（`/admin`、`/admin/*`）**：与商家后台共用同一 SPA shell 与登录接口 `POST /api/auth/login`（平台管理员 `role = "platform"`，`tenant`/`plan` 为 `null`）。所有 `/api/admin/*` 需 platform 角色，非 platform 返回 `403 forbidden`。`/admin` 与 `/signup` 由 Worker 返回 `/app/index.html`（前端路由自行按 `location.pathname` 分发）。
-15. **代登录横幅**：`GET /api/auth/me` 返回 `impersonated: true` 时显示横幅（可用 `impersonated_by` 显示「由 XX 代登录」），并提供退出按钮（`POST /api/auth/logout` 后回 `/app/login` 或 `/admin`）。代登录 session 对 `/api/app/*` 读写均可用，但访问 `/api/admin/*` 会 `403`。
+15. **代登录横幅**：`GET /api/auth/me` 返回 `impersonated: true` 时显示横幅（可用 `impersonated_by` 显示「由 XX 代登录」），并提供「返回管理后台」按钮：调用 `POST /api/auth/exit-impersonation` 换回平台管理员会话后跳 `/admin/`（失败时回退 `POST /api/auth/logout` 后跳 `/admin/`）。代登录 session 对 `/api/app/*` 读写均可用，但访问 `/api/admin/*` 会 `403`。
 16. **总控租户详情**：`GET /api/admin/tenants/:id` 的 `tenant.route_status`（`active | pending | failed`）与 `tenant.route_error` 用于展示子域名路由状态；`failed`/`pending` 时提供「重新开通路由」按钮调 `POST /api/admin/tenants/:id/provision-route`。`audit[].detail` 是 JSON 字符串，展示前需 `JSON.parse`。
 17. **总控写操作返回**：`PATCH /api/admin/tenants/:id`、`suspend`、`resume`、`extend-trial`、`domain` 均返回 `{ tenant }`；`PATCH /api/admin/plans/:id` 返回 `{ plan }`；`PATCH /api/admin/leads/:id` 返回 `{ lead }`；`provision-route` 返回 `{ route_status, route_error? }`；`impersonate` 返回 `{ ok: true, redirect: "/app/" }`（同时 `Set-Cookie`）。
 18. **总控列表分页**：租户/线索每页 20，审计每页 50；响应含 `page`、`page_size`、`total`。`search` 同时匹配 slug、店名与 owner 邮箱。

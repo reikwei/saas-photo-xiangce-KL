@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType, type SVGProps } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../lib/api';
 import { daysUntil, formatDate } from '../lib/format';
 import {
   AlertTriangleIcon,
@@ -59,10 +60,20 @@ function backTarget(pathname: string): string {
 
 function ImpersonationBanner() {
   const { auth, logout } = useAuth();
+  const [exiting, setExiting] = useState(false);
   if (!auth?.impersonated) return null;
   const handleExit = async () => {
-    await logout();
-    window.location.assign('/admin');
+    if (exiting) return;
+    setExiting(true);
+    try {
+      const res = await api.post<{ ok: boolean; redirect?: string }>(
+        '/api/auth/exit-impersonation',
+      );
+      window.location.assign(res.redirect || '/admin/');
+    } catch {
+      await logout();
+      window.location.assign('/admin/');
+    }
   };
   return (
     <div
@@ -77,10 +88,11 @@ function ImpersonationBanner() {
       <button
         type="button"
         onClick={() => void handleExit()}
+        disabled={exiting}
         data-testid="exit-impersonation-btn"
-        className="inline-flex h-8 shrink-0 items-center rounded-lg bg-amber-600 px-2.5 text-xs font-medium text-white transition active:bg-amber-700"
+        className="inline-flex h-8 shrink-0 items-center rounded-lg bg-amber-600 px-2.5 text-xs font-medium text-white transition active:bg-amber-700 disabled:opacity-60"
       >
-        退出代登录
+        返回管理后台
       </button>
     </div>
   );

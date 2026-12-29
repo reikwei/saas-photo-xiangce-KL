@@ -7,6 +7,7 @@ import {
   loginSchema,
   type AccountUpdateResponse,
   type AuthResponse,
+  type ImpersonateResponse,
   type Plan,
   type Tenant,
   type User,
@@ -136,6 +137,53 @@ authRoutes.post('/logout', async (c) => {
   const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
   c.header('Set-Cookie', buildClearCookie(secure));
   return c.json({ ok: true });
+});
+
+authRoutes.post('/exit-impersonation', authMiddleware, async (c) => {
+  const sessionUser = c.get('user');
+  const impersonatedBy = c.get('impersonatedBy');
+  const tenant = c.get('tenant');
+  const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
+
+  if (!impersonatedBy) {
+    c.header('Set-Cookie', buildClearCookie(secure));
+    return c.json({ error: 'not_impersonating' }, 403);
+  }
+
+  const admin = await c.env.DB.prepare(
+    "SELECT * FROM users WHERE id = ? AND role = 'platform' AND active = 1",
+  )
+    .bind(impersonatedBy)
+    .first<User>();
+  if (!admin) {
+    await destroySession(c.env, c.get('sessionToken'));
+    c.header('Set-Cookie', buildClearCookie(secure));
+    return c.json({ error: 'admin_unavailable' }, 403);
+  }
+
+  const token = await createSession(c.env, {
+    userId: admin.id,
+    tenantId: null,
+    role: 'platform',
+  });
+  await destroySession(c.env, c.get('sessionToken'));
+  c.header('Set-Cookie', buildSessionCookie(token, secure));
+  c.header(
+    'Set-Cookie',
+    buildStaffMarkerCookie(c.req.url, secure, c.env.ALBUM_BASE_DOMAIN),
+    { append: true },
+  );
+
+  await writeAudit(c.env, {
+    tenantId: tenant?.id ?? null,
+    userId: admin.id,
+    action: 'tenant.exit_impersonate',
+    target: `user:${sessionUser.id}`,
+    detail: { impersonated_user_id: sessionUser.id, impersonated_email: sessionUser.email },
+  });
+
+  const body: ImpersonateResponse = { ok: true, redirect: '/admin/' };
+  return c.json(body);
 });
 
 authRoutes.get('/me', authMiddleware, async (c) => {
