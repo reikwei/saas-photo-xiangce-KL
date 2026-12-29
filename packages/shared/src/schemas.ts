@@ -60,7 +60,7 @@ export const shopUpdateSchema = z.object({
   wechat: z
     .string()
     .trim()
-    .refine((v) => v === '' || /^[A-Za-z][A-Za-z0-9_-]{4,29}$/.test(v), 'invalid_wechat')
+    .max(64, 'invalid_wechat')
     .nullable()
     .optional(),
   qq: z

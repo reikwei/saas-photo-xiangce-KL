@@ -1153,12 +1153,10 @@ async function main() {
       body: { whatsapp: '60123456789' },
     });
     eq('恢复 whatsapp', [restoreWa.status, restoreWa.json?.shop?.whatsapp], [200, '60123456789']);
-    const badWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: 'a b' } });
-    eq('非法 wechat 400', [badWechat.status, badWechat.json?.error], [400, 'invalid_request']);
-    const shortWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: 'abc' } });
-    eq('过短 wechat 400', [shortWechat.status, shortWechat.json?.error], [400, 'invalid_request']);
-    const digitWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: '1abcde' } });
-    eq('数字开头 wechat 400', [digitWechat.status, digitWechat.json?.error], [400, 'invalid_request']);
+    const looseWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: '1abcde 微信' } });
+    eq('任意格式 wechat 200', [looseWechat.status, looseWechat.json?.shop?.wechat], [200, '1abcde 微信']);
+    const longWechat = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { wechat: 'a'.repeat(65) } });
+    eq('超 64 位 wechat 400', [longWechat.status, longWechat.json?.error], [400, 'invalid_request']);
     const badQQ = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { qq: 'abc' } });
     eq('非法 qq 400', [badQQ.status, badQQ.json?.error], [400, 'invalid_request']);
     const zeroQQ = await req('PATCH', '/api/app/shop', { cookie: ownerCookie, body: { qq: '012345' } });

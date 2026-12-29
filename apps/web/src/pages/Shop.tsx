@@ -160,15 +160,15 @@ export function ShopPage() {
     const whatsapp = form.whatsapp.trim();
     const whatsappDigits = whatsapp.replace(/[\s\-+().]/g, '');
     if (whatsapp && !/^[1-9]\d{6,14}$/.test(whatsappDigits)) {
-      nextErrors.whatsapp = '请输入 WhatsApp 号码（含国家区号，如 +60 12-345 6789、+86 138 0013 8000）';
+      nextErrors.whatsapp = '请输入 WhatsApp 号码（含国家区号，如 +60 12-345 6789）';
     }
     const telegram = form.telegram.trim();
     if (telegram && !/^@?[A-Za-z][A-Za-z0-9_]{4,31}$/.test(telegram)) {
       nextErrors.telegram = 'Telegram 账号格式不正确，例如 @kanglekl';
     }
     const wechat = form.wechat.trim();
-    if (wechat && !/^[A-Za-z][A-Za-z0-9_-]{4,29}$/.test(wechat)) {
-      nextErrors.wechat = '微信号格式不正确：5–30 位字母/数字/下划线/减号，字母开头';
+    if (wechat.length > 64) {
+      nextErrors.wechat = '微信号最多 64 个字符';
     }
     const qq = form.qq.trim();
     if (qq && !/^[1-9][0-9]{4,10}$/.test(qq)) {
@@ -421,7 +421,7 @@ export function ShopPage() {
                 value={form.whatsapp}
                 onChange={(e) => update('whatsapp', e.target.value)}
                 disabled={readOnly}
-                placeholder="如 +60 12-345 6789、+86 138 0013 8000"
+                placeholder="+60"
                 className={`${mInput} ${errors.whatsapp ? 'border-red-400' : ''}`}
               />
               {errors.whatsapp ? (
@@ -464,7 +464,7 @@ export function ShopPage() {
                 id="shop-wechat"
                 data-testid="shop-wechat"
                 type="text"
-                maxLength={30}
+                maxLength={64}
                 value={form.wechat}
                 onChange={(e) => update('wechat', e.target.value)}
                 disabled={readOnly}
@@ -475,7 +475,7 @@ export function ShopPage() {
                 <p className="mt-1.5 text-xs text-red-600">{errors.wechat}</p>
               ) : (
                 <p className="mt-1.5 text-xs leading-5 text-zinc-400">
-                  5–30 位字母/数字/下划线/减号，字母开头；填写后相册详情页会显示微信图标，客人点击自动复制微信号。
+                  填写后相册详情页会显示微信图标，客人点击自动复制微信号。
                 </p>
               )}
             </div>
