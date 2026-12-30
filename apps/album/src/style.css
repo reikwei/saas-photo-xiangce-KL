@@ -525,26 +525,9 @@ video {
 }
 
 .list-end {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 18px 2px 2px;
-  color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.5;
-  text-align: center;
-}
-
-.list-end::before,
-.list-end::after {
-  content: '';
-  flex: 1;
   height: 1px;
+  margin: 18px 2px 2px;
   background: var(--border);
-}
-
-.list-end-plain::after {
-  display: none;
 }
 
 .empty {

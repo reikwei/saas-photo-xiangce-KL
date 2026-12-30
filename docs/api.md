@@ -1714,7 +1714,7 @@ Telegram Bot API webhook 入口，无需登录。
 - **迁移**：`migrations/0013_shop_wechat_qq.sql`（`shop_settings.wechat TEXT`、`shop_settings.qq TEXT`）。
 - **注册**：`POST /api/signup` 不再创建默认「A区」分区，新租户 `zones` 为空。
 - **改名**：商家后台 / 总控 / 官网文案「分区」统一改「分类」（「分区管理」→「分类管理」）；API 字段与错误码仍为 `zone` / `zone_id` / `zone_max` / `invalid_zone`。
-- **公开相册**：`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count`（`active = 1` 的技师数）、`has_outcall`（是否存在 `active = 1` 且 `outcall = 1` 的技师）。相册顶部 chips：仅显示有上架技师的分类；有上架技师分类时才显示「全部」；`has_outcall` 为真才显示「可外出」；都没有则不显示 chips 行。相册底部：四个联系方式（WhatsApp / Telegram / 微信 / QQ）都未填写时 `.list-end` 只显示纯分割线，不显示「{店名}联系方式」文字。
+- **公开相册**：`GET /api/public/:slug` 返回 `shop.wechat` / `shop.qq`、`zones[].staff_count`（`active = 1` 的技师数）、`has_outcall`（是否存在 `active = 1` 且 `outcall = 1` 的技师）。相册顶部 chips：仅显示有上架技师的分类；有上架技师分类时才显示「全部」；`has_outcall` 为真才显示「可外出」；都没有则不显示 chips 行。相册底部：统一只显示纯分割线（`.list-end`），不显示「{店名}联系方式」文字（SAAS-52 起不再按联系方式有无分支）。
 - **相册详情抽屉**：联系方式改为一排小方形图标按钮（WhatsApp / Telegram / 微信 / QQ）；WhatsApp / Telegram 保持原跳转逻辑，微信 / QQ 点击复制号码并在屏幕中央弹出黑底提示（3 秒渐隐：「微信号已复制」/「QQ号已复制」）。
 - **商家后台**：店铺页新增「微信号」「QQ 号」输入框（`PATCH /api/app/shop` 支持 `wechat` / `qq`，空字符串归一化为 `null`）。
 - **smoke**：`scripts/smoke.mjs` 覆盖公开接口 `wechat/qq/staff_count/has_outcall` 与 `PATCH /api/app/shop` 的 `wechat/qq` 校验/清空/恢复；`scripts/smoke-m2.mjs` 覆盖注册不建默认分区、新租户公开相册 zones 为空与 `has_outcall = false`。

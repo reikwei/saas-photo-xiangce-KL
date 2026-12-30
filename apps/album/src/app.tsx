@@ -11,7 +11,6 @@ import {
   LANG_STORAGE_KEY,
   applyDocumentLang,
   dictFor,
-  fmt,
   parseLanguages,
   pickInitialLang,
 } from './i18n';
@@ -549,12 +548,6 @@ function AlbumApp() {
   const visibleZones = shopData.zones.filter((zone) => (zone.staff_count ?? 0) > 0);
   const showAll = visibleZones.length > 0;
   const showOutcall = Boolean(shopData.has_outcall);
-  const hasContact = Boolean(
-    (shop.whatsapp ?? '').trim() ||
-      (shop.telegram ?? '').trim() ||
-      (shop.wechat ?? '').trim() ||
-      (shop.qq ?? '').trim(),
-  );
 
   return (
     <div class="page">
@@ -617,10 +610,8 @@ function AlbumApp() {
               >
                 {loadingMore ? dict.loadingMore : moreError ? dict.loadMoreError : dict.loadMore}
               </button>
-            ) : hasContact ? (
-              <div class="list-end">{fmt(dict.listEndContact, { name: shop.name })}</div>
             ) : (
-              <div class="list-end list-end-plain" aria-hidden="true" />
+              <div class="list-end" aria-hidden="true" />
             )}
           </>
         )}
