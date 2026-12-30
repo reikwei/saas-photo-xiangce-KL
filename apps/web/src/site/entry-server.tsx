@@ -1,13 +1,19 @@
 import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { SiteApp } from './SiteApp';
-import { buildHeadTags, escapeHtml, getRouteMeta } from './seo';
+import { buildHeadTags, escapeHtml, getLcpImage, getRouteMeta } from './seo';
+
+function stripAutoImagePreloads(html: string): string {
+  return html.replace(/<link rel="preload" as="image" href="[^"]*"(?: fetchPriority="[^"]*")?\/>/g, '');
+}
 
 export function render(url: string): string {
-  return renderToString(
-    <MemoryRouter initialEntries={[url]}>
-      <SiteApp />
-    </MemoryRouter>,
+  return stripAutoImagePreloads(
+    renderToString(
+      <MemoryRouter initialEntries={[url]}>
+        <SiteApp />
+      </MemoryRouter>,
+    ),
   );
 }
 
@@ -15,6 +21,10 @@ export function renderDocument(url: string, assetTags: string): { html: string; 
   const meta = getRouteMeta(url);
   const body = render(url);
   const head = buildHeadTags(url);
+  const lcpImage = getLcpImage(url);
+  const preload = lcpImage
+    ? `\n    <link rel="preload" as="image" href="${lcpImage}" fetchpriority="high" />`
+    : '';
   const lang = meta.lang === 'zh' ? 'zh-CN' : 'en';
   const html = `<!doctype html>
 <html lang="${lang}">
@@ -25,7 +35,7 @@ export function renderDocument(url: string, assetTags: string): { html: string; 
     <link rel="icon" href="/app/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" href="/app/logo.png" />
     <link rel="apple-touch-icon" href="/app/logo.png" />
-    ${head}
+    ${head}${preload}
     ${assetTags}
   </head>
   <body>

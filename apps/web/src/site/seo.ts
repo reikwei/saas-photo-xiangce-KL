@@ -82,6 +82,11 @@ export function getRouteMeta(pathname: string): RouteMeta {
   };
 }
 
+export function getLcpImage(pathname: string): string | null {
+  const meta = getRouteMeta(pathname);
+  return meta.page === 'home' ? '/app/site/staff-1.jpg' : null;
+}
+
 function alternateName(dict: SiteDict, lang: SiteLang): string {
   return lang === 'zh' ? 'Sakura Album' : '樱花相册';
 }

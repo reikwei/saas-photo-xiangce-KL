@@ -74,7 +74,7 @@ function PhoneMock() {
             ))}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
-            {staff.map((member) => (
+            {staff.map((member, index) => (
               <div key={member.code} className="overflow-hidden rounded-2xl border border-ink/10 bg-white shadow-sm">
                 <div className="aspect-[4/5] overflow-hidden bg-paper-2">
                   <img
@@ -84,6 +84,8 @@ function PhoneMock() {
                     height={750}
                     className="h-full w-full object-cover"
                     draggable={false}
+                    fetchPriority={index === 0 ? 'high' : undefined}
+                    decoding="async"
                   />
                 </div>
                 <div className="p-2">

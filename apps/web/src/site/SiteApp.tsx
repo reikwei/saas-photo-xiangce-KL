@@ -250,6 +250,8 @@ function SiteShell() {
                 width={36}
                 height={36}
                 className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-white/10"
+                loading="lazy"
+                decoding="async"
               />
               <div>
                 <p className="font-display text-base font-bold text-white">{t.brand}</p>

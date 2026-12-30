@@ -242,7 +242,7 @@ const zh: SiteDict = {
     home: {
       title: '樱花相册 · 吉隆坡养生按摩店今日在岗相册 SaaS',
       description:
-        '专为吉隆坡养生馆、按摩店、足浴与 SPA 门店打造的今日在岗相册：3 分钟录入技师，客人免装 App 实时查看在岗状态，中英双语，WhatsApp / Telegram 一键预约。14 天免费试用。',
+        '吉隆坡养生馆、按摩店、足浴与 SPA 门店的今日在岗相册：3 分钟录入技师，客人免装 App 实时查看在岗状态，中英双语，WhatsApp / Telegram 一键预约，14 天免费试用。',
       keywords:
         '吉隆坡养生相册,按摩店技师相册,今日在岗相册,足浴店相册,技师在岗状态,WhatsApp预约,吉隆坡SaaS,Kuala Lumpur massage staff album',
     },
@@ -265,18 +265,18 @@ const zh: SiteDict = {
       keywords: '樱花相册常见问题,技师相册怎么用,相册SaaS续费,技师照片隐私',
     },
     privacy: {
-      title: '隐私政策 · 樱花相册',
+      title: '隐私政策 · 樱花相册今日在岗相册',
       description:
         '樱花相册隐私政策：依据马来西亚 PDPA 2010 说明我们如何收集、使用、存储与保护店铺联系人、技师资料与相册访问数据。',
       keywords: '樱花相册隐私政策,PDPA 2010,个人数据保护',
     },
     terms: {
-      title: '服务条款 · 樱花相册',
+      title: '服务条款 · 樱花相册今日在岗相册',
       description: '樱花相册服务条款：服务说明、订阅与试用、到期与宽限期、付款方式、内容规范与责任终止。',
       keywords: '樱花相册服务条款,订阅协议,内容规范',
     },
     notFound: {
-      title: '页面不存在 · 樱花相册',
+      title: '页面不存在 · 樱花相册今日在岗相册',
       description: '你访问的页面不存在或已移动，请返回樱花相册首页。',
       keywords: '',
     },
@@ -738,16 +738,16 @@ const en: SiteDict = {
   },
   seo: {
     home: {
-      title: "Sakura Album · Today's Staff Album for KL Wellness & Massage Shops",
+      title: "Sakura Album · Today's Staff Album for KL Massage & Spa",
       description:
-        "A today's-staff album SaaS for wellness, massage, foot spa and SPA shops in Kuala Lumpur. Add staff in 3 minutes, let customers see live availability without an app, bilingual Chinese/English, one-tap WhatsApp / Telegram booking. 14-day free trial.",
+        "Staff album SaaS for KL wellness, massage and spa shops. Add staff in 3 min, show live availability without an app, WhatsApp booking. 14-day free trial.",
       keywords:
         "Kuala Lumpur massage staff album, wellness shop album, today's staff album, WhatsApp booking, KL spa SaaS, 吉隆坡养生相册",
     },
     pricing: {
       title: 'Pricing & Plans · Sakura Album | From 20 USDT/month',
       description:
-        'Three plans for KL wellness shops: Basic 20 USDT/month, Pro 50 USDT/month, Premium 99 USDT/month. Yearly includes 2 months free. 14-day free trial, pay by USDT, Alipay or WeChat Pay.',
+        'Three plans for KL wellness shops: Basic 20, Pro 50, Premium 99 USDT/month. Yearly gets 2 months free. 14-day free trial. Pay by USDT, Alipay or WeChat Pay.',
       keywords: 'Sakura Album pricing, staff album plans, massage shop SaaS pricing',
     },
     cases: {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -24,14 +25,80 @@ const routes = [
   { path: '/en/terms', out: 'en/terms/index.html' },
 ];
 
-const sitemapPages = [
-  { zh: '/', en: '/en', priority: '1.0', changefreq: 'weekly' },
-  { zh: '/pricing', en: '/en/pricing', priority: '0.9', changefreq: 'monthly' },
-  { zh: '/cases', en: '/en/cases', priority: '0.8', changefreq: 'monthly' },
-  { zh: '/faq', en: '/en/faq', priority: '0.8', changefreq: 'monthly' },
-  { zh: '/privacy', en: '/en/privacy', priority: '0.3', changefreq: 'yearly' },
-  { zh: '/terms', en: '/en/terms', priority: '0.3', changefreq: 'yearly' },
+const SITE_COMMON_FILES = [
+  'apps/web/src/index.css',
+  'apps/web/src/site/content.ts',
+  'apps/web/src/site/seo.ts',
+  'apps/web/src/site/SiteApp.tsx',
+  'apps/web/src/site/shared.tsx',
+  'apps/web/src/site/entry-server.tsx',
 ];
+
+const sitemapPages = [
+  { zh: '/', en: '/en', files: ['apps/web/src/site/HomePage.tsx'] },
+  { zh: '/pricing', en: '/en/pricing', files: ['apps/web/src/site/PricingPage.tsx'] },
+  { zh: '/cases', en: '/en/cases', files: ['apps/web/src/site/CasesPage.tsx'] },
+  { zh: '/faq', en: '/en/faq', files: ['apps/web/src/site/FaqPage.tsx'] },
+  { zh: '/privacy', en: '/en/privacy', files: ['apps/web/src/site/LegalPages.tsx'] },
+  { zh: '/terms', en: '/en/terms', files: ['apps/web/src/site/LegalPages.tsx'] },
+];
+
+const SEO_LIMITS = { titleMin: 20, titleMax: 60, descriptionMin: 70, descriptionMax: 160 };
+const FULL_WIDTH_RE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
+
+function displayWidth(value) {
+  return [...value].reduce((sum, ch) => sum + (FULL_WIDTH_RE.test(ch) ? 2 : 1), 0);
+}
+
+function decodeEntities(value) {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function validateSeo(routePath, html) {
+  const title = decodeEntities(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
+  const description = decodeEntities(html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '');
+  const titleWidth = displayWidth(title);
+  const descriptionWidth = displayWidth(description);
+  const errors = [];
+  if (titleWidth < SEO_LIMITS.titleMin || titleWidth > SEO_LIMITS.titleMax) {
+    errors.push(`title 宽度 ${titleWidth} 不在 ${SEO_LIMITS.titleMin}–${SEO_LIMITS.titleMax} 范围: ${title}`);
+  }
+  if (descriptionWidth < SEO_LIMITS.descriptionMin || descriptionWidth > SEO_LIMITS.descriptionMax) {
+    errors.push(
+      `description 宽度 ${descriptionWidth} 不在 ${SEO_LIMITS.descriptionMin}–${SEO_LIMITS.descriptionMax} 范围: ${description}`,
+    );
+  }
+  if (errors.length > 0) {
+    throw new Error(`[prerender] SEO 长度校验失败 ${routePath}:\n  - ${errors.join('\n  - ')}`);
+  }
+}
+
+function gitLastModified(files) {
+  try {
+    const out = execFileSync('git', ['log', '-1', '--format=%cs', '--', ...files], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(out)) return out;
+  } catch {
+    // git 不可用时回退到文件修改时间
+  }
+  let latest = 0;
+  for (const file of files) {
+    try {
+      latest = Math.max(latest, statSync(join(root, file)).mtimeMs);
+    } catch {
+      // 忽略缺失文件
+    }
+  }
+  return new Date(latest || Date.now()).toISOString().slice(0, 10);
+}
 
 function writeFile(path, content) {
   mkdirSync(dirname(path), { recursive: true });
@@ -39,9 +106,9 @@ function writeFile(path, content) {
 }
 
 function buildSitemap() {
-  const today = new Date().toISOString().slice(0, 10);
   const urls = [];
   for (const page of sitemapPages) {
+    const lastmod = gitLastModified([...SITE_COMMON_FILES, ...page.files]);
     const zhUrl = `${SITE_ORIGIN}${page.zh === '/' ? '/' : page.zh}`;
     const enUrl = `${SITE_ORIGIN}${page.en}`;
     const alternates = [
@@ -54,9 +121,7 @@ function buildSitemap() {
         [
           '  <url>',
           `    <loc>${loc}</loc>`,
-          `    <lastmod>${today}</lastmod>`,
-          `    <changefreq>${page.changefreq}</changefreq>`,
-          `    <priority>${page.priority}</priority>`,
+          `    <lastmod>${lastmod}</lastmod>`,
           alternates,
           '  </url>',
         ].join('\n'),
@@ -68,6 +133,11 @@ function buildSitemap() {
 
 const robots = `User-agent: *
 Allow: /
+Allow: /app/assets/
+Allow: /app/site/
+Allow: /app/logo.png
+Allow: /app/og-image.png
+Allow: /app/favicon.ico
 Disallow: /app
 Disallow: /app/
 Disallow: /admin
@@ -97,6 +167,7 @@ const { renderDocument, renderOgDocument } = await import(pathToFileURL(ssrEntry
 let count = 0;
 for (const route of routes) {
   const { html } = renderDocument(route.path, assetTags);
+  validateSeo(route.path, html);
   writeFile(join(siteDist, route.out), html);
   writeFile(join(siteDist, 'og', route.out), renderOgDocument(route.path));
   count += 1;

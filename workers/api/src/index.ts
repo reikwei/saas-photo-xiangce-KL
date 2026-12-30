@@ -10,6 +10,7 @@ import { telegramRoutes } from './routes/telegram';
 import { mediaRoutes } from './routes/media';
 import { leadsRoutes } from './routes/leads';
 import { securityHeaders } from './middleware/security';
+import { staticCache } from './middleware/staticCache';
 import { csrfProtection } from './middleware/csrf';
 import { basicAuthProtection } from './middleware/basicAuth';
 import { HOURLY_CRON, runHourly, runScheduled } from './lib/cron';
@@ -18,6 +19,7 @@ import { injectAlbumOg } from './lib/og';
 const app = new Hono<AppEnv>();
 
 app.use('*', securityHeaders);
+app.use('*', staticCache);
 app.use('/admin', basicAuthProtection);
 app.use('/admin/*', basicAuthProtection);
 app.use('/api/admin', basicAuthProtection);
@@ -71,6 +73,11 @@ app.all('*', async (c) => {
     path === '/app' ||
     path.startsWith('/app/');
   if (host === 'photo.welotg.com' && !isReserved) {
+    if ((c.req.method === 'GET' || c.req.method === 'HEAD') && path.length > 1 && path.endsWith('/')) {
+      const url = new URL(c.req.url);
+      url.pathname = path.replace(/\/+$/, '') || '/';
+      return c.redirect(url.toString(), 301);
+    }
     if (path === '/robots.txt') return serveSiteFile(c, '/site/robots.txt');
     if (path === '/sitemap.xml') return serveSiteFile(c, '/site/sitemap.xml');
     if (path === '/favicon.ico') return serveSiteFile(c, '/app/favicon.ico');
