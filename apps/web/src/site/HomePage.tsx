@@ -85,6 +85,7 @@ function PhoneMock() {
                     className="h-full w-full object-cover"
                     draggable={false}
                     fetchPriority={index === 0 ? 'high' : undefined}
+                    loading={index === 0 ? undefined : 'lazy'}
                     decoding="async"
                   />
                 </div>

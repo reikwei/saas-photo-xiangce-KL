@@ -354,11 +354,12 @@ Worker 路由（zone `welotg.com`，精确路由，**不要加 `*.welotg.com/*` 
 - `vite build` 生成客户端资源；`vite build --ssr src/site/entry-server.tsx --outDir dist-ssr` 生成 SSR 入口；`scripts/prerender-site.mjs` 渲染 12 个静态页面（中文 + 英文）+ `404.html` + `robots.txt` + `sitemap.xml` 到 `apps/web/dist/pages/`。
 - `scripts/assemble-dist.mjs` 把 `apps/web/dist/pages/` 复制到 `dist/site/`，把 `robots.txt` / `sitemap.xml` 复制到 `dist/` 根目录；`apps/web/dist/site/` 仍是公开图片（`/app/site/*.jpg`），两者不要混淆。
 - Worker 对 `photo.welotg.com` 的官网路由从 `dist/site/` 返回预渲染 HTML：`/`、`/pricing`、`/cases`、`/faq`、`/privacy`、`/terms`，以及英文 `/en`、`/en/pricing`、`/en/cases`、`/en/faq`、`/en/privacy`、`/en/terms`；`/robots.txt`、`/sitemap.xml` 分别返回 `dist/site/robots.txt`、`dist/site/sitemap.xml`；未知路径返回 `404.html`（HTTP 404）。
-- 尾斜杠 301：`photo.welotg.com` 上除 `/` 与 `/app`、`/api`、`/media` 保留路径外，带尾斜杠的 GET/HEAD（如 `/pricing/`、`/en/`、`/tgall/`）301 到无斜杠地址并保留查询串。
-- 缓存：带 hash 的静态资源（`/app/assets/*`、`/assets/*`）返回 `Cache-Control: public, max-age=31536000, immutable`；官网图片（`/app/site/*`、`/app/logo.png`、`/app/og-image.png`、`/app/favicon.ico` 等）缓存 1 天；`robots.txt` / `sitemap.xml` 缓存 1 小时。
-- 性能：首页 LCP 图 `/app/site/staff-1.jpg` 在 `<head>` 中 `<link rel="preload" as="image" fetchpriority="high">`，对应 `<img>` 带 `fetchpriority="high"`；其余页面不额外 preload。`logo.png`（256×256，约 22 KB）与 `og-image.png`（1200×630，约 103 KB）已用调色板 PNG 压缩。
-- 标题/描述长度：`prerender-site.mjs` 构建时校验全部 12 个页面的 `<title>` 显示宽度 20–60、`description` 显示宽度 70–160（中日韩全角字符按 2 计），超限直接构建失败。
-- `robots.txt` 在 `Disallow: /app/` 之外显式 `Allow: /app/assets/`、`/app/site/`、`/app/logo.png`、`/app/og-image.png`、`/app/favicon.ico`（长路径优先，放行官网渲染所需静态资源）；`sitemap.xml` 的 `lastmod` 取各页面相关源码文件的最近一次 git 提交日期，不再输出 `priority` / `changefreq`。
+- 尾斜杠 301：`photo.welotg.com` 上除 `/` 与 `/app`、`/admin`、`/signup`、`/api`、`/media` 保留路径外，带尾斜杠的 GET/HEAD（如 `/pricing/`、`/en/`、`/tgall/`）301 到无斜杠地址并保留查询串。
+- 缓存：带 hash 的静态资源（`/app/assets/*`、`/assets/*`）返回 `Cache-Control: public, max-age=31536000, immutable`；官网图片（`/app/site/*`、`/app/logo.webp`、`/app/logo.png`、`/app/og-image.png`、`/app/favicon.ico` 等）缓存 7 天；`robots.txt` / `sitemap.xml` 缓存 1 小时；HTML 保持 `public, max-age=0, must-revalidate`。
+- 性能：首页首屏主图 `/app/site/staff-1.jpg` 在 `<head>` 中唯一 `<link rel="preload" as="image" fetchpriority="high">`，对应 `<img>` 带 `fetchpriority="high"`；其余图片（logo、staff-2/3、案例图、页脚 logo）均 `loading="lazy"`，其余页面不 preload；React 19 SSR 自动注入的图片 preload 已在 `entry-server.tsx` 中剥离。官网页头/页脚用 `/app/logo.webp`（256×256，约 10 KB），`/app/logo.png`（256×256，约 22 KB）保留给 favicon / apple-touch-icon / PWA manifest / 二维码海报；`og-image.png`（1200×630，约 93 KB，调色板 PNG）小于 100 KB。
+- 营销页 JS 拆分：`main.tsx` 按官网/后台模式动态 import，官网访客只加载官网 chunk（React + 路由 + site 页面），商家后台/总控页面在独立 chunk 中按需加载。
+- 标题/描述长度：`prerender-site.mjs` 构建时校验全部 12 个页面实际输出的字符数，超限直接构建失败——中文 `title` 10–30 字、`description` 40–78 字；英文 `title` 15–60 字符、`description` 70–155 字符。
+- `robots.txt` 在 `Disallow: /app/` 之外显式 `Allow: /app/assets/`、`/app/site/`、`/app/logo.webp`、`/app/logo.png`、`/app/og-image.png`、`/app/favicon.ico`（长路径优先，放行官网渲染所需静态资源）；`sitemap.xml` 的 `lastmod` 取各页面相关源码文件的最近一次 git 提交日期，不再输出 `priority` / `changefreq`。
 - `/app/index.html`（商家后台 / 总控 / 注册 / tgall 的 shell）带 `noindex,nofollow`；`/tgall` 仍走 app shell，不参与官网收录。
 - 每个预渲染页面包含独立的 `<title>`、`description`、`keywords`、`canonical`、`hreflang`（`zh-CN` / `en` / `x-default`）、Open Graph / Twitter 卡片，以及 JSON-LD（`Organization`、`WebSite`、`SoftwareApplication`、`FAQPage`、`BreadcrumbList`）。客户端路由切换时由 `apps/web/src/site/seo.ts` 的 `applySeo()` 同步更新 head。
 - 英文页面使用独立 URL（`/en/...`），语言切换直接跳转对应 URL，不再只依赖 `localStorage`。

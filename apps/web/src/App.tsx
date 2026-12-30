@@ -28,7 +28,6 @@ import { AdminSystemPage } from './pages/admin/AdminSystem';
 import { AdminTelegramPage } from './pages/admin/AdminTelegram';
 import { AdminInvoicesPage } from './pages/admin/AdminInvoices';
 import { AdminAccountPage } from './pages/admin/AdminAccount';
-import { SiteApp } from './site/SiteApp';
 
 function ForbiddenAccount() {
   const { auth, logout } = useAuth();
@@ -175,8 +174,7 @@ function AdminRoutes() {
   );
 }
 
-export function App({ basename = '/app', website = false }: { basename?: string; website?: boolean }) {
-  if (website) return <SiteApp />;
+export function App({ basename = '/app' }: { basename?: string }) {
   return (
     <ToastProvider>
       <ConfirmProvider>

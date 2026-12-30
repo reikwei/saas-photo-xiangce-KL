@@ -43,12 +43,10 @@ const sitemapPages = [
   { zh: '/terms', en: '/en/terms', files: ['apps/web/src/site/LegalPages.tsx'] },
 ];
 
-const SEO_LIMITS = { titleMin: 20, titleMax: 60, descriptionMin: 70, descriptionMax: 160 };
-const FULL_WIDTH_RE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
-
-function displayWidth(value) {
-  return [...value].reduce((sum, ch) => sum + (FULL_WIDTH_RE.test(ch) ? 2 : 1), 0);
-}
+const SEO_LIMITS = {
+  zh: { titleMin: 10, titleMax: 30, descriptionMin: 40, descriptionMax: 78 },
+  en: { titleMin: 15, titleMax: 60, descriptionMin: 70, descriptionMax: 155 },
+};
 
 function decodeEntities(value) {
   return value
@@ -60,17 +58,19 @@ function decodeEntities(value) {
 }
 
 function validateSeo(routePath, html) {
+  const lang = routePath === '/en' || routePath.startsWith('/en/') ? 'en' : 'zh';
+  const limits = SEO_LIMITS[lang];
   const title = decodeEntities(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
   const description = decodeEntities(html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? '');
-  const titleWidth = displayWidth(title);
-  const descriptionWidth = displayWidth(description);
+  const titleLength = [...title].length;
+  const descriptionLength = [...description].length;
   const errors = [];
-  if (titleWidth < SEO_LIMITS.titleMin || titleWidth > SEO_LIMITS.titleMax) {
-    errors.push(`title 宽度 ${titleWidth} 不在 ${SEO_LIMITS.titleMin}–${SEO_LIMITS.titleMax} 范围: ${title}`);
+  if (titleLength < limits.titleMin || titleLength > limits.titleMax) {
+    errors.push(`title 长度 ${titleLength} 不在 ${lang} ${limits.titleMin}–${limits.titleMax} 范围: ${title}`);
   }
-  if (descriptionWidth < SEO_LIMITS.descriptionMin || descriptionWidth > SEO_LIMITS.descriptionMax) {
+  if (descriptionLength < limits.descriptionMin || descriptionLength > limits.descriptionMax) {
     errors.push(
-      `description 宽度 ${descriptionWidth} 不在 ${SEO_LIMITS.descriptionMin}–${SEO_LIMITS.descriptionMax} 范围: ${description}`,
+      `description 长度 ${descriptionLength} 不在 ${lang} ${limits.descriptionMin}–${limits.descriptionMax} 范围: ${description}`,
     );
   }
   if (errors.length > 0) {
@@ -135,6 +135,7 @@ const robots = `User-agent: *
 Allow: /
 Allow: /app/assets/
 Allow: /app/site/
+Allow: /app/logo.webp
 Allow: /app/logo.png
 Allow: /app/og-image.png
 Allow: /app/favicon.ico

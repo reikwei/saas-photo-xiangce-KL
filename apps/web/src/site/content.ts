@@ -242,14 +242,14 @@ const zh: SiteDict = {
     home: {
       title: '樱花相册 · 吉隆坡养生按摩店今日在岗相册 SaaS',
       description:
-        '吉隆坡养生馆、按摩店、足浴与 SPA 门店的今日在岗相册：3 分钟录入技师，客人免装 App 实时查看在岗状态，中英双语，WhatsApp / Telegram 一键预约，14 天免费试用。',
+        '吉隆坡养生馆、按摩店、足浴与 SPA 门店的今日在岗相册：3 分钟录入技师，客人免装 App 实时查看在岗状态，中英双语，一键预约，14 天免费试用。',
       keywords:
         '吉隆坡养生相册,按摩店技师相册,今日在岗相册,足浴店相册,技师在岗状态,WhatsApp预约,吉隆坡SaaS,Kuala Lumpur massage staff album',
     },
     pricing: {
-      title: '价格与套餐 · 樱花相册 | 20 USDT/月起，14 天免费试用',
+      title: '价格与套餐 · 樱花相册 | 20 USDT/月起，免费试用',
       description:
-        '樱花相册三档套餐：基础版 20 USDT/月、专业版 50 USDT/月、旗舰版 99 USDT/月；年付送 2 个月，所有套餐含 14 天免费试用，支持 USDT、支付宝、微信付款。',
+        '樱花相册三档套餐：基础版 20、专业版 50、旗舰版 99 USDT/月；年付送 2 个月，含 14 天免费试用，支持 USDT、支付宝、微信付款。',
       keywords: '樱花相册价格,技师相册套餐,吉隆坡相册SaaS价格,按摩店相册收费',
     },
     cases: {
@@ -259,7 +259,7 @@ const zh: SiteDict = {
       keywords: '吉隆坡养生馆案例,按摩店相册案例,SPA技师展示,东海龙宫,一号汤泉,UR SPA',
     },
     faq: {
-      title: '常见问题 · 樱花相册今日在岗相册 | 上线、使用、付款与数据安全',
+      title: '常见问题 · 樱花相册 | 上线、使用、付款与数据安全',
       description:
         '关于樱花相册的上线时间、客人浏览方式、技师状态更新、到期续费、自定义域名、数据安全与付款方式的常见问题解答。',
       keywords: '樱花相册常见问题,技师相册怎么用,相册SaaS续费,技师照片隐私',
@@ -747,11 +747,11 @@ const en: SiteDict = {
     pricing: {
       title: 'Pricing & Plans · Sakura Album | From 20 USDT/month',
       description:
-        'Three plans for KL wellness shops: Basic 20, Pro 50, Premium 99 USDT/month. Yearly gets 2 months free. 14-day free trial. Pay by USDT, Alipay or WeChat Pay.',
+        'Three plans for KL wellness shops: Basic 20, Pro 50, Premium 99 USDT/month. Yearly gets 2 months free. 14-day free trial. Pay by USDT, Alipay or WeChat.',
       keywords: 'Sakura Album pricing, staff album plans, massage shop SaaS pricing',
     },
     cases: {
-      title: 'Customer Cases · Sakura Album',
+      title: 'Customer Cases · Spa & Massage Album Showcase | Sakura Album',
       description:
         "Real feedback from wellness and massage shops in Kuala Lumpur using Sakura Album to show today's on-duty staff and save front-desk time.",
       keywords: 'Kuala Lumpur wellness shop cases, massage shop album, spa staff display',

@@ -91,11 +91,13 @@ function SiteShell() {
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <Link to={localePath(lang, '/')} className="flex min-w-0 items-center gap-2.5" data-testid="site-brand">
             <img
-              src="/app/logo.png"
+              src="/app/logo.webp"
               alt={t.brand}
               width={36}
               height={36}
               className="h-9 w-9 shrink-0 rounded-xl object-cover shadow-sm ring-1 ring-ink/10"
+              loading="lazy"
+              decoding="async"
             />
             <span className="min-w-0">
               <span className="block truncate font-display text-base font-bold leading-tight text-ink">
@@ -245,7 +247,7 @@ function SiteShell() {
           <div>
             <div className="flex items-center gap-2.5">
               <img
-                src="/app/logo.png"
+                src="/app/logo.webp"
                 alt={t.brand}
                 width={36}
                 height={36}

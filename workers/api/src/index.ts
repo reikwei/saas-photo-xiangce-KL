@@ -73,7 +73,17 @@ app.all('*', async (c) => {
     path === '/app' ||
     path.startsWith('/app/');
   if (host === 'photo.welotg.com' && !isReserved) {
-    if ((c.req.method === 'GET' || c.req.method === 'HEAD') && path.length > 1 && path.endsWith('/')) {
+    const isAppPath =
+      path === '/admin' ||
+      path.startsWith('/admin/') ||
+      path === '/signup' ||
+      path.startsWith('/signup/');
+    if (
+      !isAppPath &&
+      (c.req.method === 'GET' || c.req.method === 'HEAD') &&
+      path.length > 1 &&
+      path.endsWith('/')
+    ) {
       const url = new URL(c.req.url);
       url.pathname = path.replace(/\/+$/, '') || '/';
       return c.redirect(url.toString(), 301);

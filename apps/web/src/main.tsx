@@ -1,7 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { App } from './App';
 import './index.css';
 
 const SITE_PREVIEW_KEY = 'kl_site_preview';
@@ -45,20 +44,34 @@ function detectBasename(website: boolean): string {
   return '/app';
 }
 
+async function boot() {
+  const rootEl = document.getElementById('root')!;
+  if (website) {
+    const { SiteApp } = await import('./site/SiteApp');
+    const tree = (
+      <StrictMode>
+        <BrowserRouter basename={basename}>
+          <SiteApp />
+        </BrowserRouter>
+      </StrictMode>
+    );
+    if (rootEl.hasChildNodes()) hydrateRoot(rootEl, tree);
+    else createRoot(rootEl).render(tree);
+    return;
+  }
+  const { App } = await import('./App');
+  const tree = (
+    <StrictMode>
+      <BrowserRouter basename={basename}>
+        <App basename={basename} />
+      </BrowserRouter>
+    </StrictMode>
+  );
+  if (rootEl.hasChildNodes()) hydrateRoot(rootEl, tree);
+  else createRoot(rootEl).render(tree);
+}
+
 const website = detectWebsiteMode();
 const basename = detectBasename(website);
-const rootEl = document.getElementById('root')!;
 
-const tree = (
-  <StrictMode>
-    <BrowserRouter basename={basename}>
-      <App basename={basename} website={website} />
-    </BrowserRouter>
-  </StrictMode>
-);
-
-if (rootEl.hasChildNodes()) {
-  hydrateRoot(rootEl, tree);
-} else {
-  createRoot(rootEl).render(tree);
-}
+void boot();
