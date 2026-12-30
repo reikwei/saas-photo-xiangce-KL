@@ -26,6 +26,7 @@ import {
 } from './components/InAppBrowserHint';
 import { ReportModal } from './components/ReportModal';
 import { StateView } from './components/StateView';
+import { TrialAdBar } from './components/TrialAdBar';
 import { IconInbox } from './icons';
 
 type PageState = 'loading' | 'ready' | 'locked' | 'suspended' | 'notfound' | 'error';
@@ -548,9 +549,11 @@ function AlbumApp() {
   const visibleZones = shopData.zones.filter((zone) => (zone.staff_count ?? 0) > 0);
   const showAll = visibleZones.length > 0;
   const showOutcall = Boolean(shopData.has_outcall);
+  const isTrial = shopData.status === 'trial';
 
   return (
-    <div class="page">
+    <div class={`page${isTrial ? ' has-trial-ad' : ''}`}>
+      {isTrial && <TrialAdBar />}
       <Header
         shopName={shopData.shop.name}
         zones={visibleZones}

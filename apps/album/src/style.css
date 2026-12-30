@@ -98,6 +98,41 @@ video {
   min-height: 100vh;
 }
 
+/* ---------- trial ad bar ---------- */
+
+.page.has-trial-ad {
+  --trial-ad-h: 28px;
+  padding-top: calc(var(--trial-ad-h) + env(safe-area-inset-top));
+}
+
+.trial-ad {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: block;
+  height: calc(var(--trial-ad-h, 28px) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 12px 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 28px;
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--border);
+}
+
+.page.has-trial-ad .topbar {
+  top: calc(var(--trial-ad-h) + env(safe-area-inset-top));
+  padding-top: 0;
+}
+
 /* ---------- sticky header ---------- */
 
 .topbar {
