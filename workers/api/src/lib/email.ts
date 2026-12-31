@@ -1,16 +1,8 @@
 import type { Env } from '../env';
 import { albumUrl, appBaseUrl } from './cf';
+import { escapeHtml } from './html';
 
 const DEFAULT_MAIL_FROM = '樱花相册 <noreply@welotg.com>';
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 export async function sendWelcomeEmail(
   env: Env,

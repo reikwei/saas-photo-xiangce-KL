@@ -48,17 +48,7 @@ export function telegramApiBase(env: Env): string {
   return (env.TELEGRAM_API_BASE || DEFAULT_API_BASE).trim().replace(/\/+$/, '');
 }
 
-export function timingSafeEqual(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const left = enc.encode(a);
-  const right = enc.encode(b);
-  let diff = left.length ^ right.length;
-  const len = Math.max(left.length, right.length);
-  for (let i = 0; i < len; i += 1) {
-    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
-  }
-  return diff === 0;
-}
+export { timingSafeEqual } from './secure';
 
 export async function registerTelegramWebhook(env: Env, secret: string): Promise<TelegramApiResult> {
   return callTelegramApi(env, 'setWebhook', {

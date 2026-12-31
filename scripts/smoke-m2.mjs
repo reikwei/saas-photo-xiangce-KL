@@ -172,6 +172,11 @@ function findLocalDb() {
 }
 
 function clearKvRateLimits() {
+  try {
+    db.prepare("DELETE FROM rate_limits WHERE key LIKE 'rl:%' OR key LIKE 'cap:%'").run();
+  } catch {
+    // rate_limits 表可能尚未迁移
+  }
   const dir = join(root, '.wrangler/state/v3/kv/miniflare-KVNamespaceObject');
   let files = [];
   try {
@@ -1064,14 +1069,28 @@ async function main() {
       body: { custom_domain: customDomain },
     });
     eq('重复域名 409', [dupDomain.status, dupDomain.json?.error], [409, 'domain_taken']);
+    const chReqsBefore = mock.requests.filter((r) => r.kind === 'custom_hostnames').length;
     const changeDomain = await req('PATCH', `/api/admin/tenants/${tenant1Id}`, {
       cookie: adminCookie,
       body: { custom_domain: `smoke2-${RUN}.example.com` },
     });
     eq(
-      'PATCH 改域名清空 hostname 绑定',
+      'PATCH 改域名走统一 CF 流程（旧 hostname 删除后重新创建）',
       [changeDomain.status, changeDomain.json?.tenant?.custom_domain, changeDomain.json?.tenant?.custom_hostname_id, changeDomain.json?.tenant?.custom_hostname_status],
-      [200, `smoke2-${RUN}.example.com`, null, null],
+      [200, `smoke2-${RUN}.example.com`, 'ch_mock_1', 'pending'],
+    );
+    const chReqsAfter = mock.requests.filter((r) => r.kind === 'custom_hostnames').slice(chReqsBefore);
+    check(
+      'PATCH 改域名：CF DELETE 旧 + POST 新（Bearer + ssl http/dv）',
+      chReqsAfter.length === 2 &&
+        chReqsAfter[0].method === 'DELETE' &&
+        chReqsAfter[0].id === 'ch_mock_1' &&
+        chReqsAfter[1].method === 'POST' &&
+        chReqsAfter[1].hostname === `smoke2-${RUN}.example.com` &&
+        chReqsAfter[1].authOk &&
+        chReqsAfter[1].ssl?.method === 'http' &&
+        chReqsAfter[1].ssl?.type === 'dv',
+      JSON.stringify(chReqsAfter),
     );
   }
 

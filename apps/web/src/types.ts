@@ -293,10 +293,14 @@ export interface AdminAuditItem {
   created_at: string;
 }
 
+export type AdminShopSettings = Omit<ShopSettings, 'gate_password'> & {
+  gate_password_set: boolean;
+};
+
 export interface AdminTenantDetailResponse {
   tenant: AdminTenant;
   plan: Plan;
-  shop: ShopSettings;
+  shop: AdminShopSettings;
   owner: { id: string; email: string; name: string | null } | null;
   users: AppTeamUser[];
   counts: { staff: number; media: number; zones: number };
@@ -347,7 +351,7 @@ export interface AdminBasicAuthConfig {
 
 export interface AdminTgallConfig {
   enabled: boolean;
-  password: string;
+  has_password: boolean;
 }
 
 export interface AdminTelegramChannelConfig {
@@ -493,6 +497,7 @@ export interface AppDomainBindResponse {
   custom_hostname_id?: string | null;
   custom_hostname_status?: string | null;
   cname_target?: string;
+  verification?: unknown;
 }
 
 export interface AppDomainRemoveResponse {

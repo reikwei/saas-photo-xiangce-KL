@@ -22,6 +22,7 @@ import {
   bumpSessionVersion,
   createSession,
   destroySession,
+  getSession,
   getSessionToken,
   isSecureRequest,
   updateSessionVersion,
@@ -29,7 +30,7 @@ import {
 import { loadPlan } from '../lib/plans';
 import { parseJson } from '../lib/validate';
 import { authMiddleware } from '../middleware/auth';
-import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
+import { clientIp, consumeRateLimit, resetCounter } from '../middleware/rateLimit';
 
 export const authRoutes = new Hono<AppEnv>();
 
@@ -57,7 +58,7 @@ authRoutes.post('/login', async (c) => {
 
   const ip = clientIp(c);
   const ipRl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     `rl:login-ip:${ip}`,
     LOGIN_IP_RATE_LIMIT,
     LOGIN_RATE_WINDOW_SECONDS,
@@ -66,7 +67,7 @@ authRoutes.post('/login', async (c) => {
 
   const rlKey = `rl:login:${ip}:${email}`;
   const rl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     rlKey,
     LOGIN_RATE_LIMIT,
     LOGIN_RATE_WINDOW_SECONDS,
@@ -101,11 +102,14 @@ authRoutes.post('/login', async (c) => {
     tenantId: user.tenant_id,
     role: user.role,
   });
-  try {
-    await c.env.KV.delete(rlKey);
-  } catch {
-    // ignore
-  }
+  await resetCounter(c.env, rlKey);
+  await writeAudit(c.env, {
+    tenantId: user.tenant_id,
+    userId: user.id,
+    action: 'user.login',
+    target: `user:${user.id}`,
+    detail: { email: user.email, role: user.role, ip },
+  });
 
   const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
   c.header('Set-Cookie', buildSessionCookie(token, secure));
@@ -133,7 +137,19 @@ authRoutes.post('/login', async (c) => {
 
 authRoutes.post('/logout', async (c) => {
   const token = getSessionToken(c);
-  if (token) await destroySession(c.env, token);
+  if (token) {
+    const session = await getSession(c.env, token);
+    await destroySession(c.env, token);
+    if (session) {
+      await writeAudit(c.env, {
+        tenantId: session.tenantId,
+        userId: session.userId,
+        action: 'user.logout',
+        target: `user:${session.userId}`,
+        detail: { role: session.role, ip: clientIp(c) },
+      });
+    }
+  }
   const secure = isSecureRequest(c.req.url, c.req.header('X-Forwarded-Proto'));
   c.header('Set-Cookie', buildClearCookie(secure));
   return c.json({ ok: true });
@@ -204,7 +220,7 @@ authRoutes.get('/me', authMiddleware, async (c) => {
 authRoutes.patch('/account', authMiddleware, async (c) => {
   const sessionUser = c.get('user');
   const rl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     `rl:account:${sessionUser.id}`,
     ACCOUNT_UPDATE_RATE_LIMIT,
     ACCOUNT_UPDATE_RATE_WINDOW_SECONDS,

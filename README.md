@@ -162,7 +162,7 @@ npm run smoke:m3
 - **自定义域名**：mock CF 成功创建（Bearer / zone / ssl http+dv）、状态刷新为 active、`GET /api/public/resolve`、重复域名 409、非法/保留域名 400、CF 失败降级 `manual_required` + `guidance`、删除清空字段与审计；商家自助端点 `GET/POST/DELETE /api/app/domain`（非旗舰版 `allowed:false` + `403 plan_not_allowed`、前台 `403 forbidden`、旗舰版绑定成功 / 同域名刷新 / 更换域名 / CF 失败降级 / 刷新状态 / 移除、每租户 10 次/小时限流、审计 `user_id` 为商家 owner）。
 - **Cron**：构造 7/3/1 天到期、过期超宽限、宽限期内租户 → 触发 scheduled → 平台与租户绑定收到提醒/自动停用文案、KV 去重（二次触发不重复发）、租户置 `suspended`、审计 `reminder.sent` / `tenant.auto_suspend`；私有备份 bucket `kl-album-backup` 今日备份对象（`application/json`）、8 个旧对象清理后保留 7 个、备份 JSON 含全部表且 `users` 无 `password_hash`、`system.backup` 审计、媒体 bucket `kl-album-media` 无 `backups/` 对象。
 - **账号自助修改**：`PATCH /api/auth/account` 改名称、改邮箱（旧邮箱 401 / 新邮箱 200 / 重复 409）、改密码（旧密码 401 / 新密码 200 / 当前 session 仍有效）、错误/缺失 `current_password`、弱密码、platform 与 owner 均可用、审计不含密码。
-- **聚合相册 tgall**：`GET /api/admin/system-config` 默认 `tgall { enabled:true, password:'1234' }` / `telegram_channel { channel_id:'' }`；`PATCH` 校验 `tgall_password`（4 位）与 `tg_channel_id`（`@username` / 数字 ID）；改密后旧密码 403 / 新密码解锁 200；`tgall_enabled=false` 时公开 `GET /api/public/tgall` 403 `disabled`；未配置频道测试 400 `channel_not_configured`；频道测试成功/失败（mock Telegram API）与 `setChatMenuButton` 菜单按钮 payload；审计 `system_config.update`（只记字段名）、`telegram.channel_test`、`telegram.menu`。
+- **聚合相册 tgall**：`GET /api/admin/system-config` 默认 `tgall { enabled:true, has_password:false }` / `telegram_channel { channel_id:'' }`（不回传明文密码）；`PATCH` 校验 `tgall_password`（4 位，留空表示不修改）与 `tg_channel_id`（`@username` / 数字 ID）；改密后旧密码 403 / 新密码解锁 200；`tgall_enabled=false` 时公开 `GET /api/public/tgall` 403 `disabled`；未配置频道测试 400 `channel_not_configured`；频道测试成功/失败（mock Telegram API）与 `setChatMenuButton` 菜单按钮 payload；审计 `system_config.update`（只记字段名）、`telegram.channel_test`、`telegram.menu`。
 
 ---
 
@@ -189,20 +189,22 @@ npm run smoke:m3
 
 - 页面：总控后台「审计日志」下方「系统配置」（`/admin/system`），配置 `GET/PATCH /api/admin/system-config`。
 - 规则：先配置访问账号（3–32 位字母数字 `._-`）和访问密码（3–64 位）并保存，再开启「开启 Basic Auth」；密码留空表示不修改已保存密码；首次开启前必须先设密码（否则 `400 password_required`）。
-- 生效：配置存于 `platform_settings`（`basic_auth_username` / `basic_auth_password_hash` / `basic_auth_enabled`）。**生产环境只要已存账号密码即强制开启**（忽略开关关闭）；本地 `wrangler dev` 由开关控制。生效时 `/admin`、`/admin/*`、`/api/admin`、`/api/admin/*` 需 `Authorization: Basic`，否则 401 + `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`；`/api/auth/*`、`/api/telegram/webhook`、`/app/*` 不受影响。用于阻断蜘蛛等对 `/admin/` 的访问。
-- **忘记 Basic Auth 密码时恢复**（删除配置后重新在总控「系统配置」页设置）：
-  ```bash
-  npx wrangler --profile account-b d1 execute kl-album --remote --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"
-  ```
-  本地：`npx wrangler d1 execute kl-album --local --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"`。
+- 生效：配置存于 `platform_settings`（`basic_auth_username` / `basic_auth_password_hash` / `basic_auth_enabled`）。**生产环境强制开启（fail-closed）**：即使未配置账号密码或读取配置失败也会拦截（忽略开关关闭）；本地 `wrangler dev` 由开关控制。生效时 `/admin`、`/admin/*`、`/api/admin`、`/api/admin/*` 需 `Authorization: Basic`，否则 401 + `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`；`/api/auth/*`、`/api/telegram/webhook`、`/app/*` 不受影响。用于阻断蜘蛛等对 `/admin/` 的访问。
+- **忘记 Basic Auth 密码时恢复**：生产环境 fail-closed，删除配置不能解除拦截。任选其一：
+  1. 临时在 `wrangler.toml` `[vars]` 增加 `ENVIRONMENT = "development"` 重新部署 → 进入总控「系统配置」页设置账号密码 → 移除该变量重新部署。
+  2. 用 `node scripts/hash-password.mjs '<新密码>'` 生成哈希，写入 `platform_settings`：
+     ```bash
+     npx wrangler --profile account-b d1 execute kl-album --remote --command "INSERT INTO platform_settings (key, value, updated_at) VALUES ('basic_auth_username','<用户名>',datetime('now')),('basic_auth_password_hash','<哈希>',datetime('now')),('basic_auth_enabled','1',datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')"
+     ```
+  本地（非生产环境）仍可删除配置解除：`npx wrangler d1 execute kl-album --local --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"`。
 
 ### 聚合相册 tgall（第一期）
 
 - **页面**：`https://photo.welotg.com/tgall`（`apps/web/src/site/TgallPage.tsx`，H5 手机优先、官网红色系）。未解锁显示密码门（「樱花相册 · 今日在岗」+ 4 位密码 + 数字键盘 + 错误提示 + 锁定倒计时）；解锁后显示区域筛选胶囊（全部 + 各区域）与店铺卡片（店名、区域、在岗人数、最多 3 张缩略图、红色「查看相册」按钮 → `https://{slug}.welotg.com`）；空态「暂无店铺」；`document.title = "今日在岗 · 樱花相册"`。
-- **访问密码**：默认 `1234`，存于 `platform_settings.tgall_password`（总控「系统配置 → 聚合相册 tgall」可改）；`tgall_enabled = '0'` 关闭聚合页（公开接口 403 `disabled`，页面显示「聚合页已关闭」）。Cookie `kl_tgall` + KV `tgall:<token>` TTL 12 小时；同 IP 错 3 次锁 10 分钟（KV `tgallfail:<ip>` / `tgatellock:<ip>`）。
+- **访问密码**：默认 `1234`，存于 `platform_settings.tgall_password`（总控「系统配置 → 聚合相册 tgall」可改；接口只返回 `has_password`，不回显明文，总控页输入框留空保存表示不修改）；`tgall_enabled = '0'` 关闭聚合页（公开接口 403 `disabled`，页面显示「聚合页已关闭」）。Cookie `kl_tgall` + KV `tgall:<token>` TTL 12 小时；同 IP 错 3 次锁 10 分钟（失败计数 D1 `rate_limits` 键 `tgallfail:<ip>`，锁定时间戳 KV `tgatellock:<ip>`）。
 - **公开接口**：`GET /api/public/tgall/gate`、`POST /api/public/tgall/unlock`、`GET /api/public/tgall`（注册在 `/:slug` 路由之前；`tgall` 已加入 `RESERVED_SLUGS`）。只列 `status IN ('active','trial')` 且 `shop_settings.listed = 1` 的店铺；`on_duty` 为 `active = 1 AND status != 'off'` 的技师数；`thumbnails` 取前 3 个有图/视频封面的在岗技师首个 `mediaUrl`；排序 `on_duty` 降序再按店名。
 - **商家后台**：店铺信息页新增「区域 / 商圈」（`area`，≤30 字，可空）与「加入聚合曝光」开关（`listed` 0/1，所有套餐可开启）；`GET/PATCH /api/app/shop` 与 `GET /api/public/:slug` 同步返回 `area` / `listed`。
-- **总控「系统配置」**：Basic Auth 卡片下新增「聚合相册 tgall」（启用聚合页开关 + 4 位访问密码 + 保存）与「Telegram 频道」（频道 ID `@yourchannel` 或 `-100...`、保存、发送测试消息、设置机器人菜单按钮（今日在岗））。对应 `POST /api/admin/telegram/channel/test`（未配置频道 400 `channel_not_configured`；返回 `{ ok, description }`）与 `POST /api/admin/telegram/menu`（`setChatMenuButton` web_app `https://photo.welotg.com/tgall`）；审计 `telegram.channel_test` / `telegram.menu`。使用前先把机器人设为频道管理员。
+- **总控「系统配置」**：Basic Auth 卡片下新增「聚合相册 tgall」（启用聚合页开关 + 4 位访问密码（已设置时显示「已设置」徽标，留空保存只改开关）+ 保存）与「Telegram 频道」（频道 ID `@yourchannel` 或 `-100...`、保存、发送测试消息、设置机器人菜单按钮（今日在岗））。对应 `POST /api/admin/telegram/channel/test`（未配置频道 400 `channel_not_configured`；返回 `{ ok, description }`）与 `POST /api/admin/telegram/menu`（`setChatMenuButton` web_app `https://photo.welotg.com/tgall`）；审计 `telegram.channel_test` / `telegram.menu`。使用前先把机器人设为频道管理员。
 - **机器人**：私聊 `/start` 回复带 inline_keyboard 按钮「今日在岗」（web_app 打开 `https://photo.welotg.com/tgall`）；群聊不带按钮。
 - **迁移**：`migrations/0011_tgall.sql`（`shop_settings.area TEXT`、`shop_settings.listed INTEGER NOT NULL DEFAULT 0`）；`seed.sql` 的 demo 店铺设置 `area = '武吉免登'`、`listed = 1`。线上 demo 需执行 `UPDATE shop_settings SET area='武吉免登', listed=1 WHERE tenant_id='tn_demo'`。
 

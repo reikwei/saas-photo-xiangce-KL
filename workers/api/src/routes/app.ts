@@ -40,14 +40,13 @@ import {
   type MediaItem,
   type Plan,
   type Quota,
-  type ShopSettings,
   type Staff,
   type TelegramBinding,
-  type Tenant,
   type User,
   type Zone,
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
+import { writeAudit } from '../lib/audit';
 import {
   APP_DOMAIN_GUIDANCE,
   bindTenantDomain,
@@ -61,6 +60,7 @@ import { runInBackground } from '../lib/http';
 import { mediaUrl } from '../lib/media';
 import { hashPassword } from '../lib/password';
 import { bumpSessionVersion, updateSessionVersion } from '../lib/session';
+import { loadShop } from '../lib/shop';
 import {
   createBindToken,
   deleteBinding,
@@ -176,33 +176,6 @@ async function loadQuota(c: Context<AppEnv>, tenantId: string, plan: Plan): Prom
   };
 }
 
-async function loadShop(c: Context<AppEnv>, tenant: Tenant): Promise<ShopSettings> {
-  const row = await c.env.DB.prepare('SELECT * FROM shop_settings WHERE tenant_id = ?')
-    .bind(tenant.id)
-    .first<ShopSettings>();
-  if (row) return row;
-  return {
-    tenant_id: tenant.id,
-    shop_name: tenant.name,
-    address: null,
-    map_url: null,
-    whatsapp: null,
-    telegram: null,
-    wechat: null,
-    qq: null,
-    hours: null,
-    theme: 'dark',
-    watermark: 0,
-    watermark_text: null,
-    gate_password: '1234',
-    lang: 'zh,en',
-    area: null,
-    listed: 0,
-    cover_media_id: null,
-    updated_at: null,
-  };
-}
-
 appRoutes.get('/staff', async (c) => {
   const tenant = c.get('tenant')!;
   const plan = c.get('plan')!;
@@ -288,10 +261,14 @@ appRoutes.post('/staff', async (c) => {
   }
 
   const id = `st_${ulid()}`;
+  const activeFlag = input.active ?? 1;
+  // 配额校验并入 INSERT（原子），避免并发创建突破 staff_max
+  let inserted = 0;
   try {
-    await c.env.DB.prepare(
+    const res = await c.env.DB.prepare(
       `INSERT INTO staff (id, tenant_id, code, name, zone_id, bio, status, end_time, outcall, sort, active)
-       VALUES (?, ?, ?, ?, ?, ?, 'free', NULL, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, 'free', NULL, ?, ?, ?
+       WHERE ? = 1 OR (SELECT COUNT(*) FROM staff WHERE tenant_id = ? AND active = 1) < ?`,
     )
       .bind(
         id,
@@ -302,15 +279,28 @@ appRoutes.post('/staff', async (c) => {
         input.bio ?? null,
         input.outcall ?? 0,
         sort,
-        input.active ?? 1,
+        activeFlag,
+        activeFlag === 1 ? 0 : 1,
+        tenant.id,
+        plan.staff_max,
       )
       .run();
+    inserted = res.meta?.changes ?? 0;
   } catch (err) {
     if (err instanceof Error && /UNIQUE constraint failed: staff\./i.test(err.message)) {
       return c.json({ error: 'code_exists' }, 409);
     }
     throw err;
   }
+  if (inserted === 0) return c.json({ error: 'quota_exceeded', resource: 'staff' }, 403);
+
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'staff.create',
+    target: `staff:${id}`,
+    detail: { code: input.code, name: input.name ?? null, zone_id: input.zone_id ?? null, active: activeFlag },
+  });
 
   const staff = await loadStaffItem(c, tenant.id, id);
   return c.json({ staff }, 201);
@@ -323,7 +313,15 @@ appRoutes.post('/staff/reset-free', async (c) => {
   )
     .bind(tenant.id)
     .run();
-  return c.json({ ok: true, updated: res.meta?.changes ?? 0 });
+  const updated = res.meta?.changes ?? 0;
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'staff.reset_free',
+    target: `tenant:${tenant.id}`,
+    detail: { updated },
+  });
+  return c.json({ ok: true, updated });
 });
 
 appRoutes.patch('/staff/:id', async (c) => {
@@ -376,9 +374,32 @@ appRoutes.patch('/staff/:id', async (c) => {
     }
   }
   if (sets.length > 0) {
-    await c.env.DB.prepare(`UPDATE staff SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?`)
-      .bind(...params, id, tenant.id)
+    // 重新启用时把配额检查并入 UPDATE，防止并发恢复突破 staff_max
+    let guardSql = '';
+    const guardParams: unknown[] = [];
+    if (input.active === 1 && existing.active === 0) {
+      guardSql = ' AND (SELECT COUNT(*) FROM staff WHERE tenant_id = ? AND active = 1) < ?';
+      guardParams.push(tenant.id, plan.staff_max);
+    }
+    const res = await c.env.DB.prepare(
+      `UPDATE staff SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?${guardSql}`,
+    )
+      .bind(...params, id, tenant.id, ...guardParams)
       .run();
+    if ((res.meta?.changes ?? 0) === 0 && guardSql) {
+      return c.json({ error: 'quota_exceeded', resource: 'staff' }, 403);
+    }
+    const prev = existing as unknown as Record<string, unknown>;
+    const changed = columns.filter(
+      (col) => input[col] !== undefined && input[col] !== (prev[col] ?? null),
+    );
+    await writeAudit(c.env, {
+      tenantId: tenant.id,
+      userId: c.get('user')?.id ?? null,
+      action: 'staff.update',
+      target: `staff:${id}`,
+      detail: { changed },
+    });
   }
 
   const staff = await loadStaffItem(c, tenant.id, id);
@@ -394,6 +415,13 @@ appRoutes.delete('/staff/:id', async (c) => {
     .bind(id, tenant.id)
     .run();
   if (!res.meta || res.meta.changes === 0) return c.json({ error: 'not_found' }, 404);
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'staff.delete',
+    target: `staff:${id}`,
+    detail: { active: { from: 1, to: 0 } },
+  });
   return c.json({ ok: true });
 });
 
@@ -409,6 +437,7 @@ appRoutes.post('/staff/:id/status', async (c) => {
   if (!parsed.ok) return parsed.response;
   const { status, minutes, add_minutes } = parsed.data;
   const now = Date.now();
+  let newEndTime: string | null = null;
 
   if (status === 'busy') {
     let endMs: number;
@@ -422,16 +451,29 @@ appRoutes.post('/staff/:id/status', async (c) => {
     } else {
       return c.json({ error: 'invalid_request', message: 'minutes or add_minutes is required' }, 400);
     }
+    newEndTime = new Date(endMs).toISOString();
     await c.env.DB.prepare(
       "UPDATE staff SET status = 'busy', end_time = ? WHERE id = ? AND tenant_id = ?",
     )
-      .bind(new Date(endMs).toISOString(), id, tenant.id)
+      .bind(newEndTime, id, tenant.id)
       .run();
   } else {
     await c.env.DB.prepare('UPDATE staff SET status = ?, end_time = NULL WHERE id = ? AND tenant_id = ?')
       .bind(status, id, tenant.id)
       .run();
   }
+
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'staff.status',
+    target: `staff:${id}`,
+    detail: {
+      from: existing.status,
+      to: status,
+      ...(newEndTime ? { end_time: newEndTime } : {}),
+    },
+  });
 
   const staff = await loadStaffItem(c, tenant.id, id);
   return c.json({ staff });
@@ -446,7 +488,7 @@ appRoutes.post('/staff/:id/media', async (c) => {
     .first<{ id: string }>();
   if (!staff) return c.json({ error: 'not_found' }, 404);
 
-  const uploadRl = await consumeRateLimit(c.env.KV, `rl:upload:${tenant.id}`, 120, 3600);
+  const uploadRl = await consumeRateLimit(c.env, `rl:upload:${tenant.id}`, 120, 3600);
   if (!uploadRl.allowed) return c.json({ error: 'rate_limited' }, 429);
 
   const contentLength = Number(c.req.header('Content-Length') ?? '');
@@ -510,20 +552,41 @@ appRoutes.post('/staff/:id/media', async (c) => {
     .bind(tenant.id, id)
     .first<{ mx: number }>();
   const sort = Number(sortRow?.mx ?? -1) + 1;
-  try {
-    await c.env.DB.prepare(
-      'INSERT INTO media (id, tenant_id, staff_id, r2_key, type, sort) VALUES (?, ?, ?, ?, ?, ?)',
-    )
-      .bind(mediaId, tenant.id, id, r2Key, mediaType, sort)
-      .run();
-  } catch (err) {
+  const mediaLimit = mediaType === 'image' ? plan.photo_max : plan.video_max;
+  const cleanupR2 = async () => {
     try {
       await c.env.R2.delete(r2Key);
     } catch {
       // ignore cleanup failure
     }
+  };
+  let inserted = 0;
+  try {
+    // 配额校验并入 INSERT（原子），避免并发上传突破 photo_max / video_max
+    const res = await c.env.DB.prepare(
+      `INSERT INTO media (id, tenant_id, staff_id, r2_key, type, sort)
+       SELECT ?, ?, ?, ?, ?, ?
+       WHERE (SELECT COUNT(*) FROM media WHERE tenant_id = ? AND staff_id = ? AND type = ?) < ?`,
+    )
+      .bind(mediaId, tenant.id, id, r2Key, mediaType, sort, tenant.id, id, mediaType, mediaLimit)
+      .run();
+    inserted = res.meta?.changes ?? 0;
+  } catch (err) {
+    await cleanupR2();
     throw err;
   }
+  if (inserted === 0) {
+    await cleanupR2();
+    return c.json({ error: 'quota_exceeded', resource: mediaType === 'image' ? 'photo' : 'video' }, 403);
+  }
+
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'media.upload',
+    target: `media:${mediaId}`,
+    detail: { staff_id: id, type: mediaType, size: bytes.byteLength },
+  });
 
   return c.json({ media: { id: mediaId, type: mediaType, url: mediaUrl(c.env, r2Key), sort } }, 201);
 });
@@ -545,6 +608,13 @@ appRoutes.post('/media/:id/cover', async (c) => {
   await c.env.DB.prepare('UPDATE media SET sort = ? WHERE id = ? AND tenant_id = ?')
     .bind(nextSort, id, tenant.id)
     .run();
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'media.cover',
+    target: `media:${id}`,
+    detail: { staff_id: media.staff_id, sort: nextSort },
+  });
   const staff = await loadStaffItem(c, tenant.id, media.staff_id);
   return c.json({ staff });
 });
@@ -560,17 +630,28 @@ appRoutes.delete('/media/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM media WHERE id = ? AND tenant_id = ?')
     .bind(id, tenant.id)
     .run();
-  await c.env.DB.prepare(
+  const clearedCover = await c.env.DB.prepare(
     'UPDATE shop_settings SET cover_media_id = NULL WHERE tenant_id = ? AND cover_media_id = ?',
   )
     .bind(tenant.id, id)
     .run();
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'media.delete',
+    target: `media:${id}`,
+    detail: {
+      staff_id: media.staff_id,
+      type: media.type,
+      cleared_cover: (clearedCover.meta?.changes ?? 0) > 0,
+    },
+  });
   return c.json({ ok: true });
 });
 
 appRoutes.get('/shop', async (c) => {
   const tenant = c.get('tenant')!;
-  const shop = await loadShop(c, tenant);
+  const shop = await loadShop(c.env, tenant);
   return c.json({ shop, tenant });
 });
 
@@ -617,7 +698,7 @@ appRoutes.patch('/shop', async (c) => {
       );
     }
   }
-  const existing = await loadShop(c, tenant);
+  const existing = await loadShop(c.env, tenant);
 
   const sets: string[] = [];
   const params: unknown[] = [];
@@ -699,7 +780,22 @@ appRoutes.patch('/shop', async (c) => {
     }
   }
 
-  const shop = await loadShop(c, tenant);
+  if (sets.length > 0) {
+    const prev = existing as unknown as Record<string, unknown>;
+    // 审计只记录字段名，不记录 gate_password 等敏感值
+    const changed = columns.filter(
+      (col) => input[col] !== undefined && input[col] !== (prev[col] ?? null),
+    );
+    await writeAudit(c.env, {
+      tenantId: tenant.id,
+      userId: c.get('user')?.id ?? null,
+      action: 'shop.update',
+      target: `shop:${tenant.id}`,
+      detail: { changed },
+    });
+  }
+
+  const shop = await loadShop(c.env, tenant);
   return c.json({ shop });
 });
 
@@ -750,7 +846,7 @@ appRoutes.post('/domain', requireRole('owner'), async (c) => {
     return c.json({ error: 'domain_taken' }, 409);
   }
 
-  const rl = await consumeRateLimit(c.env.KV, `rl:domain:${tenant.id}`, 10, 3600);
+  const rl = await consumeRateLimit(c.env, `rl:domain:${tenant.id}`, 10, 3600);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
 
   const result = await bindTenantDomain(c.env, tenant, domain, {
@@ -764,6 +860,7 @@ appRoutes.post('/domain', requireRole('owner'), async (c) => {
         custom_domain: result.custom_domain,
         custom_hostname_id: result.custom_hostname_id ?? null,
         custom_hostname_status: result.custom_hostname_status,
+        ...(result.verification !== undefined ? { verification: result.verification } : {}),
         cname_target: cname,
       }
     : {
@@ -785,7 +882,7 @@ appRoutes.delete('/domain', requireRole('owner'), async (c) => {
   const user = c.get('user');
   if (plan.custom_domain !== 1) return c.json({ error: 'plan_not_allowed' }, 403);
 
-  const rl = await consumeRateLimit(c.env.KV, `rl:domain-delete:${tenant.id}`, 10, 3600);
+  const rl = await consumeRateLimit(c.env, `rl:domain-delete:${tenant.id}`, 10, 3600);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
 
   await removeTenantDomain(c.env, tenant, user.id);
@@ -845,9 +942,24 @@ appRoutes.post('/zones', async (c) => {
   }
 
   const id = `zn_${ulid()}`;
-  await c.env.DB.prepare('INSERT INTO zones (id, tenant_id, name, sort) VALUES (?, ?, ?, ?)')
-    .bind(id, tenant.id, input.name, sort)
+  // 配额校验并入 INSERT（原子），避免并发创建突破 zone_max
+  const res = await c.env.DB.prepare(
+    `INSERT INTO zones (id, tenant_id, name, sort)
+     SELECT ?, ?, ?, ?
+     WHERE (SELECT COUNT(*) FROM zones WHERE tenant_id = ?) < ?`,
+  )
+    .bind(id, tenant.id, input.name, sort, tenant.id, plan.zone_max)
     .run();
+  if ((res.meta?.changes ?? 0) === 0) {
+    return c.json({ error: 'quota_exceeded', resource: 'zone' }, 403);
+  }
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'zone.create',
+    target: `zone:${id}`,
+    detail: { name: input.name, sort },
+  });
   return c.json({ zone: { id, name: input.name, sort, staff_count: 0 } }, 201);
 });
 
@@ -868,6 +980,18 @@ appRoutes.patch('/zones/:id', async (c) => {
   await c.env.DB.prepare('UPDATE zones SET name = ?, sort = ? WHERE id = ? AND tenant_id = ?')
     .bind(name, sort, id, tenant.id)
     .run();
+  const zoneChanges: Record<string, { from: unknown; to: unknown }> = {};
+  if (name !== existing.name) zoneChanges.name = { from: existing.name, to: name };
+  if (sort !== existing.sort) zoneChanges.sort = { from: existing.sort, to: sort };
+  if (Object.keys(zoneChanges).length > 0) {
+    await writeAudit(c.env, {
+      tenantId: tenant.id,
+      userId: c.get('user')?.id ?? null,
+      action: 'zone.update',
+      target: `zone:${id}`,
+      detail: { changes: zoneChanges },
+    });
+  }
   const countRow = await c.env.DB.prepare(
     'SELECT COUNT(*) AS cnt FROM staff WHERE tenant_id = ? AND zone_id = ? AND active = 1',
   )
@@ -879,9 +1003,9 @@ appRoutes.patch('/zones/:id', async (c) => {
 appRoutes.delete('/zones/:id', async (c) => {
   const tenant = c.get('tenant')!;
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare('SELECT id FROM zones WHERE id = ? AND tenant_id = ?')
+  const existing = await c.env.DB.prepare('SELECT id, name FROM zones WHERE id = ? AND tenant_id = ?')
     .bind(id, tenant.id)
-    .first<{ id: string }>();
+    .first<{ id: string; name: string }>();
   if (!existing) return c.json({ error: 'not_found' }, 404);
   await c.env.DB.prepare('UPDATE staff SET zone_id = NULL WHERE tenant_id = ? AND zone_id = ?')
     .bind(tenant.id, id)
@@ -889,6 +1013,13 @@ appRoutes.delete('/zones/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM zones WHERE id = ? AND tenant_id = ?')
     .bind(id, tenant.id)
     .run();
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'zone.delete',
+    target: `zone:${id}`,
+    detail: { name: existing.name },
+  });
   return c.json({ ok: true });
 });
 
@@ -947,6 +1078,13 @@ appRoutes.post('/team', requireRole('owner'), async (c) => {
   )
     .bind(id)
     .first<AppTeamUser>();
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'team.create',
+    target: `user:${id}`,
+    detail: { email: input.email, role: input.role, staff_id: input.staff_id ?? null },
+  });
   return c.json({ user }, 201);
 });
 
@@ -996,6 +1134,23 @@ appRoutes.patch('/team/:id', requireRole('owner'), async (c) => {
     await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?`)
       .bind(...params, id, tenant.id)
       .run();
+  }
+
+  // 审计只记录变更字段名，不记录密码明文或哈希
+  const changed: string[] = [];
+  if (input.name !== undefined && input.name !== existing.name) changed.push('name');
+  if (passwordChanged) changed.push('password');
+  if (input.active !== undefined && input.active !== existing.active) changed.push('active');
+  if (input.role !== undefined && input.role !== existing.role) changed.push('role');
+  if (input.staff_id !== undefined && input.staff_id !== existing.staff_id) changed.push('staff_id');
+  if (changed.length > 0) {
+    await writeAudit(c.env, {
+      tenantId: tenant.id,
+      userId: c.get('user')?.id ?? null,
+      action: 'team.update',
+      target: `user:${id}`,
+      detail: { changed },
+    });
   }
 
   if (passwordChanged) {
@@ -1062,7 +1217,7 @@ function invoiceCode(): string {
 appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
   const plan = c.get('plan')!;
-  const rl = await consumeRateLimit(c.env.KV, `rl:renew:${tenant.id}`, 10, 3600);
+  const rl = await consumeRateLimit(c.env, `rl:renew:${tenant.id}`, 10, 3600);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const parsed = await parseJson(c, renewSchema);
   if (!parsed.ok) return parsed.response;
@@ -1104,6 +1259,18 @@ appRoutes.post('/billing/renew', requireRole('owner'), async (c) => {
   const invoice = await c.env.DB.prepare('SELECT * FROM invoices WHERE id = ?')
     .bind(id)
     .first<Invoice>();
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'invoice.create',
+    target: `invoice:${id}`,
+    detail: {
+      cycle,
+      amount,
+      period_start: startDate.toISOString(),
+      period_end: endDate.toISOString(),
+    },
+  });
   const cycleLabel = cycle === 'month' ? '月付' : '年付';
   const orderNotice = `🧾 新订单：${tenant.name}（${tenant.slug}）续费${cycleLabel} ${amount} USDT，账单编号 ${id}，请到总控确认收款`;
   // 新订单仅通知平台绑定（tenant_id=''），不推给商家
@@ -1151,7 +1318,7 @@ appRoutes.get('/telegram', async (c) => {
 appRoutes.post('/telegram/bind-link', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
   const user = c.get('user');
-  const rl = await consumeRateLimit(c.env.KV, `rl:tgbindlink:${tenant.id}`, 20, 3600);
+  const rl = await consumeRateLimit(c.env, `rl:tgbindlink:${tenant.id}`, 20, 3600);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const botUsername = await getBotUsername(c.env);
   if (!botUsername) return c.json({ error: 'telegram_unavailable' }, 503);
@@ -1165,13 +1332,13 @@ appRoutes.post('/telegram/bind-link', requireRole('owner'), async (c) => {
 
 appRoutes.post('/telegram/bind', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
-  const rl = await consumeRateLimit(c.env.KV, `rl:tgbind:${tenant.id}`, 10, 3600);
+  const rl = await consumeRateLimit(c.env, `rl:tgbind:${tenant.id}`, 10, 3600);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const parsed = await parseJson(c, appTelegramBindSchema);
   if (!parsed.ok) return parsed.response;
   const chatId = parsed.data.chat_id;
 
-  const shop = await loadShop(c, tenant);
+  const shop = await loadShop(c.env, tenant);
   const shopName = shop.shop_name || tenant.name;
   const result = await sendTelegramMessage(
     c.env,
@@ -1191,6 +1358,13 @@ appRoutes.post('/telegram/bind', requireRole('owner'), async (c) => {
     .bind(tenant.id, chatId)
     .first<TelegramBinding>();
   const body: AppTelegramBindResponse = { ok: true, binding: row! };
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'telegram.bind',
+    target: `telegram:${chatId}`,
+    detail: { chat_id: chatId },
+  });
   return c.json(body);
 });
 
@@ -1198,14 +1372,28 @@ appRoutes.delete('/telegram/bindings/:chatId', requireRole('owner'), async (c) =
   const tenant = c.get('tenant')!;
   const chatId = c.req.param('chatId');
   await deleteBinding(c.env, tenant.id, chatId);
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'telegram.unbind',
+    target: `telegram:${chatId}`,
+    detail: { chat_id: chatId },
+  });
   return c.json({ ok: true });
 });
 
 appRoutes.post('/telegram/test', requireRole('owner'), async (c) => {
   const tenant = c.get('tenant')!;
-  const rl = await consumeRateLimit(c.env.KV, `rl:tgtest:${tenant.id}`, 20, 3600);
+  const rl = await consumeRateLimit(c.env, `rl:tgtest:${tenant.id}`, 20, 3600);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
   const sent = await notifyTenant(c.env, tenant.id, '🔔 相册通知机器人测试消息');
+  await writeAudit(c.env, {
+    tenantId: tenant.id,
+    userId: c.get('user')?.id ?? null,
+    action: 'telegram.test_message',
+    target: `tenant:${tenant.id}`,
+    detail: { sent },
+  });
   const body: AppTelegramTestResponse = { sent };
   return c.json(body);
 });

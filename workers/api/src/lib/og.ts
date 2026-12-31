@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import { isTenantSuspended } from '@kl-album/shared';
 import type { AppEnv } from '../env';
+import { escapeHtml } from './html';
 import { mediaUrl } from './media';
 
 const ROOT_DOMAIN = 'welotg.com';
@@ -27,15 +28,6 @@ interface AlbumOgRow {
   status: string;
   trial_ends_at: string | null;
   period_ends_at: string | null;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function resolveAlbumTarget(host: string, path: string): { slug: string | null; customHost: string | null } {
@@ -81,8 +73,12 @@ async function loadAlbumOg(c: Context<AppEnv>, host: string, path: string): Prom
        FROM tenants t
        LEFT JOIN shop_settings s ON s.tenant_id = t.id
        LEFT JOIN media m ON m.id = s.cover_media_id AND m.tenant_id = t.id AND m.type = 'image'`;
+    // 自定义域名只有在 Cloudflare 侧验证并激活（custom_hostname_status = 'active'）后才生效，
+    // 未验证/待验证的域名不参与解析，避免抢注第三方域名后的内容劫持/钓鱼。
     const row = customHost
-      ? await c.env.DB.prepare(`${selectSql} WHERE lower(t.custom_domain) = ? LIMIT 1`)
+      ? await c.env.DB.prepare(
+          `${selectSql} WHERE lower(t.custom_domain) = ? AND t.custom_hostname_status = 'active' LIMIT 1`,
+        )
           .bind(customHost)
           .first<AlbumOgRow>()
       : await c.env.DB.prepare(`${selectSql} WHERE t.slug = ? LIMIT 1`)

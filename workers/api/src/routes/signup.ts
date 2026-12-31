@@ -22,6 +22,7 @@ import { isProductionEnv } from '../lib/env';
 import { sendWelcomeEmail } from '../lib/email';
 import { runInBackground } from '../lib/http';
 import { hashPassword } from '../lib/password';
+import { timingSafeEqual } from '../lib/secure';
 import { notifyTelegram } from '../lib/telegram';
 import { buildSessionCookie, buildStaffMarkerCookie, createSession, isSecureRequest } from '../lib/session';
 import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
@@ -31,18 +32,6 @@ export const signupRoutes = new Hono<AppEnv>();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const WHATSAPP_RE = /^[1-9]\d{6,14}$/;
 const CAPTCHA_ID_RE = /^[a-f0-9]{32}$/;
-
-function timingSafeEqual(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const left = enc.encode(a);
-  const right = enc.encode(b);
-  let diff = left.length ^ right.length;
-  const len = Math.max(left.length, right.length);
-  for (let i = 0; i < len; i += 1) {
-    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
-  }
-  return diff === 0;
-}
 
 function normalizeWhatsapp(raw: string): string | null {
   const digits = raw.replace(/[\s\-+().]/g, '');
@@ -159,7 +148,7 @@ async function pickAutoSlug(db: D1Database): Promise<string> {
 
 signupRoutes.get('/captcha', async (c) => {
   const rl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     `rl:captcha:${clientIp(c)}`,
     CAPTCHA_RATE_LIMIT,
     CAPTCHA_RATE_WINDOW_SECONDS,
@@ -178,7 +167,7 @@ signupRoutes.get('/captcha', async (c) => {
 
 signupRoutes.get('/check-slug', async (c) => {
   const rl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     `rl:check-slug:${clientIp(c)}`,
     CHECK_SLUG_RATE_LIMIT,
     CHECK_SLUG_RATE_WINDOW_SECONDS,
@@ -204,7 +193,7 @@ signupRoutes.get('/check-slug', async (c) => {
 
 signupRoutes.post('/', async (c) => {
   const rl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     `rl:signup:${clientIp(c)}`,
     SIGNUP_RATE_LIMIT,
     SIGNUP_RATE_WINDOW_SECONDS,

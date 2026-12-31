@@ -1,24 +1,13 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import type { AppEnv } from '../env';
 import { verifyPassword } from '../lib/password';
+import { timingSafeEqual } from '../lib/secure';
 import { isBasicAuthEnforced, loadBasicAuthSettings } from '../lib/systemConfig';
-import { clientIp } from './rateLimit';
+import { clientIp, hitCounter, resetCounter } from './rateLimit';
 
 const REALM = 'Basic realm="Sakura Album Admin", charset="UTF-8"';
 const BASIC_AUTH_FAIL_LIMIT = 30;
 const BASIC_AUTH_FAIL_WINDOW_SECONDS = 60;
-
-function timingSafeEqual(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const left = enc.encode(a);
-  const right = enc.encode(b);
-  let diff = left.length ^ right.length;
-  const len = Math.max(left.length, right.length);
-  for (let i = 0; i < len; i += 1) {
-    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
-  }
-  return diff === 0;
-}
 
 function parseBasicHeader(header: string | undefined): { username: string; password: string } | null {
   if (!header) return null;
@@ -56,15 +45,8 @@ export const basicAuthProtection: MiddlewareHandler<AppEnv> = async (c, next) =>
     return;
   }
 
+  // 失败计数放入 D1 原子自增（原 KV 读-改-写在并发/多 PoP 下可被突破 30 次阈值）
   const failKey = `rl:basic-auth:${clientIp(c)}`;
-  let fails = 0;
-  try {
-    fails = Number((await c.env.KV.get(failKey)) ?? '0') || 0;
-  } catch {
-    fails = 0;
-  }
-  if (fails >= BASIC_AUTH_FAIL_LIMIT) return unauthorized(c, 429);
-
   const credentials = parseBasicHeader(c.req.header('Authorization'));
   const usernameOk = credentials ? timingSafeEqual(credentials.username, settings.username) : false;
   const passwordOk =
@@ -72,20 +54,17 @@ export const basicAuthProtection: MiddlewareHandler<AppEnv> = async (c, next) =>
       ? await verifyPassword(credentials.password, settings.passwordHash)
       : false;
   if (!credentials || !usernameOk || !passwordOk) {
+    let fails = 0;
     try {
-      await c.env.KV.put(failKey, String(fails + 1), {
-        expirationTtl: BASIC_AUTH_FAIL_WINDOW_SECONDS,
-      });
+      fails = await hitCounter(c.env, failKey, BASIC_AUTH_FAIL_WINDOW_SECONDS);
     } catch {
-      // KV failures should not bypass the auth check
+      // 计数写入失败时仍返回 401，不绕过凭据校验
+      fails = 0;
     }
+    if (fails > BASIC_AUTH_FAIL_LIMIT) return unauthorized(c, 429);
     return unauthorized(c);
   }
-  try {
-    await c.env.KV.delete(failKey);
-  } catch {
-    // ignore KV failures on successful auth
-  }
+  await resetCounter(c.env, failKey);
 
   await next();
 };

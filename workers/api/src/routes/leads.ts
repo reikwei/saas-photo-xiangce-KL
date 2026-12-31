@@ -16,7 +16,7 @@ export const leadsRoutes = new Hono<AppEnv>();
 
 leadsRoutes.post('/', async (c) => {
   const rl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     `rl:leads:${clientIp(c)}`,
     LEADS_RATE_LIMIT,
     LEADS_RATE_WINDOW_SECONDS,

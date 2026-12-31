@@ -51,6 +51,7 @@ export interface BindDomainResult {
   custom_domain: string;
   custom_hostname_id?: string | null;
   custom_hostname_status: string;
+  verification?: unknown;
 }
 
 export async function bindTenantDomain(
@@ -59,11 +60,16 @@ export async function bindTenantDomain(
   domain: string,
   options: { userId: string | null; guidance: string },
 ): Promise<BindDomainResult> {
-  let cfResult: { ok: boolean; id?: string; status?: string; error?: string };
+  let cfResult: { ok: boolean; id?: string; status?: string; verification?: unknown; error?: string };
   if (tenant.custom_hostname_id && tenant.custom_domain === domain) {
     const refreshed = await getCustomHostname(env, tenant.custom_hostname_id);
     cfResult = refreshed.ok
-      ? { ok: true, id: tenant.custom_hostname_id, status: refreshed.status }
+      ? {
+          ok: true,
+          id: tenant.custom_hostname_id,
+          status: refreshed.status,
+          verification: refreshed.verification,
+        }
       : { ok: false, error: refreshed.error };
   } else {
     if (tenant.custom_hostname_id && tenant.custom_domain && tenant.custom_domain !== domain) {
@@ -96,6 +102,9 @@ export async function bindTenantDomain(
       custom_domain: domain,
       custom_hostname_id: cfResult.id,
       custom_hostname_status: hostnameStatus,
+      ...(cfResult.verification !== undefined && cfResult.verification !== null
+        ? { verification: cfResult.verification }
+        : {}),
     };
   }
 

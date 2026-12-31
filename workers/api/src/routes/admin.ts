@@ -40,7 +40,6 @@ import {
   type Lead,
   type Plan,
   type ProvisionRouteResponse,
-  type ShopSettings,
   type TelegramActionResponse,
   type TelegramBinding,
   type TelegramSetupResponse,
@@ -62,6 +61,7 @@ import {
 } from '../lib/domain';
 import { loadPlan } from '../lib/plans';
 import { hashPassword } from '../lib/password';
+import { loadShop, toAdminShop } from '../lib/shop';
 import {
   BASIC_AUTH_ENABLED_KEY,
   BASIC_AUTH_PASSWORD_HASH_KEY,
@@ -121,33 +121,6 @@ function invalid(c: Context<AppEnv>, issues: Array<{ path: string; message: stri
 
 async function loadTenant(env: AppEnv['Bindings'], id: string): Promise<Tenant | null> {
   return env.DB.prepare('SELECT * FROM tenants WHERE id = ?').bind(id).first<Tenant>();
-}
-
-async function loadShop(env: AppEnv['Bindings'], tenant: Tenant): Promise<ShopSettings> {
-  const row = await env.DB.prepare('SELECT * FROM shop_settings WHERE tenant_id = ?')
-    .bind(tenant.id)
-    .first<ShopSettings>();
-  if (row) return row;
-  return {
-    tenant_id: tenant.id,
-    shop_name: tenant.name,
-    address: null,
-    map_url: null,
-    whatsapp: null,
-    telegram: null,
-    wechat: null,
-    qq: null,
-    hours: null,
-    theme: 'dark',
-    watermark: 0,
-    watermark_text: null,
-    gate_password: '1234',
-    lang: 'zh,en',
-    area: null,
-    listed: 0,
-    cover_media_id: null,
-    updated_at: null,
-  };
 }
 
 const AUDIT_SELECT = `SELECT a.id, a.tenant_id, t.name AS tenant_name, a.user_id, u.email AS user_email,
@@ -300,7 +273,7 @@ adminRoutes.get('/tenants/:id', async (c) => {
   const body: AdminTenantDetailResponse = {
     tenant,
     plan,
-    shop,
+    shop: toAdminShop(shop),
     owner,
     users,
     counts: {
@@ -326,6 +299,7 @@ adminRoutes.patch('/tenants/:id', async (c) => {
 
   const issues: Array<{ path: string; message: string }> = [];
   const updates: Record<string, unknown> = {};
+  let domainAction: { type: 'bind'; domain: string } | { type: 'remove' } | null = null;
 
   if (input.plan !== undefined) {
     const planRow = await c.env.DB.prepare('SELECT id FROM plans WHERE id = ?')
@@ -351,25 +325,13 @@ adminRoutes.patch('/tenants/:id', async (c) => {
 
   if (input.custom_domain !== undefined) {
     if (input.custom_domain === null) {
-      if (existing.custom_domain !== null) {
-        updates.custom_domain = null;
-        updates.custom_hostname_id = null;
-        updates.custom_hostname_status = null;
-      }
+      if (existing.custom_domain !== null) domainAction = { type: 'remove' };
     } else if (!isValidCustomDomain(c.env, input.custom_domain)) {
       issues.push({ path: 'custom_domain', message: 'invalid_domain' });
-    } else {
-      const dup = await c.env.DB.prepare(
-        'SELECT id FROM tenants WHERE lower(custom_domain) = lower(?) AND id != ?',
-      )
-        .bind(input.custom_domain, id)
-        .first<{ id: string }>();
-      if (dup) return c.json({ error: 'domain_taken' }, 409);
-      if (input.custom_domain !== existing.custom_domain) {
-        updates.custom_domain = input.custom_domain;
-        updates.custom_hostname_id = null;
-        updates.custom_hostname_status = null;
-      }
+    } else if (await isDomainTaken(c.env, input.custom_domain, id)) {
+      return c.json({ error: 'domain_taken' }, 409);
+    } else if (input.custom_domain !== existing.custom_domain) {
+      domainAction = { type: 'bind', domain: input.custom_domain };
     }
   }
 
@@ -390,6 +352,19 @@ adminRoutes.patch('/tenants/:id', async (c) => {
     await c.env.DB.prepare(`UPDATE tenants SET ${sets.join(', ')} WHERE id = ?`)
       .bind(...params, id)
       .run();
+  }
+  // 自定义域名统一走 Cloudflare for SaaS 流程（绑定/刷新/删除），不再仅改数据库
+  if (domainAction) {
+    if (domainAction.type === 'remove') {
+      await removeTenantDomain(c.env, existing, admin.id);
+      changes.custom_domain = { from: existing.custom_domain, to: null };
+    } else {
+      await bindTenantDomain(c.env, existing, domainAction.domain, {
+        userId: admin.id,
+        guidance: ADMIN_DOMAIN_GUIDANCE,
+      });
+      changes.custom_domain = { from: existing.custom_domain, to: domainAction.domain };
+    }
   }
 
   await writeAudit(c.env, {
@@ -581,6 +556,7 @@ adminRoutes.post('/tenants/:id/domain', async (c) => {
       custom_domain: result.custom_domain,
       custom_hostname_id: result.custom_hostname_id ?? null,
       custom_hostname_status: result.custom_hostname_status,
+      ...(result.verification !== undefined ? { verification: result.verification } : {}),
     };
     return c.json(body);
   }
@@ -709,16 +685,21 @@ adminRoutes.post('/invoices/:id/mark-paid', async (c) => {
   const periodEnd = endDate.toISOString();
   const paidAt = new Date(now).toISOString();
 
-  const updated = await c.env.DB.prepare(
-    "UPDATE invoices SET status = 'paid', paid_at = ?, method = ?, period_start = ?, period_end = ? WHERE id = ? AND status = 'unpaid'",
-  )
-    .bind(paidAt, method, periodStart, periodEnd, id)
-    .run();
-  if ((updated.meta?.changes ?? 0) === 0) return c.json({ error: 'invalid_state' }, 409);
-
-  await c.env.DB.prepare("UPDATE tenants SET period_ends_at = ?, status = 'active' WHERE id = ?")
-    .bind(periodEnd, tenant.id)
-    .run();
+  // 发票置为已支付与租户续期同一事务提交，避免并发重复 mark-paid 导致重复顺延
+  const results = await c.env.DB.batch([
+    c.env.DB.prepare(
+      "UPDATE invoices SET status = 'paid', paid_at = ?, method = ?, period_start = ?, period_end = ? WHERE id = ? AND status = 'unpaid'",
+    ).bind(paidAt, method, periodStart, periodEnd, id),
+    c.env.DB.prepare(
+      `UPDATE tenants SET period_ends_at = ?, status = 'active'
+       WHERE id = ?
+         AND EXISTS (
+           SELECT 1 FROM invoices
+           WHERE id = ? AND status = 'paid' AND paid_at = ? AND method = ? AND period_end = ?
+         )`,
+    ).bind(periodEnd, tenant.id, id, paidAt, method, periodEnd),
+  ]);
+  if ((results[0]?.meta?.changes ?? 0) === 0) return c.json({ error: 'invalid_state' }, 409);
 
   await writeAudit(c.env, {
     tenantId: tenant.id,
@@ -1081,7 +1062,7 @@ adminRoutes.get('/system-config', async (c) => {
   const hostname = new URL(c.req.url).hostname.toLowerCase();
   const body: AdminSystemConfigResponse = {
     basic_auth: toBasicAuthStatus(settings, c.env, hostname),
-    tgall: { enabled: tgall.enabled, password: tgall.password },
+    tgall: { enabled: tgall.enabled, has_password: Boolean(tgall.hasPassword) },
     telegram_channel: { channel_id: tgall.channelId },
   };
   return c.json(body);
@@ -1185,7 +1166,7 @@ adminRoutes.patch('/system-config', async (c) => {
       c.env,
       hostname,
     ),
-    tgall: { enabled: tgallNext.enabled, password: tgallNext.password },
+    tgall: { enabled: tgallNext.enabled, has_password: Boolean(tgallNext.hasPassword) },
     telegram_channel: { channel_id: tgallNext.channelId },
   };
   return c.json(body);

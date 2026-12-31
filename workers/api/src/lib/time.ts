@@ -1,3 +1,10 @@
+const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+// 马来西亚时间（UTC+8）日期 YYYY-MM-DD
+export function mytDate(ms: number): string {
+  return new Date(ms + MYT_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 export function addMonthsClamped(date: Date, months: number): Date {
   const d = new Date(date.getTime());
   const day = d.getUTCDate();

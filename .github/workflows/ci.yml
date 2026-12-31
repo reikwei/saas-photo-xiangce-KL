@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  smoke:
+    runs-on: ubuntu-latest
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Apply local D1 migrations and seed
+        run: |
+          npm run db:migrate:local
+          npm run db:seed:local
+      - name: Start API dev server
+        run: |
+          npm run dev:api > dev-api.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8787/api/public/demo/gate > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'dev:api did not become ready in time'
+          cat dev-api.log
+          exit 1
+      - name: Base smoke
+        run: npm run smoke
+      - name: Upload dev server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-api-log
+          path: dev-api.log
+          if-no-files-found: ignore

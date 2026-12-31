@@ -312,6 +312,11 @@ function readR2Object(key) {
 }
 
 function clearKvKeys() {
+  try {
+    dbRun('DELETE FROM rate_limits');
+  } catch {
+    // rate_limits 表可能尚未迁移
+  }
   const dir = join(root, STATE_DIR, 'v3', 'kv', 'miniflare-KVNamespaceObject');
   let files = [];
   try {
@@ -1138,7 +1143,7 @@ async function main() {
     eq(
       'system-config 默认 tgall',
       [cfg0.status, cfg0.json?.tgall, cfg0.json?.telegram_channel],
-      [200, { enabled: true, password: '1234' }, { channel_id: '' }],
+      [200, { enabled: true, has_password: false }, { channel_id: '' }],
     );
 
     const badPwd = await req('PATCH', '/api/admin/system-config', {
@@ -1170,9 +1175,15 @@ async function main() {
       body: { tgall_password: '5678' },
     });
     eq(
-      'PATCH tgall_password 5678',
-      [savedPwd.status, savedPwd.json?.tgall?.password, savedPwd.json?.tgall?.enabled],
-      [200, '5678', true],
+      'PATCH tgall_password 5678（不回传明文只返回 has_password）',
+      [
+        savedPwd.status,
+        savedPwd.json?.tgall?.has_password,
+        savedPwd.json?.tgall?.enabled,
+        savedPwd.json?.tgall?.password,
+        JSON.stringify(savedPwd.json).includes('5678'),
+      ],
+      [200, true, true, undefined, false],
     );
     const pwdAudit = dbGet(
       "SELECT * FROM audit_logs WHERE action = 'system_config.update' AND target = 'system_config:tgall' ORDER BY created_at DESC, id DESC LIMIT 1",
@@ -1293,7 +1304,7 @@ async function main() {
     eq(
       '清理后 tgall 恢复默认',
       [cfgRestored.json?.tgall, cfgRestored.json?.telegram_channel],
-      [{ enabled: true, password: '1234' }, { channel_id: '' }],
+      [{ enabled: true, has_password: false }, { channel_id: '' }],
     );
   }
 

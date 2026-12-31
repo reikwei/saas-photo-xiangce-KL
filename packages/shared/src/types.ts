@@ -91,6 +91,11 @@ export interface ShopSettings {
   updated_at: string | null;
 }
 
+// 总控侧店铺信息：不下发相册访问密码（gate_password）明文
+export type AdminShopSettings = Omit<ShopSettings, 'gate_password'> & {
+  gate_password_set: boolean;
+};
+
 export interface Channel {
   id: string;
   tenant_id: string;
@@ -342,7 +347,7 @@ export interface AdminAuditItem {
 export interface AdminTenantDetailResponse {
   tenant: Tenant;
   plan: Plan;
-  shop: ShopSettings;
+  shop: AdminShopSettings;
   owner: { id: string; email: string; name: string | null } | null;
   users: AppTeamUser[];
   counts: { staff: number; media: number; zones: number };
@@ -382,7 +387,7 @@ export interface AdminBasicAuthConfig {
 
 export interface AdminTgallConfig {
   enabled: boolean;
-  password: string;
+  has_password: boolean;
 }
 
 export interface AdminTelegramChannelConfig {
@@ -487,6 +492,7 @@ export interface AdminDomainBindResponse {
   custom_domain?: string | null;
   custom_hostname_id?: string | null;
   custom_hostname_status?: string | null;
+  verification?: unknown;
 }
 
 export interface AdminDomainStatusResponse {
@@ -520,6 +526,7 @@ export interface AppDomainBindResponse {
   custom_hostname_id?: string | null;
   custom_hostname_status?: string | null;
   cname_target?: string;
+  verification?: unknown;
 }
 
 export interface AppDomainRemoveResponse {

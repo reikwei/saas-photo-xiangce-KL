@@ -286,7 +286,7 @@ Body：`{ "password": "1234" }`
 供相册前端在**自定义域名**下解析租户 slug（`*.welotg.com` 子域名不需要它）。
 
 - `host`：查询参数，大小写不敏感，自动去掉端口与末尾点（如 `ALBUM.EXAMPLE.COM:443` → `album.example.com`）。
-- 按 `tenants.custom_domain`（不区分大小写）查租户。
+- 按 `tenants.custom_domain`（不区分大小写）查租户，且仅匹配 `custom_hostname_status = 'active'` 的域名（未完成所有权/证书验证的域名不解析）。
 - **200**：`{ "slug": "kangle-kl" }`
 - 错误：`404 { "error": "not_found" }`（缺少 `host` 或未匹配到租户）。
 - 不检查租户停用状态；前端拿到 slug 后再调 `GET /api/public/:slug`（停用会返回 `403 suspended`）。
@@ -1078,9 +1078,8 @@ Body：`{ "password": "1234" }`
 所有 `/api/admin/*` 接口：
 
 - 需要有效 session Cookie，且 `role = "platform"`；未登录 `401 unauthorized`，非 platform（含 owner/frontdesk/staff 与代登录 session）`403 forbidden`。
-- **Basic Auth 后台门禁**（`workers/api/src/middleware/basicAuth.ts`）：配置存于 `platform_settings`（`basic_auth_username` / `basic_auth_password_hash` / `basic_auth_enabled`，migration `0009_platform_settings.sql`）。当已保存账号+密码且（`basic_auth_enabled = '1'` 或生产环境）时，对 `/admin`、`/admin/*`、`/api/admin`、`/api/admin/*` 校验 `Authorization: Basic`（用户名常量时间比较 + PBKDF2 校验密码）；不通过返回 `401` + `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`（`/api/*` 返回 JSON `{ "error": "basic_auth_required" }`，`/admin` 返回 401 文本）。生产环境判定与 CSRF 一致：`ENVIRONMENT ?? (localhost/127.0.0.1 ? 'development' : 'production')`，线上 `p.welotg.com` 即生产（只要已存账号密码即强制开启，忽略开关关闭）；本地 `wrangler dev` 由开关控制。`/api/auth/*`、`/api/telegram/webhook`、`/app/*` 不受影响。保存配置后立即生效（不做配置缓存）。
-- **忘记 Basic Auth 密码的恢复命令**（删除配置后重新在总控「系统配置」页设置）：
-  `npx wrangler --profile account-b d1 execute kl-album --remote --command "DELETE FROM platform_settings WHERE key LIKE 'basic_auth%'"`
+- **Basic Auth 后台门禁**（`workers/api/src/middleware/basicAuth.ts`）：配置存于 `platform_settings`（`basic_auth_username` / `basic_auth_password_hash` / `basic_auth_enabled`，migration `0009_platform_settings.sql`）。当已保存账号+密码且（`basic_auth_enabled = '1'` 或生产环境）时，对 `/admin`、`/admin/*`、`/api/admin`、`/api/admin/*` 校验 `Authorization: Basic`（用户名常量时间比较 + PBKDF2 校验密码）；不通过返回 `401` + `WWW-Authenticate: Basic realm="Sakura Album Admin", charset="UTF-8"`（`/api/*` 返回 JSON `{ "error": "basic_auth_required" }`，`/admin` 返回 401 文本）。生产环境判定与 CSRF 一致：`ENVIRONMENT ?? (localhost/127.0.0.1 ? 'development' : 'production')`，线上 `p.welotg.com` 即生产（只要已存账号密码即强制开启，忽略开关关闭；**fail-closed**：生产环境即使未配置账号密码、或读取 `platform_settings` 失败，也强制拦截，需先完成配置才能访问 `/admin`）；本地 `wrangler dev` 由开关控制。失败按 IP 计数（D1 `rate_limits`，60 秒窗口，1 分钟最多 30 次失败，第 31 次起返回 `429` + `Retry-After: 60`，成功校验后清零）。`/api/auth/*`、`/api/telegram/webhook`、`/app/*` 不受影响。保存配置后立即生效（不做配置缓存）。
+- **忘记 Basic Auth 密码 / 生产环境未配置时的恢复**：生产环境为 fail-closed（未配置也拦截），删除 `basic_auth%` 配置**不能**解除拦截。恢复方式二选一：① 临时在 `wrangler.toml` `[vars]` 增加 `ENVIRONMENT = "development"` 重新部署，进入总控「系统配置」页设置账号密码后再移除该变量重新部署；② 用 `node scripts/hash-password.mjs '<新密码>'` 生成哈希，通过 `npx wrangler --profile account-b d1 execute kl-album --remote --command "INSERT INTO platform_settings (key, value, updated_at) VALUES ('basic_auth_username','<用户名>',datetime('now')),('basic_auth_password_hash','<哈希>',datetime('now')),('basic_auth_enabled','1',datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')"` 写入。
 - 所有写操作写 `audit_logs`：`user_id` 为平台管理员 id，`tenant_id` 为被操作租户或 `NULL`（套餐/线索），`detail` 为 JSON 字符串（通常为 `{ "changes": { "<字段>": { "from": ..., "to": ... } } }`）。
 - 校验错误统一 `400 { error: "invalid_request", issues: [{ path, message }] }`（与 M1 一致）。
 - 分页：`page` 非法（< 1 或非数字）按 1 处理。
@@ -1154,7 +1153,7 @@ Body：`{ "password": "1234" }`
 {
   "tenant": { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "plan": "pro", "status": "trial", "trial_ends_at": "...", "period_ends_at": null, "custom_domain": null, "route_status": "active", "route_error": null, "created_at": "..." },
   "plan": { "id": "pro", "name": "专业版", "price_month": 50, "price_year": 500, "staff_max": 30, "photo_max": 5, "video_max": 2, "zone_max": 5, "custom_domain": 0, "staff_portal": 0, "languages": "zh,en", "store_max": 1 },
-  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "wechat": null, "qq": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "cover_media_id": null, "updated_at": "..." },
+  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "wechat": null, "qq": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "area": null, "listed": 0, "cover_media_id": null, "gate_password_set": true, "updated_at": "..." },
   "owner": { "id": "us_01...", "email": "owner@example.com", "name": "陈店长" },
   "users": [
     { "id": "us_01...", "email": "owner@example.com", "name": "陈店长", "role": "owner", "active": 1, "staff_id": null, "created_at": "..." }
@@ -1168,6 +1167,7 @@ Body：`{ "password": "1234" }`
 ```
 
 - `users` 不含 `password_hash`；`owner` 为最早的 `owner` 账号（无则 `null`）。
+- `shop` 为 `AdminShopSettings`：**不下发 `gate_password` 明文**，仅以 `gate_password_set` 表示是否已设置相册访问密码。
 - `counts.staff` 只统计 `active = 1`；`counts.media` / `counts.zones` 统计全部。
 - `invoices` 按 `created_at DESC, id DESC`；`audit` 最近 20 条（含 `tenant_name` / `user_email`）。
 - 错误：`404 not_found`。
@@ -1191,9 +1191,9 @@ Body：`{ "password": "1234" }`
 - `status`：`trial | active | suspended | cancelled`。
 - `trial_ends_at` / `period_ends_at`：ISO 8601 字符串（`YYYY-MM-DDTHH:mm:ss(.sss)?(Z|±HH:mm)`）或 `null`（清空）；存储为 UTC ISO。
 - `name`：1–60 字。
-- `custom_domain`：合法域名（小写）或 `null`；与其他租户重复 → `409 domain_taken`。
-- **200**：`{ "tenant": { ...tenants 行 } }`
-- 审计：`action = "tenant.update"`，`detail = { "changes": { "plan": { "from": "pro", "to": "premium" }, ... } }`（只含实际变化的字段）。
+- `custom_domain`：合法域名（小写）或 `null`；与其他租户重复 → `409 domain_taken`。绑定/改绑/清空**统一走 Cloudflare for SaaS 流程**（同 `POST /api/admin/tenants/:id/domain` 与 `DELETE /api/admin/tenants/:id/domain`）：新域名创建 Custom Hostname 并保存 `custom_hostname_id` / `custom_hostname_status`（旧 hostname 先删除；Cloudflare 失败则 `manual_required`）；`null` 删除 Custom Hostname 并清空三个字段。
+- **200**：`{ "tenant": { ...tenants 行 } }`（域名变更后为最新值，含 `custom_hostname_id` / `custom_hostname_status`）。
+- 审计：`action = "tenant.update"`，`detail = { "changes": { "plan": { "from": "pro", "to": "premium" }, ... } }`（只含实际变化的字段；含 `custom_domain` 时另写 `tenant.domain` / `tenant.domain_remove`）。
 - 错误：`404 not_found`；`400 invalid_request`；`409 domain_taken`。
 
 ### POST `/api/admin/tenants/:id/suspend`
@@ -1240,7 +1240,7 @@ Body：`{ "password": "1234" }`
 - 校验：trim + 小写；合法域名（含点、非通配符 `*`）；不能是 `welotg.com` 或 `*.welotg.com` 子域名（`ALBUM_BASE_DOMAIN` 可覆盖）；与其他租户重复 → `409 domain_taken`；非法 → `400 invalid_request`（`issues[].path = "custom_domain"`）。
 - 调用 Cloudflare API：`POST {CF_API_BASE}/zones/{CF_ZONE_ID}/custom_hostnames`，`Authorization: Bearer <CF_API_TOKEN>`，body `{ "hostname": "<custom_domain>", "ssl": { "method": "http", "type": "dv" } }`。
 - **成功**：保存 `tenants.custom_domain`、`custom_hostname_id`（响应 `result.id`）、`custom_hostname_status`（响应 `result.status`，如 `pending` / `active`）；写审计 `tenant.domain`（含 `custom_domain`、`custom_hostname_id`、`custom_hostname_status`、`ok: true`）。
-  - **200**：`{ "ok": true, "tenant": { ... }, "custom_domain": "album.example.com", "custom_hostname_id": "ch_...", "custom_hostname_status": "pending" }`
+  - **200**：`{ "ok": true, "tenant": { ... }, "custom_domain": "album.example.com", "custom_hostname_id": "ch_...", "custom_hostname_status": "pending", "verification": { "type": "txt", "name": "_cf-custom-hostname.album.example.com", "value": "..." } }`（`verification` 取 Cloudflare `result.ownership_verification`，无则省略；域名需按此添加 TXT 记录完成所有权验证，状态变为 `active` 后 `GET /api/public/resolve` 与 OG 抓取才会匹配该域名）
   - 若该租户已有同一域名的 `custom_hostname_id`，则改为 `GET custom_hostnames/{id}` 刷新状态，不重复创建。
 - **失败**（未配置 token、token 无权限、未开通 Cloudflare for SaaS、网络错误等）：**仍保存 `custom_domain`**，`custom_hostname_id = NULL`，`custom_hostname_status = "manual_required"`；写审计 `tenant.domain`（`ok: false`、`error`、`custom_hostname_status: "manual_required"`）。
   - **200**：`{ "ok": false, "manual_required": true, "error": "<错误摘要>", "guidance": "需在 Cloudflare 控制台为 welotg.com 开通 Cloudflare for SaaS 并设置回退源，然后重试" }`
@@ -1382,12 +1382,12 @@ Body：`{ "password": "1234" }`
 
 ### GET `/api/admin/system-config`
 
-返回总控后台 Basic Auth、聚合相册 tgall 与 Telegram 频道配置（Basic Auth 绝不返回密码或哈希；tgall 密码为 4 位访问密码，供总控页面回显）。
+返回总控后台 Basic Auth、聚合相册 tgall 与 Telegram 频道配置（Basic Auth 绝不返回密码或哈希；tgall 同样不回传明文密码，仅返回是否已设置）。
 
-**200**：`{ "basic_auth": { "enabled": false, "username": "", "has_password": false, "enforced": false }, "tgall": { "enabled": true, "password": "1234" }, "telegram_channel": { "channel_id": "" } }`
+**200**：`{ "basic_auth": { "enabled": false, "username": "", "has_password": false, "enforced": false }, "tgall": { "enabled": true, "has_password": false }, "telegram_channel": { "channel_id": "" } }`
 
-- `enabled`：保存的开关值；`username`：已保存账号（未配置为空串）；`has_password`：是否已保存密码哈希；`enforced`：当前是否实际拦截 = 已存账号+密码 且（`enabled` 或生产环境）。
-- `tgall.enabled`：聚合页开关（`platform_settings.tgall_enabled`，默认开启，`'0'` 关闭）；`tgall.password`：当前 4 位访问密码（`platform_settings.tgall_password`，默认 `1234`）。
+- `enabled`：保存的开关值；`username`：已保存账号（未配置为空串）；`has_password`：是否已保存密码哈希；`enforced`：当前是否实际拦截 = 生产环境恒为 `true`（未配置/读取失败也拦截，fail-closed），非生产环境为 `已存账号+密码 且 enabled`。
+- `tgall.enabled`：聚合页开关（`platform_settings.tgall_enabled`，默认开启，`'0'` 关闭）；`tgall.has_password`：是否已在 `platform_settings.tgall_password` 保存有效的 4 位密码（`false` 时使用默认密码 `1234`）。旧字段 `tgall.password` 已移除。
 - `telegram_channel.channel_id`：Telegram 频道 ID（`platform_settings.tg_channel_id`，默认空串）。
 
 ### PATCH `/api/admin/system-config`
@@ -1398,7 +1398,7 @@ Body：`{ "enabled"?: boolean, "username"?: string, "password"?: string, "tgall_
 - `password`：3–64 位；留空/不传表示不修改已保存密码（首次开启前必须先设密码）。
 - 开启（`enabled: true`）时若没有已保存密码且本次未传密码 → `400 { "error": "password_required" }`；没有已保存账号且本次未传账号 → `400 { "error": "username_required" }`。
 - `tgall_enabled`：聚合页开关（布尔）。
-- `tgall_password`：4 位数字（`^\d{4}$`），不合法 → `400 invalid_request`（`issues[].path = "tgall_password"`，`message = "invalid_tgall_password"`）。
+- `tgall_password`：4 位数字（`^\d{4}$`），不合法 → `400 invalid_request`（`issues[].path = "tgall_password"`，`message = "invalid_tgall_password"`）；不传/留空表示不修改已保存密码（未设置时使用默认 `1234`）。
 - `tg_channel_id`：trim 后允许空串（清空）或 `@username`（5–32 位字母/数字/下划线）或 `-?\d{5,20}` 数字 ID；不合法 → `400 invalid_request`（`issues[].path = "tg_channel_id"`，`message = "invalid_tg_channel_id"`）。
 - 密码用 PBKDF2 哈希（`lib/password.ts` `hashPassword`）存 `platform_settings.basic_auth_password_hash`；写审计 `system_config.update`（`tenant_id = NULL`，`target = "system_config:basic_auth"`，`detail = { "changed": ["enabled","username","password"] }`，只记改了哪些字段，绝不记密码/哈希）。tgall / 频道字段变更另写一条 `system_config.update`（`target = "system_config:tgall"`，`detail = { "changed": ["tgall_enabled","tgall_password","tg_channel_id"] }`，只记字段名，不记密码/频道值）。
 - **200**：返回与 GET 相同结构的 `{ basic_auth, tgall, telegram_channel }`（保存后立即生效）。
@@ -1679,7 +1679,7 @@ Telegram Bot API webhook 入口，无需登录。
 - **`POST /api/leads`**：限流在参数校验之前计数（与 `/api/signup` 一致）；可选字段空字符串按未提供处理；`email` 提供时校验格式。
 - **自定义域名**：`POST /api/admin/tenants/:id/domain` 成功响应为 `{ ok: true, tenant, custom_domain, custom_hostname_id, custom_hostname_status }`（保留 `tenant` 兼容 M2 前端）；失败降级响应严格为 `{ ok: false, manual_required: true, error, guidance }`。同域名且已有 `custom_hostname_id` 时改为 GET 刷新，不重复创建；更换域名时尽力删除旧 custom hostname（失败忽略）。`GET domain/status` 刷新成功会回写 `tenants.custom_hostname_status`；失败返回已存状态。`DELETE domain` 返回 `{ ok: true, tenant }`。
 - **商家自定义域名（SAAS-31）**：新增 `GET/POST/DELETE /api/app/domain`（§3.7），与总控共用 `workers/api/src/lib/domain.ts` 的绑定/刷新/删除逻辑；`GET` 返回 `allowed`（非旗舰版不报错），`POST`/`DELETE` 非旗舰版 `403 plan_not_allowed`；`POST` 每租户限流 10 次/小时（KV `rl:domain:<tenantId>`，校验与查重通过后计数）；`cname_target` 取 `APP_BASE_URL` 主机名（默认 `p.welotg.com`）；商家侧 CF 失败 `guidance` 为面向商家的说明（总控仍保留原 Cloudflare 控制台说明）。
-- **`GET /api/public/resolve`**：仅按 `custom_domain` 匹配（不解析 `*.welotg.com` 子域名）；`host` 自动去端口/末尾点并转小写；不检查租户停用状态。
+- **`GET /api/public/resolve`**：仅按 `custom_domain` 匹配（不解析 `*.welotg.com` 子域名），且要求 `custom_hostname_status = 'active'`（OG 抓取同理）；`host` 自动去端口/末尾点并转小写；不检查租户停用状态。
 - **`PATCH /api/auth/account`**：`current_password` 始终必填（即使只改名称）；错误密码返回 `400 wrong_password`（非 401）；校验错误统一 `400 invalid_request` + `issues`（`new_password` 的 `message` 为 `too_short` / `too_long` / `weak_password`）；审计 `detail.changes.password = { changed: true }`，不记录密码明文或哈希。
 - **Telegram 绑定**：`sendTelegramMessage` 返回 `{ ok, error_code?, description? }`；`notifyTelegram` 只发平台绑定（`tenant_id = ''`），`notifyTenant` 发租户绑定；发送失败计数与 3 次自动 `unbound` 仅针对通过绑定的通知发送（webhook 直接回复不计入绑定失败次数）；未配置 token 时不计失败次数。`GET /api/app/telegram` 的 `bot_username` 通过 `getMe` 获取并缓存 KV `tg:bot_username` 1 天（失败不缓存，返回 `null`）。
 - **`POST /api/app/telegram/bind`**：`chat_id` 接受字符串或数字，trim 后必须纯数字；先发测试消息成功才 upsert 绑定；失败返回 `400 { error: "telegram_send_failed", description }`。
@@ -1720,3 +1720,14 @@ Telegram Bot API webhook 入口，无需登录。
 - **相册详情抽屉**：联系方式改为一排小方形图标按钮（WhatsApp / Telegram / 微信 / QQ）；WhatsApp / Telegram 保持原跳转逻辑，微信 / QQ 点击复制号码并在屏幕中央弹出黑底提示（3 秒渐隐：「微信号已复制」/「QQ号已复制」）。
 - **商家后台**：店铺页新增「微信号」「QQ 号」输入框（`PATCH /api/app/shop` 支持 `wechat` / `qq`，空字符串归一化为 `null`）。
 - **smoke**：`scripts/smoke.mjs` 覆盖公开接口 `wechat/qq/staff_count/has_outcall` 与 `PATCH /api/app/shop` 的 `wechat/qq` 校验/清空/恢复；`scripts/smoke-m2.mjs` 覆盖注册不建默认分区、新租户公开相册 zones 为空与 `has_outcall = false`。
+
+### 安全加固（审计修复：P1-2 审计 / P1-3 域名 / P2-11 fail-closed / P2 批次）
+
+- **迁移**：`migrations/0015_rate_limits_and_indexes.sql` 新增 `rate_limits(key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)` 及索引：`users(lower(email))`、`tenants(lower(custom_domain))`、`audit_logs(tenant_id, created_at)`、`audit_logs(created_at)`、`audit_logs(action, created_at)`、`invoices(created_at)`、`invoices(status)`、`leads(status, created_at)`、`leads(created_at)`、`staff(tenant_id, zone_id)`、`zones(tenant_id, sort)`。
+- **限流/失败计数原子化**：`workers/api/src/middleware/rateLimit.ts` 的 `consumeRateLimit` / `hitCounter` / `resetCounter` 改为 D1 `rate_limits` 单条 `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`（替代 KV 读-改-写）。覆盖所有 `rl:*`（登录、注册、验证码、上传、续费、举报、访问上报、公开读等）、相册密码门 `gatefail:<slug>:<ip>` 与 tgall `tgallfail:<ip>`（仍错 3 次锁 10 分钟，锁定时间戳存 KV `gatelock:` / `tgatellock:`）、Basic Auth 失败 `rl:basic-auth:<ip>`、`track:<slug>:<day>:<event>:<chan>`。`runHourly` 顺带清理 `rate_limits.expires_at <= now` 的过期行。
+- **商家写操作审计（P1-2）**：`/api/app/*` 写操作补 `audit_logs`：`staff.create`、`staff.update`、`staff.delete`、`staff.status`、`staff.reset_free`、`media.upload`、`media.cover`、`media.delete`、`shop.update`、`zone.create`、`zone.update`、`zone.delete`、`team.create`、`team.update`、`invoice.create`（提交续费账单）、`telegram.bind`、`telegram.unbind`、`telegram.test_message`、`tenant.domain` / `tenant.domain_remove`（经 `lib/domain.ts`）；认证侧 `user.login`（`detail = { email, role, ip }`）与 `user.logout`（`detail = { role, ip }`）。`detail` 只记录字段名/标识/数量，**不记录密码、密码哈希、gate_password 值**。审计写入失败只记 console.error，不影响业务响应。
+- **自定义域名（P1-3）**：`PATCH /api/admin/tenants/:id` 的 `custom_domain` 不再直接写库，而是统一走 Cloudflare for SaaS 流程（新域名：删旧 hostname → 创建新 hostname；`null`：删除 hostname 并清空字段），仍写 `tenant.update` 的 `changes.custom_domain`。`POST /api/admin/tenants/:id/domain` 与 `POST /api/app/domain` 成功响应新增可选 `verification`（Cloudflare `ownership_verification`）。`GET /api/public/resolve` 与 `lib/og.ts` 的自定义域名匹配只认 `custom_hostname_status = 'active'`；仅写库、状态为空/pending/manual_required 的域名不再被解析或用于 OG 抓取（需在总控重新绑定/刷新为 active）。
+- **fail-closed 与不回传明文（P2-11）**：`isBasicAuthEnforced` 在生产环境（非 localhost 且 `ENVIRONMENT != development`）即使未配置账号密码或读取 `platform_settings` 失败也强制拦截；`loadTgallSettings` 读取失败返回 `loadError: true`、`enabled: true`，此时 `POST /api/public/tgall/unlock` 返回 `503 { ok: false, error: "unlock_unavailable" }`、`GET /api/public/tgall` 返回 `503 { error: "unavailable" }`。`GET/PATCH /api/admin/tenants/:id` 的 `shop` 不再包含 `gate_password`，改为 `gate_password_set: boolean`；`GET/PATCH /api/admin/system-config` 的 `tgall` 不再包含 `password`，改为 `{ enabled, has_password }`（总控「系统配置」页密码框留空保存表示不修改）。
+- **配额事务化（P2-2）**：`POST /api/app/staff`（启用时）、`PATCH /api/app/staff/:id`（重新启用时）、`POST /api/app/staff/:id/media`、`POST /api/app/zones` 将配额检查并入单条 `INSERT ... SELECT ... WHERE (SELECT COUNT(*) ...) < ?` / `UPDATE ... WHERE` 语句，超限返回 `403 quota_exceeded`（上传会清理已写入 R2 的对象）；`POST /api/admin/invoices/:id/mark-paid` 用 `DB.batch([...])` 把发票置为已付与租户续期放在同一事务，重复/并发支付返回 `409 invalid_state`，不会重复顺延。
+- **代码去重（P2-5）**：新增 `workers/api/src/lib/shop.ts`（`loadShop` / `toAdminShop`）、`lib/html.ts`（`escapeHtml` / `escapeTelegramHtml`）、`lib/secure.ts`（`timingSafeEqualBytes` / `timingSafeEqual`）；`getDefaultCache` 收敛到 `lib/http.ts`、`mytDate` 收敛到 `lib/time.ts`；`lib/visits.ts` 的 `aggregateVisits` 改为按 `hour_bucket` 区间聚合（不再用 `substr` 全表扫描）；`apps/web/src/lib/api.ts` 删除重复 `case`。
+- **CI（P2-8）**：`.github/workflows/ci.yml` —— `npm ci` + `npm run typecheck` + `npm run build`，以及本地 D1 迁移/seed + `dev:api` + `npm run smoke`。

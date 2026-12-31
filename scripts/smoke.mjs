@@ -159,6 +159,12 @@ function dbRun(sql, ...params) {
 }
 
 function clearKvKeys(likePattern) {
+  // 限流/失败计数已迁至 D1 rate_limits（原子自增），同步清理
+  try {
+    db.prepare('DELETE FROM rate_limits WHERE key LIKE ?').run(likePattern);
+  } catch {
+    // rate_limits 表可能尚未迁移
+  }
   const dir = join(root, '.wrangler/state/v3/kv/miniflare-KVNamespaceObject');
   let files = [];
   try {

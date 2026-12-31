@@ -154,6 +154,11 @@ function findStateDb(subdir) {
 }
 
 function clearKvRateLimits() {
+  try {
+    db.prepare("DELETE FROM rate_limits WHERE key LIKE 'rl:%' OR key LIKE 'cap:%'").run();
+  } catch {
+    // rate_limits 表可能尚未迁移
+  }
   const dir = join(root, STATE_DIR, 'v3/kv/miniflare-KVNamespaceObject');
   let files = [];
   try {

@@ -106,7 +106,8 @@ export function AdminSystemPage() {
   const [saving, setSaving] = useState(false);
 
   const [tgallEnabled, setTgallEnabled] = useState(true);
-  const [tgallPassword, setTgallPassword] = useState('1234');
+  // 接口不再回传明文密码：留空表示不修改
+  const [tgallPassword, setTgallPassword] = useState('');
   const [savingTgall, setSavingTgall] = useState(false);
 
   const [channelId, setChannelId] = useState('');
@@ -126,7 +127,7 @@ export function AdminSystemPage() {
       setUsername('');
       setPassword('');
       setTgallEnabled(res.tgall.enabled);
-      setTgallPassword(res.tgall.password);
+      setTgallPassword('');
       setChannelId(res.telegram_channel.channel_id);
     } catch (err) {
       setError(errorMessage(err));
@@ -163,7 +164,8 @@ export function AdminSystemPage() {
   const handleSaveTgall = async () => {
     if (savingTgall) return;
     const pwd = tgallPassword.trim();
-    if (!/^\d{4}$/.test(pwd)) {
+    // 留空 = 不修改密码，只保存开关状态
+    if (pwd && !/^\d{4}$/.test(pwd)) {
       toast.error('聚合页访问密码需为 4 位数字');
       return;
     }
@@ -171,11 +173,11 @@ export function AdminSystemPage() {
     try {
       const res = await api.patch<AdminSystemConfigResponse>('/api/admin/system-config', {
         tgall_enabled: tgallEnabled,
-        tgall_password: pwd,
+        ...(pwd ? { tgall_password: pwd } : {}),
       });
       setData(res);
       setTgallEnabled(res.tgall.enabled);
-      setTgallPassword(res.tgall.password);
+      setTgallPassword('');
       toast.success('聚合相册配置已保存');
     } catch (err) {
       toast.error(saveErrorMessage(err));
@@ -394,19 +396,29 @@ export function AdminSystemPage() {
               </div>
 
               <label className="block max-w-xs">
-                <span className="mb-1.5 block text-sm font-medium text-zinc-700">访问密码</span>
+                <span className="mb-1.5 flex items-center gap-2 text-sm font-medium text-zinc-700">
+                  访问密码
+                  <StatusBadge
+                    ok={Boolean(data?.tgall.has_password)}
+                    label={data?.tgall.has_password ? '已设置' : '未设置'}
+                  />
+                </span>
                 <input
                   type="text"
                   inputMode="numeric"
                   maxLength={4}
                   value={tgallPassword}
                   onChange={(e) => setTgallPassword(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="1234"
+                  placeholder={data?.tgall.has_password ? '已设置（不修改请留空）' : '未设置（默认 1234）'}
                   autoComplete="off"
                   data-testid="tgall-password"
                   className={inputClass}
                 />
-                <span className="mt-1.5 block text-xs text-zinc-500">4 位数字，默认 1234</span>
+                <span className="mt-1.5 block text-xs text-zinc-500">
+                  {data?.tgall.has_password
+                    ? '已设置，出于安全不回显；留空保存不会修改密码'
+                    : '尚未设置，当前使用默认密码 1234；填写 4 位数字可修改'}
+                </span>
               </label>
 
               <div className="flex items-center gap-2">

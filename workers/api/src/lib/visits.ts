@@ -10,14 +10,14 @@ import {
   type VisitEvent,
 } from '@kl-album/shared';
 import type { Env } from '../env';
+import { getDefaultCache } from './http';
+import { mytDate } from './time';
+
+export { mytDate };
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_CACHE_ORIGIN = 'https://kl-album.internal';
-
-export function mytDate(ms: number): string {
-  return new Date(ms + MYT_OFFSET_MS).toISOString().slice(0, 10);
-}
 
 export function mytHourBucket(ms: number): string {
   const iso = new Date(ms + MYT_OFFSET_MS).toISOString();
@@ -88,25 +88,25 @@ export async function aggregateVisits(
 
   let aggregated = 0;
   for (const day of days) {
+    // hour_bucket 形如 YYYY-MM-DD-HH：用范围条件（走 idx_visits_hour 索引）代替 substr(...) = ?
+    const nextDay = addDays(day, 1);
     const res = await env.DB.prepare(
       `INSERT OR REPLACE INTO visit_daily (tenant_id, date, home_pv, detail_pv, uv)
-       SELECT tenant_id, substr(hour_bucket, 1, 10) AS date,
+       SELECT tenant_id, ? AS date,
          SUM(CASE WHEN event_type = 'home_view' THEN 1 ELSE 0 END) AS home_pv,
          SUM(CASE WHEN event_type = 'detail_view' THEN 1 ELSE 0 END) AS detail_pv,
          COUNT(DISTINCT ip_hash) AS uv
        FROM visits
-       WHERE substr(hour_bucket, 1, 10) = ?
+       WHERE hour_bucket >= ? AND hour_bucket < ?
        GROUP BY tenant_id`,
     )
-      .bind(day)
+      .bind(day, day, nextDay)
       .run();
     aggregated += res.meta?.changes ?? 0;
   }
 
   const cutoff = mytDate(now - (VISIT_RETENTION_DAYS - 1) * DAY_MS);
-  const deleted = await env.DB.prepare(
-    'DELETE FROM visits WHERE substr(hour_bucket, 1, 10) < ?',
-  )
+  const deleted = await env.DB.prepare('DELETE FROM visits WHERE hour_bucket < ?')
     .bind(cutoff)
     .run();
 
@@ -118,15 +118,6 @@ interface CachedVisitsSummary {
   total: { home_view: number; detail_view: number };
   trend: AppVisitsDay[];
   top_staff: Array<{ staff_id: string; views: number }>;
-}
-
-function getDefaultCache(): Cache | null {
-  try {
-    if (typeof caches !== 'undefined' && caches.default) return caches.default;
-  } catch {
-    // Cache API unavailable (e.g. some local runtimes)
-  }
-  return null;
 }
 
 function emptyDay(date: string): AppVisitsDay {

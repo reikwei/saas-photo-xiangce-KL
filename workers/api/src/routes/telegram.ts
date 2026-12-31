@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { isProductionEnv } from '../lib/env';
+import { escapeTelegramHtml } from '../lib/html';
 import { runInBackground } from '../lib/http';
 import { loadTelegramSubscribeCode } from '../lib/systemConfig';
 import {
@@ -11,10 +12,10 @@ import {
   readBindToken,
   registerTelegramWebhook,
   sendTelegramMessage,
-  timingSafeEqual,
   unsubscribePlatformBinding,
   upsertBinding,
 } from '../lib/telegram';
+import { timingSafeEqual } from '../lib/secure';
 
 export const telegramRoutes = new Hono<AppEnv>();
 
@@ -24,15 +25,11 @@ const START_MENU_MARKUP = {
   inline_keyboard: [[{ text: '今日在岗', web_app: { url: TGALL_MENU_URL } }]],
 };
 
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 function startReply(chatId: string): string {
   return [
     START_REPLY,
     '',
-    `👉🏻 你的 chat id 是：<code>${escapeHtml(chatId)}</code>（点击可复制）`,
+    `👉🏻 你的 chat id 是：<code>${escapeTelegramHtml(chatId)}</code>（点击可复制）`,
     '',
     '‼️ 到商家后台「设置 → Telegram 通知」手动填写 chat id 即可绑定。',
   ].join('\n');

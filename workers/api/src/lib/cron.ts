@@ -8,6 +8,7 @@ import {
 import type { Env } from '../env';
 import { writeAudit } from './audit';
 import { encryptBackupPayload } from './backup';
+import { mytDate } from './time';
 import {
   WEBHOOK_SECRET_MARKER_KEY,
   notifyTelegram,
@@ -20,7 +21,6 @@ import { aggregateVisits, type VisitCronSummary } from './visits';
 export const HOURLY_CRON = '0 * * * *';
 export const DAILY_CRON = '0 18 * * *';
 
-const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BACKUP_BATCH_SIZE = 500;
 const BACKUP_PREFIX = 'backups/';
@@ -72,9 +72,7 @@ export interface CronSummary {
   errors: string[];
 }
 
-export function mytDate(ms: number): string {
-  return new Date(ms + MYT_OFFSET_MS).toISOString().slice(0, 10);
-}
+export { mytDate };
 
 export function mytDaysBetween(fromMs: number, toMs: number): number {
   const from = Date.parse(`${mytDate(fromMs)}T00:00:00Z`);
@@ -297,6 +295,12 @@ export async function runHourly(env: Env, now: number = Date.now()): Promise<Hou
     summary.visits = await aggregateVisits(env, now);
   } catch (err) {
     summary.errors.push(`visits: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    // 清理已过期的限流/计数行（rate_limits.expires_at 为毫秒时间戳）
+    await env.DB.prepare('DELETE FROM rate_limits WHERE expires_at <= ?').bind(now).run();
+  } catch (err) {
+    summary.errors.push(`rate_limits prune: ${err instanceof Error ? err.message : String(err)}`);
   }
   return summary;
 }

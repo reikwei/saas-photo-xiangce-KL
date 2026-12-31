@@ -153,10 +153,6 @@ export function errorMessage(err: unknown): string {
         return '该租户没有可用的店长账号，无法代登录';
       case 'validation_failed':
         return '提交内容有误，请检查后重试';
-      case 'invalid_credentials':
-        return '邮箱或密码错误，请重新输入';
-      case 'account_disabled':
-        return '账号已被停用，请联系平台管理员';
       case 'invalid_zone':
         return '所选分类不存在，请刷新后重试';
       case 'invalid_staff':

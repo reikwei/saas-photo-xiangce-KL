@@ -17,9 +17,18 @@ export async function writeAudit(env: Env, entry: AuditEntry): Promise<void> {
       : typeof entry.detail === 'string'
         ? entry.detail
         : JSON.stringify(entry.detail);
-  await env.DB.prepare(
-    'INSERT INTO audit_logs (id, tenant_id, user_id, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, entry.tenantId ?? null, entry.userId ?? null, entry.action, entry.target ?? null, detail)
-    .run();
+  // 审计写入失败不应让已成功的业务变更返回 500：记录错误日志即可
+  try {
+    await env.DB.prepare(
+      'INSERT INTO audit_logs (id, tenant_id, user_id, action, target, detail) VALUES (?, ?, ?, ?, ?, ?)',
+    )
+      .bind(id, entry.tenantId ?? null, entry.userId ?? null, entry.action, entry.target ?? null, detail)
+      .run();
+  } catch (err) {
+    console.error(
+      '[audit] write failed:',
+      entry.action,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
 }

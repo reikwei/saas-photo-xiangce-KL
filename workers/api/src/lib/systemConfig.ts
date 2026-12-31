@@ -14,6 +14,9 @@ export interface TgallSettings {
   enabled: boolean;
   password: string;
   channelId: string;
+  /** 数据库中是否已保存有效的 4 位密码（否则使用默认密码 1234） */
+  hasPassword?: boolean;
+  loadError?: boolean;
 }
 
 export interface BasicAuthSettings {
@@ -50,9 +53,11 @@ export async function loadBasicAuthSettings(env: Env): Promise<BasicAuthSettings
 }
 
 export function isBasicAuthEnforced(settings: BasicAuthSettings, env: Env, hostname: string): boolean {
-  if (settings.loadError) return isProductionEnv(env, hostname);
-  if (!settings.username || !settings.passwordHash) return false;
-  return settings.enabled || isProductionEnv(env, hostname);
+  const production = isProductionEnv(env, hostname);
+  if (settings.loadError) return production;
+  // 生产环境即使未配置账号密码（或读取失败）也强制拦截，避免 fail-open
+  if (!settings.username || !settings.passwordHash) return production;
+  return settings.enabled || production;
 }
 
 export function toBasicAuthStatus(
@@ -78,13 +83,16 @@ export async function loadTgallSettings(env: Env): Promise<TgallSettings> {
     const map = new Map<string, string>();
     for (const row of rows.results ?? []) map.set(row.key, row.value);
     const rawPassword = (map.get(TGALL_PASSWORD_KEY) ?? '').trim();
+    const validPassword = /^\d{4}$/.test(rawPassword);
     return {
       enabled: map.get(TGALL_ENABLED_KEY) !== '0',
-      password: /^\d{4}$/.test(rawPassword) ? rawPassword : TGALL_DEFAULT_PASSWORD,
+      password: validPassword ? rawPassword : TGALL_DEFAULT_PASSWORD,
       channelId: (map.get(TG_CHANNEL_ID_KEY) ?? '').trim(),
+      hasPassword: validPassword,
     };
   } catch {
-    return { enabled: false, password: TGALL_DEFAULT_PASSWORD, channelId: '' };
+    // 读取失败时 fail-closed：标记 loadError，由调用方拒绝解锁等敏感操作
+    return { enabled: true, password: '', channelId: '', hasPassword: false, loadError: true };
   }
 }
 

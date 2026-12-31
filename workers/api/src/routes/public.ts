@@ -26,16 +26,17 @@ import {
 } from '@kl-album/shared';
 import type { AppEnv } from '../env';
 import { findTenantBySlug } from '../lib/tenant';
-import { runInBackground } from '../lib/http';
+import { getDefaultCache, runInBackground } from '../lib/http';
 import { albumUrl } from '../lib/cf';
 import { mediaUrl } from '../lib/media';
 import { loadPlan } from '../lib/plans';
+import { timingSafeEqual } from '../lib/secure';
 import { loadTgallSettings } from '../lib/systemConfig';
-import { notifyTelegram, notifyTenant } from '../lib/telegram';
+import { notifyTelegram } from '../lib/telegram';
 import { getSession, getSessionToken, parseCookies } from '../lib/session';
 import { parseJson } from '../lib/validate';
 import { recordVisit } from '../lib/visits';
-import { clientIp, consumeRateLimit } from '../middleware/rateLimit';
+import { clientIp, consumeRateLimit, hitCounter, resetCounter } from '../middleware/rateLimit';
 
 export const publicRoutes = new Hono<AppEnv>();
 
@@ -44,7 +45,7 @@ const PUBLIC_READ_RATE_WINDOW_SECONDS = 60;
 
 async function limitPublicRead(c: Context<AppEnv>): Promise<Response | null> {
   const rl = await consumeRateLimit(
-    c.env.KV,
+    c.env,
     `rl:pub-read:${clientIp(c)}`,
     PUBLIC_READ_RATE_LIMIT,
     PUBLIC_READ_RATE_WINDOW_SECONDS,
@@ -105,18 +106,6 @@ async function requireGate(c: Context<AppEnv>, slug: string): Promise<Response |
   return c.json({ error: 'locked' }, 401);
 }
 
-function timingSafeEqual(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const left = enc.encode(a);
-  const right = enc.encode(b);
-  let diff = left.length ^ right.length;
-  const len = Math.max(left.length, right.length);
-  for (let i = 0; i < len; i += 1) {
-    diff |= (left[i] ?? 0) ^ (right[i] ?? 0);
-  }
-  return diff === 0;
-}
-
 async function loadGatePassword(c: Context<AppEnv>, tenantId: string): Promise<string> {
   const row = await c.env.DB.prepare('SELECT gate_password FROM shop_settings WHERE tenant_id = ?')
     .bind(tenantId)
@@ -138,15 +127,6 @@ async function gateLockRemaining(c: Context<AppEnv>, slug: string, ip: string): 
   }
 }
 
-function getDefaultCache(): Cache | null {
-  try {
-    if (typeof caches !== 'undefined' && caches.default) return caches.default;
-  } catch {
-    // Cache API unavailable (e.g. some local runtimes)
-  }
-  return null;
-}
-
 publicRoutes.get('/resolve', async (c) => {
   const limited = await limitPublicRead(c);
   if (limited) return limited;
@@ -154,7 +134,7 @@ publicRoutes.get('/resolve', async (c) => {
   const host = raw.replace(/:\d+$/, '').replace(/\.+$/, '');
   if (!host) return c.json({ error: 'not_found' }, 404);
   const row = await c.env.DB.prepare(
-    'SELECT slug FROM tenants WHERE lower(custom_domain) = ? LIMIT 1',
+    "SELECT slug FROM tenants WHERE lower(custom_domain) = ? AND custom_hostname_status = 'active' LIMIT 1",
   )
     .bind(host)
     .first<{ slug: string }>();
@@ -222,41 +202,34 @@ publicRoutes.post('/tgall/unlock', async (c) => {
   }
 
   const settings = await loadTgallSettings(c.env);
+  if (settings.loadError) {
+    return c.json({ ok: false, error: 'unlock_unavailable' }, 503);
+  }
   if (!timingSafeEqual(settings.password, given)) {
     let fails = 0;
     try {
-      fails = Number((await c.env.KV.get(failKey)) ?? '0') || 0;
+      fails = await hitCounter(c.env, failKey, TGALL_LOCK_SECONDS);
     } catch {
       fails = 0;
     }
-    fails += 1;
     if (fails >= TGALL_FAIL_LIMIT) {
       try {
         await c.env.KV.put(lockKey, String(Date.now() + TGALL_LOCK_SECONDS * 1000), {
           expirationTtl: TGALL_LOCK_SECONDS,
         });
-        await c.env.KV.delete(failKey);
       } catch {
         // ignore KV errors
       }
+      await resetCounter(c.env, failKey);
       return c.json(
         { ok: false, locked: true, retry_after: TGALL_LOCK_SECONDS, error: '密码错误次数过多，请稍后再试' },
         403,
       );
     }
-    try {
-      await c.env.KV.put(failKey, String(fails), { expirationTtl: TGALL_LOCK_SECONDS });
-    } catch {
-      // ignore KV errors
-    }
     return c.json({ ok: false, error: '密码错误' }, 403);
   }
 
-  try {
-    await c.env.KV.delete(failKey);
-  } catch {
-    // ignore KV errors
-  }
+  await resetCounter(c.env, failKey);
   const token = crypto.randomUUID().replace(/-/g, '');
   try {
     await c.env.KV.put(`tgall:${token}`, '1', { expirationTtl: TGALL_COOKIE_TTL_SECONDS });
@@ -276,6 +249,7 @@ publicRoutes.get('/tgall', async (c) => {
   if (limited) return limited;
   if (!(await isTgallUnlocked(c))) return c.json({ error: 'locked' }, 401);
   const settings = await loadTgallSettings(c.env);
+  if (settings.loadError) return c.json({ error: 'unavailable' }, 503);
   if (!settings.enabled) return c.json({ error: 'disabled' }, 403);
 
   const shopRows = await c.env.DB.prepare(
@@ -419,38 +393,28 @@ publicRoutes.post('/:slug/unlock', async (c) => {
   if (!timingSafeEqual(expected, given)) {
     let fails = 0;
     try {
-      fails = Number((await c.env.KV.get(failKey)) ?? '0') || 0;
+      fails = await hitCounter(c.env, failKey, GATE_LOCK_SECONDS);
     } catch {
       fails = 0;
     }
-    fails += 1;
     if (fails >= GATE_FAIL_LIMIT) {
       try {
         await c.env.KV.put(lockKey, String(Date.now() + GATE_LOCK_SECONDS * 1000), {
           expirationTtl: GATE_LOCK_SECONDS,
         });
-        await c.env.KV.delete(failKey);
       } catch {
         // ignore KV errors
       }
+      await resetCounter(c.env, failKey);
       return c.json(
         { ok: false, locked: true, retry_after: GATE_LOCK_SECONDS, error: '密码错误次数过多，请稍后再试' },
         403,
       );
     }
-    try {
-      await c.env.KV.put(failKey, String(fails), { expirationTtl: GATE_LOCK_SECONDS });
-    } catch {
-      // ignore KV errors
-    }
     return c.json({ ok: false, error: '密码错误' }, 403);
   }
 
-  try {
-    await c.env.KV.delete(failKey);
-  } catch {
-    // ignore KV errors
-  }
+  await resetCounter(c.env, failKey);
   const token = crypto.randomUUID().replace(/-/g, '');
   try {
     await c.env.KV.put(`gate:${slug}:${token}`, '1', { expirationTtl: GATE_COOKIE_TTL_SECONDS });
@@ -685,7 +649,7 @@ publicRoutes.post('/:slug/report', async (c) => {
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
 
-  const rl = await consumeRateLimit(c.env.KV, `rl:report:${clientIp(c)}`, 10, 60);
+  const rl = await consumeRateLimit(c.env, `rl:report:${clientIp(c)}`, 10, 60);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
 
   const parsed = await parseJson(c, reportSchema);
@@ -719,7 +683,7 @@ publicRoutes.post('/:slug/track', async (c) => {
   if ('error' in resolved) return resolved.error;
   const tenant = resolved.tenant;
 
-  const rl = await consumeRateLimit(c.env.KV, `rl:track:${clientIp(c)}`, 120, 60);
+  const rl = await consumeRateLimit(c.env, `rl:track:${clientIp(c)}`, 120, 60);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
 
   const parsed = await parseJson(c, trackSchema);
@@ -729,8 +693,7 @@ publicRoutes.post('/:slug/track', async (c) => {
   const day = new Date().toISOString().slice(0, 10);
   const key = `track:${tenant.slug}:${day}:${event}:${chan || '-'}`;
   try {
-    const prev = Number((await c.env.KV.get(key)) ?? '0') || 0;
-    await c.env.KV.put(key, String(prev + 1), { expirationTtl: 7 * 24 * 60 * 60 });
+    await hitCounter(c.env, key, 7 * 24 * 60 * 60);
   } catch {
     // tracking must never fail the request
   }
@@ -757,7 +720,7 @@ publicRoutes.post('/:slug/visit', async (c) => {
   if (await hasMerchantSession(c)) return c.json({ ok: true, skipped: true });
 
   const ip = clientIp(c);
-  const rl = await consumeRateLimit(c.env.KV, `rl:visit:${ip}`, 120, 60);
+  const rl = await consumeRateLimit(c.env, `rl:visit:${ip}`, 120, 60);
   if (!rl.allowed) return c.json({ error: 'rate_limited' }, 429);
 
   const parsed = await parseJson(c, visitSchema);
