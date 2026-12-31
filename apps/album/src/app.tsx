@@ -552,7 +552,7 @@ function AlbumApp() {
   const isTrial = shopData.status === 'trial';
 
   return (
-    <div class={`page${isTrial ? ' has-trial-ad' : ''}`}>
+    <div class="page">
       {isTrial && <TrialAdBar />}
       <Header
         shopName={shopData.shop.name}
