@@ -80,6 +80,7 @@ export const shopUpdateSchema = z.object({
     .optional(),
   area: z.string().trim().max(30, 'invalid_area').nullable().optional(),
   listed: boolInt.optional(),
+  cover_media_id: z.string().trim().max(64, 'invalid_cover_media').nullable().optional(),
   lang: z
     .string()
     .trim()

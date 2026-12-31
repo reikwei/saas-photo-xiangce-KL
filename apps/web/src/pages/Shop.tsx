@@ -4,7 +4,12 @@ import { api, errorMessage } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import type { AppShopResponse, ShopSettings, ShopTenant } from '../types';
+import type {
+  AppShopResponse,
+  AppStaffListResponse,
+  ShopSettings,
+  ShopTenant,
+} from '../types';
 import { AlbumLinks } from '../components/AlbumLinks';
 import { CustomDomainCard } from '../components/CustomDomainCard';
 import {
@@ -49,7 +54,14 @@ interface ShopForm {
   gate_password: string;
   area: string;
   listed: boolean;
+  cover_media_id: string | null;
   langs: string[];
+}
+
+interface CoverOption {
+  id: string;
+  url: string;
+  staffLabel: string;
 }
 
 function formFromShop(shop: ShopSettings): ShopForm {
@@ -72,6 +84,7 @@ function formFromShop(shop: ShopSettings): ShopForm {
     gate_password: shop.gate_password ?? '1234',
     area: shop.area ?? '',
     listed: shop.listed === 1,
+    cover_media_id: shop.cover_media_id ?? null,
     langs: langs.length > 0 ? langs : ['zh', 'en'],
   };
 }
@@ -84,6 +97,7 @@ export function ShopPage() {
   const [shop, setShop] = useState<ShopSettings | null>(null);
   const [tenant, setTenant] = useState<ShopTenant | null>(null);
   const [form, setForm] = useState<ShopForm | null>(null);
+  const [coverOptions, setCoverOptions] = useState<CoverOption[]>([]);
   const [errors, setErrors] = useState<{
     shop_name?: string;
     whatsapp?: string;
@@ -101,10 +115,20 @@ export function ShopPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get<AppShopResponse>('/api/app/shop');
+      const [res, staffRes] = await Promise.all([
+        api.get<AppShopResponse>('/api/app/shop'),
+        api.get<AppStaffListResponse>('/api/app/staff').catch(() => null),
+      ]);
       setShop(res.shop);
       setTenant(res.tenant);
       setForm(formFromShop(res.shop));
+      setCoverOptions(
+        (staffRes?.items ?? []).flatMap((st) =>
+          st.media
+            .filter((m) => m.type === 'image')
+            .map((m) => ({ id: m.id, url: m.url, staffLabel: st.name || st.code })),
+        ),
+      );
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -207,6 +231,7 @@ export function ShopPage() {
         gate_password: gatePassword,
         area: area || null,
         listed: form.listed ? 1 : 0,
+        cover_media_id: form.cover_media_id,
         lang: form.langs.join(','),
       });
       setShop(res.shop);
@@ -228,6 +253,10 @@ export function ShopPage() {
   }
 
   if (!form || !tenant) return null;
+
+  const selectedCover = form.cover_media_id
+    ? coverOptions.find((o) => o.id === form.cover_media_id) ?? null
+    : null;
 
   return (
     <div className="space-y-3 pb-20">
@@ -542,6 +571,89 @@ export function ShopPage() {
               )}
             </div>
           </div>
+        </MobileCard>
+
+        <MobileCard className="p-4" data-testid="shop-cover-card">
+          <h2 className="text-[15px] font-semibold text-zinc-900">分享封面</h2>
+          <p className="mt-1 text-xs leading-5 text-zinc-500">
+            顾客把相册链接分享到 WhatsApp / Telegram / 微信时显示的预览图。从已上传的照片中选一张；不设置则显示平台默认图。
+          </p>
+
+          {form.cover_media_id ? (
+            <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5">
+              {selectedCover ? (
+                <img
+                  src={selectedCover.url}
+                  alt="当前分享封面"
+                  className="h-14 w-14 shrink-0 rounded-lg border border-emerald-100 object-cover"
+                />
+              ) : (
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-[11px] text-zinc-400">
+                  已失效
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-zinc-800">当前封面</p>
+                <p className="truncate text-xs text-zinc-500">
+                  {selectedCover ? selectedCover.staffLabel : '所选图片已不存在，请重新选择或清除'}
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="shop-cover-clear"
+                onClick={() => update('cover_media_id', null)}
+                disabled={readOnly}
+                className="inline-flex h-9 shrink-0 items-center rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-600 transition active:bg-zinc-50 disabled:opacity-60"
+              >
+                清除
+              </button>
+            </div>
+          ) : (
+            <p className="mt-3 rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
+              未设置封面，将使用平台默认图。
+            </p>
+          )}
+
+          {coverOptions.length > 0 ? (
+            <div className="mt-3 grid max-h-72 grid-cols-3 gap-2 overflow-y-auto">
+              {coverOptions.map((img) => {
+                const active = form.cover_media_id === img.id;
+                return (
+                  <button
+                    key={img.id}
+                    type="button"
+                    data-testid="shop-cover-option"
+                    data-media-id={img.id}
+                    aria-pressed={active}
+                    title={img.staffLabel}
+                    onClick={() => update('cover_media_id', active ? null : img.id)}
+                    disabled={readOnly}
+                    className={`relative aspect-square overflow-hidden rounded-xl border transition active:scale-[0.99] disabled:opacity-60 ${
+                      active
+                        ? 'border-emerald-500 ring-2 ring-emerald-500/30'
+                        : 'border-zinc-200 active:border-emerald-400'
+                    }`}
+                  >
+                    <img
+                      src={img.url}
+                      alt={`${img.staffLabel} 的照片`}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                    {active ? (
+                      <span className="absolute inset-x-0 bottom-0 bg-emerald-600/90 py-0.5 text-center text-[11px] font-medium text-white">
+                        当前封面
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-3 text-xs leading-5 text-zinc-400">
+              还没有上传照片，请先到「技师」页面为技师上传照片后再选择分享封面。
+            </p>
+          )}
         </MobileCard>
 
         <MobileCard className="p-4">

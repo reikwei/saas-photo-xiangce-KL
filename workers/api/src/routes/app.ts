@@ -198,6 +198,7 @@ async function loadShop(c: Context<AppEnv>, tenant: Tenant): Promise<ShopSetting
     lang: 'zh,en',
     area: null,
     listed: 0,
+    cover_media_id: null,
     updated_at: null,
   };
 }
@@ -559,6 +560,11 @@ appRoutes.delete('/media/:id', async (c) => {
   await c.env.DB.prepare('DELETE FROM media WHERE id = ? AND tenant_id = ?')
     .bind(id, tenant.id)
     .run();
+  await c.env.DB.prepare(
+    'UPDATE shop_settings SET cover_media_id = NULL WHERE tenant_id = ? AND cover_media_id = ?',
+  )
+    .bind(tenant.id, id)
+    .run();
   return c.json({ ok: true });
 });
 
@@ -593,6 +599,24 @@ appRoutes.patch('/shop', async (c) => {
     const raw = (input.area ?? '').trim();
     input.area = raw.length > 0 ? raw : null;
   }
+  if (input.cover_media_id !== undefined) {
+    const raw = (input.cover_media_id ?? '').trim();
+    input.cover_media_id = raw.length > 0 ? raw : null;
+  }
+  if (input.cover_media_id) {
+    const cover = await c.env.DB.prepare('SELECT id, type FROM media WHERE id = ? AND tenant_id = ?')
+      .bind(input.cover_media_id, tenant.id)
+      .first<{ id: string; type: string }>();
+    if (!cover || cover.type !== 'image') {
+      return c.json(
+        {
+          error: 'invalid_request',
+          issues: [{ path: 'cover_media_id', message: 'invalid_cover_media' }],
+        },
+        400,
+      );
+    }
+  }
   const existing = await loadShop(c, tenant);
 
   const sets: string[] = [];
@@ -613,6 +637,7 @@ appRoutes.patch('/shop', async (c) => {
     'lang',
     'area',
     'listed',
+    'cover_media_id',
   ] as const;
   for (const col of columns) {
     if (input[col] !== undefined) {
@@ -636,8 +661,8 @@ appRoutes.patch('/shop', async (c) => {
         .run();
     } else {
       await c.env.DB.prepare(
-        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, wechat, qq, hours, theme, watermark, watermark_text, gate_password, lang, area, listed, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO shop_settings (tenant_id, shop_name, address, map_url, whatsapp, telegram, wechat, qq, hours, theme, watermark, watermark_text, gate_password, lang, area, listed, cover_media_id, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           tenant.id,
@@ -656,6 +681,7 @@ appRoutes.patch('/shop', async (c) => {
           input.lang ?? 'zh,en',
           input.area ?? null,
           input.listed ?? 0,
+          input.cover_media_id ?? null,
           updatedAt,
         )
         .run();

@@ -604,6 +604,7 @@ Body：`{ "password": "1234" }`
     "lang": "zh,en",
     "area": "武吉免登",
     "listed": 1,
+    "cover_media_id": null,
     "updated_at": "2026-12-27T12:45:57.000Z"
   },
   "tenant": {
@@ -624,7 +625,7 @@ Body：`{ "password": "1234" }`
 
 #### PATCH `/api/app/shop`
 
-部分更新：`shop_name?`、`address?`、`map_url?`、`whatsapp?`、`telegram?`、`wechat?`、`qq?`、`hours?`、`theme?`、`watermark?`、`watermark_text?`、`gate_password?`、`lang?`、`area?`、`listed?`。
+部分更新：`shop_name?`、`address?`、`map_url?`、`whatsapp?`、`telegram?`、`wechat?`、`qq?`、`hours?`、`theme?`、`watermark?`、`watermark_text?`、`gate_password?`、`lang?`、`area?`、`listed?`、`cover_media_id?`。
 
 - `whatsapp`：支持任意国家区号；允许 `+` / 空格 / 横线 / 括号 / 点，去掉这些字符后须为 7–15 位数字且不以 `0` 开头（如 `+60 12-345 6789`、`+86 138 0013 8000`），归一化为纯数字存储。
 - `telegram`：店铺 Telegram 账号（可带或不带 `@`，5–32 位字母/数字/下划线，字母开头）；存储时去掉 `@`，空字符串归一化为 `null`；相册详情页展示为 `https://t.me/<username>` 链接。
@@ -637,6 +638,7 @@ Body：`{ "password": "1234" }`
 - `lang`：逗号分隔的 `zh` / `en` / `ms`，如 `zh,en`、`zh,en,ms`。
 - `area`：区域 / 商圈，最多 30 个字符，可空；trim 后空字符串归一化为 `null`。
 - `listed`：`0 | 1` 或布尔，是否加入平台聚合曝光（默认 `0`；所有套餐都可开启，暂不按套餐限制）。
+- `cover_media_id`：店铺级分享封面，必须是本租户已上传的图片（`media.id`，`type = 'image'`），否则返回 `400 invalid_request`（`issues[].path = "cover_media_id"`）；传 `null` 或空字符串表示清除（归一化为 `null`）。相册分享页注入的 `og:image` / `twitter:image` 只使用该封面图；未设置时显示平台默认图（`https://photo.welotg.com/app/og-image.png`），不会使用任何租户照片。删除被设为封面的图片时，`cover_media_id` 自动清空。
 - 更新时写 `updated_at`（ISO）。
 - **200**：`{ "shop": { ... } }`
 - 错误：`400 invalid_request`。
@@ -1152,7 +1154,7 @@ Body：`{ "password": "1234" }`
 {
   "tenant": { "id": "tn_01...", "slug": "kangle-kl", "name": "康乐养生馆", "plan": "pro", "status": "trial", "trial_ends_at": "...", "period_ends_at": null, "custom_domain": null, "route_status": "active", "route_error": null, "created_at": "..." },
   "plan": { "id": "pro", "name": "专业版", "price_month": 50, "price_year": 500, "staff_max": 30, "photo_max": 5, "video_max": 2, "zone_max": 5, "custom_domain": 0, "staff_portal": 0, "languages": "zh,en", "store_max": 1 },
-  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "wechat": null, "qq": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "updated_at": "..." },
+  "shop": { "tenant_id": "tn_01...", "shop_name": "康乐养生馆", "address": null, "map_url": null, "whatsapp": "60123456789", "telegram": null, "wechat": null, "qq": null, "hours": null, "theme": "dark", "watermark": 0, "watermark_text": null, "lang": "zh,en", "cover_media_id": null, "updated_at": "..." },
   "owner": { "id": "us_01...", "email": "owner@example.com", "name": "陈店长" },
   "users": [
     { "id": "us_01...", "email": "owner@example.com", "name": "陈店长", "role": "owner", "active": 1, "staff_id": null, "created_at": "..." }

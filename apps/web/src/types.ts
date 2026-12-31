@@ -175,6 +175,7 @@ export interface ShopSettings {
   lang: string;
   area: string | null;
   listed: number;
+  cover_media_id: string | null;
   updated_at: string | null;
 }
 

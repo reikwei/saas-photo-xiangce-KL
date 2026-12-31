@@ -23,6 +23,7 @@ interface AlbumOgRow {
   shop_name: string | null;
   address: string | null;
   hours: string | null;
+  cover_r2_key: string | null;
   status: string;
   trial_ends_at: string | null;
   period_ends_at: string | null;
@@ -74,9 +75,12 @@ async function loadAlbumOg(c: Context<AppEnv>, host: string, path: string): Prom
   try {
     const { slug, customHost } = resolveAlbumTarget(host, path);
     if (!slug && !customHost) return fallback;
-    const selectSql = `SELECT t.id AS tenant_id, t.name AS tenant_name, t.status AS status, t.trial_ends_at AS trial_ends_at, t.period_ends_at AS period_ends_at, s.shop_name AS shop_name, s.address AS address, s.hours AS hours
+    // 分享预览图只使用商家在「店铺设置」里选定的店铺级封面；未设置（或封面已失效）时用默认图，
+    // 不输出任何租户照片，避免绕过相册访问密码泄露照片。
+    const selectSql = `SELECT t.id AS tenant_id, t.name AS tenant_name, t.status AS status, t.trial_ends_at AS trial_ends_at, t.period_ends_at AS period_ends_at, s.shop_name AS shop_name, s.address AS address, s.hours AS hours, m.r2_key AS cover_r2_key
        FROM tenants t
-       LEFT JOIN shop_settings s ON s.tenant_id = t.id`;
+       LEFT JOIN shop_settings s ON s.tenant_id = t.id
+       LEFT JOIN media m ON m.id = s.cover_media_id AND m.tenant_id = t.id AND m.type = 'image'`;
     const row = customHost
       ? await c.env.DB.prepare(`${selectSql} WHERE lower(t.custom_domain) = ? LIMIT 1`)
           .bind(customHost)
@@ -92,18 +96,8 @@ async function loadAlbumOg(c: Context<AppEnv>, host: string, path: string): Prom
     const description = parts.length > 0 ? parts.join(' · ') : DEFAULT_DESCRIPTION;
 
     let image = DEFAULT_OG_IMAGE;
-    const media = await c.env.DB.prepare(
-      `SELECT m.r2_key AS r2_key
-       FROM media m
-       JOIN staff st ON st.id = m.staff_id AND st.tenant_id = m.tenant_id
-       WHERE m.tenant_id = ? AND m.type = 'image' AND st.active = 1 AND st.status != 'off'
-       ORDER BY st.sort ASC, st.code ASC, m.sort ASC, m.created_at ASC
-       LIMIT 1`,
-    )
-      .bind(row.tenant_id)
-      .first<{ r2_key: string }>();
-    if (media?.r2_key) {
-      const url = mediaUrl(c.env, media.r2_key);
+    if (row.cover_r2_key) {
+      const url = mediaUrl(c.env, row.cover_r2_key);
       image = url.startsWith('/') ? `${reqUrl.origin}${url}` : url;
     }
     return { title, description, image, url: ogUrl };

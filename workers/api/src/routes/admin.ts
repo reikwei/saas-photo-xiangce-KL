@@ -145,6 +145,7 @@ async function loadShop(env: AppEnv['Bindings'], tenant: Tenant): Promise<ShopSe
     lang: 'zh,en',
     area: null,
     listed: 0,
+    cover_media_id: null,
     updated_at: null,
   };
 }
